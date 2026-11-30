@@ -11,6 +11,7 @@ const BUCKET_PACK := preload("res://landworks/assets/engineered/buckets_alloyzy.
 const BUCKET_FIT = preload("res://landworks/scripts/fitted_bucket.gd")
 const FINISH = preload("res://landworks/scripts/machine_finish.gd")
 const PLUMBING = preload("res://landworks/scripts/machine_plumbing.gd")
+const BODYWORK = preload("res://landworks/scripts/machine_bodywork.gd")
 
 # Both models are authored +X forward, +Y up, machine-left -Z. The sandbox
 # drives every limb along -Z, so the bound art carries a quarter turn.
@@ -328,6 +329,16 @@ func attach_excavator(machine: Node3D) -> void:
 	# Hose runs up the boom and arm. Added BEFORE the finish pass so the
 	# rubber weathers with everything else rather than staying showroom
 	# black on a machine that is otherwise filthy.
+	# Deep louvres on the ENGINE flank, and a rounded counterweight shoulder.
+	#
+	# One vent, not two. Tank_Compartment spans x 0.24 to 1.06 on this model,
+	# so the engine bay is the +x side and that is the side a KX080-3 breathes
+	# through; the other flank is stepped, and a panel mounted there stood off
+	# the body in clear air because the widest thing in the window was the
+	# step rather than the skin behind the vent.
+	var panels := BODYWORK.grille(excavator.upper, 1.0)
+	panels += BODYWORK.counterweight(excavator.upper)
+	print("MACHINE_BODYWORK parts=", panels)
 	var hoses := PLUMBING.fit(excavator.boom, 1.0)
 	hoses += PLUMBING.fit(excavator.stick, 1.0)
 	print("MACHINE_PLUMBING hoses=", hoses)
