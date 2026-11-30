@@ -106,7 +106,9 @@ const NORMAL_DEPTH := 0.38
 # none of it. Measured coverage is the gate on these two numbers now.
 const SPATTER_CLEAN := 0.60
 const SPATTER_FULL := 0.74
-const SPATTER_PEAK := 0.80
+const SPATTER_PEAK := 0.62
+# How far the mud is lifted from the colour it lies on, toward dry clay.
+const MUD_LIFT := 0.62
 # Feature size, and it has to be reasoned about in METRES on the machine,
 # not picked as a noise number. The map repeats MOTTLE_SCALE times per
 # metre across 512 pixels, and a FastNoiseLite feature is about 1/frequency
@@ -167,14 +169,27 @@ static func _noise(frequency: float, seed_value: int, octaves: int,
 # which is a true per-pixel composite over whatever colour is underneath.
 # It costs one extra draw per surface, which is the price of having mud at
 # all on geometry with no texture coordinates.
-static func _mud_pass(worked: float) -> StandardMaterial3D:
+static func _mud_pass(worked: float, under: Color) -> StandardMaterial3D:
 	var step: float = roundf(clampf(worked, 0.0, 1.0) * 20.0) / 20.0
 	if step <= 0.001:
 		return null
-	if _mud_passes.has(step):
-		return _mud_passes[step]
+	var key: String = "%.2f|%s" % [step, under.to_html(false)]
+	if _mud_passes.has(key):
+		return _mud_passes[key]
 	var mud := StandardMaterial3D.new()
 	mud.resource_name = "Mud_%.2f" % step
+	# The mud takes the colour of what it is lying on, lightened toward dry
+	# clay - it is NOT a fixed pale smear everywhere.
+	#
+	# A single pale clay was the first version and it painted the machine in
+	# camouflage. Pale ochre at four fifths opacity over a near-black track
+	# does not read as mud on a track, it reads as DPM: the contrast against
+	# the base is the whole problem, and on the dark undercarriage it was
+	# enormous while on the orange bodywork it was mild. Tying the mud to
+	# the surface under it fixes both ends at once - dark grey-brown on the
+	# tracks, pale ochre on the paint - and it is closer to the truth, since
+	# a thin film of dried soil never fully hides what it is on.
+	mud.albedo_color = under.lerp(DRIED_CLAY, MUD_LIFT)
 	mud.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mud.albedo_texture = _spatter(step)
 	mud.uv1_triplanar = true
@@ -183,7 +198,7 @@ static func _mud_pass(worked: float) -> StandardMaterial3D:
 	# dried clay, so it is rough and not at all metallic.
 	mud.roughness = 0.94
 	mud.metallic = 0.0
-	_mud_passes[step] = mud
+	_mud_passes[key] = mud
 	return mud
 
 # One map per dirt level, quantised so the tracks and the cab roof do not
@@ -301,5 +316,5 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 	made.roughness = clampf(made.roughness + worked * 0.30, 0.04, 1.0)
 	made.metallic = clampf(made.metallic * (1.0 - worked * 0.70), 0.0, 1.0)
 	# Then the spatter, which is what actually reads as mud.
-	made.next_pass = _mud_pass(worked)
+	made.next_pass = _mud_pass(worked, made.albedo_color)
 	return made

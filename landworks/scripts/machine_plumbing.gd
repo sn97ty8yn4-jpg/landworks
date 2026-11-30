@@ -1,0 +1,179 @@
+# Hydraulic hose runs along the boom and arm.
+#
+# The concept art carries a pair of fat hoses up the side of the boom, held
+# off the steel on clips and sagging a little between them. The rigged model
+# has the material for them - Rubber_Hose is already on the boom and on both
+# cylinder barrels - but almost none of the geometry, which is a large part
+# of why the arm reads as a clean CAD part next to the painting.
+#
+# The routes are MEASURED off the part, not typed in. Every visible mesh
+# under the body is sampled, the vertices binned along the part's length,
+# and the top-outer corner of each bin taken; the hose then follows that
+# corner outboard by its own radius and a little clearance. Typed-in
+# coordinates would have to be re-typed the moment the model is replaced,
+# and would float in mid air the first time the boom's curve changed.
+extends RefCounted
+
+const SLICES := 16
+const SIDES := 8
+const RADIUS := 0.034
+const CLEARANCE := 0.014
+# How far below the top corner the run sits, and how much it bellies out
+# between clips. Both in metres.
+const DROP := 0.10
+const SAG := 0.035
+
+static func _vertices(body: Node3D) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var inverse: Transform3D = body.global_transform.affine_inverse()
+	var stack: Array[Node] = [body]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is MeshInstance3D:
+			var mesh_node := node as MeshInstance3D
+			if mesh_node.mesh != null and mesh_node.visible:
+				var rel: Transform3D = inverse * mesh_node.global_transform
+				for surface in range(mesh_node.mesh.get_surface_count()):
+					var arrays: Array = mesh_node.mesh.surface_get_arrays(surface)
+					if arrays.is_empty():
+						continue
+					var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+					for point in points:
+						out.append(rel * point)
+		for child in node.get_children():
+			stack.append(child)
+	return out
+
+# The top-outer corner of the part, sampled along its length. Returns points
+# in body-local space, running from the pin end outward.
+static func _spine(body: Node3D) -> Array[Vector3]:
+	var verts := _vertices(body)
+	var spine: Array[Vector3] = []
+	if verts.size() < 16:
+		return spine
+	var near := INF
+	var far := -INF
+	for v in verts:
+		near = minf(near, v.z)
+		far = maxf(far, v.z)
+	var span: float = far - near
+	if span < 0.4:
+		return spine
+	var top := PackedFloat32Array()
+	var wide := PackedFloat32Array()
+	var seen := PackedInt32Array()
+	top.resize(SLICES); wide.resize(SLICES); seen.resize(SLICES)
+	for i in range(SLICES):
+		top[i] = -INF; wide[i] = 0.0; seen[i] = 0
+	for v in verts:
+		var slot: int = clampi(int((v.z - near) / span * float(SLICES)), 0, SLICES - 1)
+		top[slot] = maxf(top[slot], v.y)
+		wide[slot] = maxf(wide[slot], absf(v.x))
+		seen[slot] += 1
+	for i in range(SLICES):
+		if seen[i] < 4:
+			continue
+		var z: float = near + span * (float(i) + 0.5) / float(SLICES)
+		# Belly between the clips: zero at the ends, deepest mid-run.
+		var t: float = (float(i) + 0.5) / float(SLICES)
+		var belly: float = sin(t * PI * 3.0) * SAG
+		spine.append(Vector3(wide[i] + CLEARANCE + RADIUS, top[i] - DROP - belly, z))
+	return spine
+
+static func _tube(path: Array[Vector3], side: float, radius: float) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for i in range(path.size()):
+		var centre := Vector3(path[i].x * side, path[i].y, path[i].z)
+		var tangent: Vector3
+		if i == 0:
+			tangent = (path[1] - path[0])
+		elif i == path.size() - 1:
+			tangent = (path[i] - path[i - 1])
+		else:
+			tangent = (path[i + 1] - path[i - 1])
+		tangent.x *= side
+		if tangent.length() < 0.0001:
+			tangent = Vector3(0, 0, 1)
+		tangent = tangent.normalized()
+		var reference := Vector3.UP
+		if absf(tangent.dot(reference)) > 0.95:
+			reference = Vector3.RIGHT
+		var u: Vector3 = tangent.cross(reference).normalized()
+		var v: Vector3 = u.cross(tangent).normalized()
+		for s in range(SIDES):
+			var a: float = TAU * float(s) / float(SIDES)
+			var normal: Vector3 = (u * cos(a) + v * sin(a)).normalized()
+			verts.append(centre + normal * radius)
+			normals.append(normal)
+	for i in range(path.size() - 1):
+		for s in range(SIDES):
+			var n: int = (s + 1) % SIDES
+			var a0: int = i * SIDES + s
+			var a1: int = i * SIDES + n
+			var b0: int = (i + 1) * SIDES + s
+			var b1: int = (i + 1) * SIDES + n
+			# Wound for the chosen side so the tube is not inside out when
+			# the run is mirrored to the other flank.
+			if side > 0.0:
+				indices.append_array([a0, b0, a1, a1, b0, b1])
+			else:
+				indices.append_array([a0, a1, b0, a1, b1, b0])
+	if verts.is_empty():
+		return null
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+# Reuses the model's OWN hose material where it has one, so the added runs
+# shade exactly like the stubs already on the cylinder barrels instead of
+# sitting next to them in a slightly different black.
+static func _rubber(body: Node3D) -> StandardMaterial3D:
+	var stack: Array[Node] = [body]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+			var mesh_node := node as MeshInstance3D
+			for surface in range(mesh_node.mesh.get_surface_count()):
+				var found: Material = mesh_node.mesh.surface_get_material(surface)
+				if found is StandardMaterial3D and found.resource_name == "Rubber_Hose":
+					return (found as StandardMaterial3D).duplicate()
+		for child in node.get_children():
+			stack.append(child)
+	var made := StandardMaterial3D.new()
+	made.resource_name = "Rubber_Hose"
+	made.albedo_color = Color(0.09, 0.09, 0.10)
+	made.roughness = 0.86
+	made.metallic = 0.0
+	return made
+
+# Adds a pair of runs down one flank of `body`. Returns how many were built,
+# so a caller can report it rather than assume it worked.
+static func fit(body: Node3D, side: float) -> int:
+	var spine := _spine(body)
+	if spine.size() < 3:
+		return 0
+	var rubber := _rubber(body)
+	var built := 0
+	# A fat pressure hose and a thinner return beside it.
+	for pair in [[0.0, RADIUS], [2.2 * RADIUS, RADIUS * 0.78]]:
+		var shifted: Array[Vector3] = []
+		for point in spine:
+			shifted.append(Vector3(point.x, point.y - float(pair[0]), point.z))
+		var mesh: ArrayMesh = _tube(shifted, side, float(pair[1]))
+		if mesh == null:
+			continue
+		var node := MeshInstance3D.new()
+		node.name = "Hose_%d" % built
+		node.mesh = mesh
+		node.material_override = rubber
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		body.add_child(node)
+		built += 1
+	return built

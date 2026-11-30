@@ -10,6 +10,7 @@ const TRAILER_GLB := "res://landworks/assets/engineered/farm_tipping_trailer.glb
 const BUCKET_PACK := preload("res://landworks/assets/engineered/buckets_alloyzy.glb")
 const BUCKET_FIT = preload("res://landworks/scripts/fitted_bucket.gd")
 const FINISH = preload("res://landworks/scripts/machine_finish.gd")
+const PLUMBING = preload("res://landworks/scripts/machine_plumbing.gd")
 
 # Both models are authored +X forward, +Y up, machine-left -Z. The sandbox
 # drives every limb along -Z, so the bound art carries a quarter turn.
@@ -324,6 +325,12 @@ func attach_excavator(machine: Node3D) -> void:
 	_hide_all_meshes(bucket)
 	BUCKET_FIT.fit(BUCKET_PACK, excavator.bucket, excavator.BUCKET_TIP,
 		excavator.BUCKET_WIDTH)
+	# Hose runs up the boom and arm. Added BEFORE the finish pass so the
+	# rubber weathers with everything else rather than staying showroom
+	# black on a machine that is otherwise filthy.
+	var hoses := PLUMBING.fit(excavator.boom, 1.0)
+	hoses += PLUMBING.fit(excavator.stick, 1.0)
+	print("MACHINE_PLUMBING hoses=", hoses)
 	var blade_body: Node3D = excavator.get("dozer_blade")
 	if blade_body != null:
 		_hide_primitive_art(blade_body)
