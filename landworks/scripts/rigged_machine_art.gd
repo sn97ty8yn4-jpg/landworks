@@ -51,6 +51,10 @@ var cab: Node3D
 var bucket_fill: MeshInstance3D
 var fill_step := -1
 var fill_material := ""
+var pin_cap_material: StandardMaterial3D
+var pin_bolt_material: StandardMaterial3D
+var cab_trim_material: StandardMaterial3D
+var beacon_material: StandardMaterial3D
 
 func _instantiate(path: String) -> Node3D:
 	var packed := load(path) as PackedScene
@@ -137,6 +141,163 @@ func _register_cylinder(barrel: Node3D, barrel_pin: Node3D,
 	cylinders.append({"barrel": barrel, "barrel_pin": barrel_pin,
 		"rod": rod, "rod_pin": rod_pin,
 		"barrel_sign": _axis_sign(barrel), "rod_sign": _axis_sign(rod)})
+
+func _pin_hardware_materials() -> void:
+	pin_cap_material = StandardMaterial3D.new()
+	pin_cap_material.resource_name = "Pivot_Cap_Dark_Steel"
+	pin_cap_material.albedo_color = Color("#393c3c")
+	pin_cap_material.metallic = 0.30
+	pin_cap_material.roughness = 0.58
+	pin_bolt_material = StandardMaterial3D.new()
+	pin_bolt_material.resource_name = "Pivot_Bolt_Brushed_Steel"
+	pin_bolt_material.albedo_color = Color("#a6a69e")
+	pin_bolt_material.metallic = 0.35
+	pin_bolt_material.roughness = 0.48
+	cab_trim_material = StandardMaterial3D.new()
+	cab_trim_material.resource_name = "Cab_Trim_Rubber"
+	cab_trim_material.albedo_color = Color("#25292a")
+	cab_trim_material.roughness = 0.78
+	beacon_material = StandardMaterial3D.new()
+	beacon_material.resource_name = "Amber_Beacon_Lens"
+	beacon_material.albedo_color = Color("#ee8a1e")
+	beacon_material.emission_enabled = true
+	beacon_material.emission = Color("#7a3008")
+	beacon_material.emission_energy_multiplier = 0.35
+	beacon_material.roughness = 0.25
+
+func _rod_between(parent: Node3D, start: Vector3, finish: Vector3,
+		radius: float, material: Material, label: String) -> MeshInstance3D:
+	var delta := finish - start
+	if delta.length_squared() < 0.000001:
+		return null
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = delta.length()
+	mesh.radial_segments = 12
+	var rod := MeshInstance3D.new()
+	rod.name = label
+	rod.mesh = mesh
+	rod.material_override = material
+	rod.position = (start + finish) * 0.5
+	rod.quaternion = Quaternion(Vector3.UP, delta.normalized())
+	rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(rod)
+	return rod
+
+func _cab_box(parent: Node3D, size: Vector3, position: Vector3,
+		material: Material, label: String) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var detail := MeshInstance3D.new()
+	detail.name = label
+	detail.mesh = mesh
+	detail.material_override = material
+	detail.position = position
+	detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(detail)
+	return detail
+
+func _add_cab_fittings(upper: Node3D) -> int:
+	# Positions are in the imported cab frame's own model space. The fittings
+	# become children of the swing house, so they follow slew with the cab.
+	# Counted as they are built, not asserted at the end. _rod_between
+	# declines a zero-length run and returns null, so a hard-coded total
+	# would report pieces that are not on the machine.
+	var pieces := 0
+	for rod in [
+			[Vector3(0.696, 0.43, -0.55), Vector3(0.696, 0.59, -0.73), 0.009,
+				cab_trim_material, "Front_Wiper_Arm"],
+			[Vector3(0.696, 0.60, -0.94), Vector3(0.696, 0.60, -0.43), 0.010,
+				cab_trim_material, "Front_Wiper_Blade"],
+			# A cab-side grab rail, supported at both ends rather than
+			# painted on.
+			[Vector3(0.12, 0.84, -1.31), Vector3(0.12, 1.02, -1.31), 0.009,
+				cab_trim_material, "Cab_Grab_Rail"],
+			[Vector3(0.12, 0.84, -1.27), Vector3(0.12, 0.84, -1.31), 0.007,
+				pin_cap_material, "Grab_Rail_Lower_Mount"],
+			[Vector3(0.12, 1.02, -1.27), Vector3(0.12, 1.02, -1.31), 0.007,
+				pin_cap_material, "Grab_Rail_Upper_Mount"]]:
+		if _rod_between(upper, rod[0], rod[1], float(rod[2]), rod[3],
+				str(rod[4])) != null:
+			pieces += 1
+	# Low-profile beacon base and lens sit on the cab roof, not on the boom.
+	var base := CylinderMesh.new()
+	base.top_radius = 0.050
+	base.bottom_radius = 0.050
+	base.height = 0.025
+	base.radial_segments = 20
+	var base_node := MeshInstance3D.new()
+	base_node.name = "Roof_Beacon_Base"
+	base_node.mesh = base
+	base_node.material_override = pin_cap_material
+	base_node.position = Vector3(0.36, 1.858, -0.75)
+	upper.add_child(base_node)
+	var lens := CylinderMesh.new()
+	lens.top_radius = 0.040
+	lens.bottom_radius = 0.032
+	lens.height = 0.060
+	lens.radial_segments = 20
+	var lens_node := MeshInstance3D.new()
+	lens_node.name = "Amber_Roof_Beacon"
+	lens_node.mesh = lens
+	lens_node.material_override = beacon_material
+	lens_node.position = Vector3(0.36, 1.899, -0.75)
+	upper.add_child(lens_node)
+	return pieces + 2
+
+func _pin_cylinder(pin: Node3D, radius: float, depth: float, z: float,
+		material: StandardMaterial3D, facets: int, label: String) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = depth
+	mesh.radial_segments = facets
+	var detail := MeshInstance3D.new()
+	detail.name = label
+	detail.mesh = mesh
+	detail.material_override = material
+	detail.rotation.x = PI * 0.5
+	detail.position.z = z
+	detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	pin.add_child(detail)
+
+func _add_pin_caps(pin: Node3D, radius: float) -> int:
+	if pin == null:
+		return 0
+	var owner: Node = pin.get_parent()
+	while owner != null and not (owner is MeshInstance3D):
+		owner = owner.get_parent()
+	if owner == null or (owner as MeshInstance3D).mesh == null:
+		return 0
+	var mesh_owner := owner as MeshInstance3D
+	var inverse: Transform3D = pin.global_transform.affine_inverse()
+	var bounds: AABB = mesh_owner.mesh.get_aabb()
+	var near_z := INF
+	var far_z := -INF
+	for ix in range(2):
+		for iy in range(2):
+			for iz in range(2):
+				var corner := Vector3(
+					bounds.position.x if ix == 0 else bounds.end.x,
+					bounds.position.y if iy == 0 else bounds.end.y,
+					bounds.position.z if iz == 0 else bounds.end.z)
+				var local: Vector3 = inverse * mesh_owner.to_global(corner)
+				near_z = minf(near_z, local.z)
+				far_z = maxf(far_z, local.z)
+	if near_z == INF or far_z == -INF:
+		return 0
+	var cap_depth := 0.014
+	var bolt_depth := 0.009
+	for side in [-1.0, 1.0]:
+		var face: float = far_z if side > 0.0 else near_z
+		var cap_z: float = face + float(side) * (cap_depth * 0.5 + 0.001)
+		var bolt_z: float = face + float(side) * (cap_depth + bolt_depth * 0.5 + 0.002)
+		_pin_cylinder(pin, radius, cap_depth, cap_z, pin_cap_material, 24,
+			"Pivot_Cap_%s" % ("R" if side > 0.0 else "L"))
+		_pin_cylinder(pin, radius * 0.34, bolt_depth, bolt_z,
+			pin_bolt_material, 6, "Pivot_Hex_Bolt_%s" % ("R" if side > 0.0 else "L"))
+	return 4
 
 # Points the part's own running axis at a world target, keeping it upright.
 static func _aim(node: Node3D, target: Vector3, sign: float = 1.0) -> void:
@@ -336,6 +497,23 @@ func attach_excavator(machine: Node3D) -> void:
 	var hoses := PLUMBING.fit(excavator.boom, 1.0)
 	hoses += PLUMBING.fit(excavator.stick, 1.0)
 	print("MACHINE_PLUMBING hoses=", hoses)
+	_pin_hardware_materials()
+	var cab_fittings := _add_cab_fittings(upper_swing)
+	print("MACHINE_CAB_FITTINGS pieces=", cab_fittings)
+	var pin_details := 0
+	for pin_name in pins:
+		var pin: Node3D = pins[pin_name]
+		if pin == null:
+			continue
+		var cap_radius := 0.034
+		if pin_name in ["Pin_Boom_Base", "Pin_Boom_Rod", "Pin_Swing_Base", "Pin_Swing_Rod"]:
+			cap_radius = 0.050
+		elif pin_name in ["Pin_Arm_Base", "Pin_Arm_Rod"]:
+			cap_radius = 0.043
+		elif pin_name in ["Pin_Bucket_Base", "Pin_HLink_Q"]:
+			cap_radius = 0.032
+		pin_details += _add_pin_caps(pin, cap_radius)
+	print("MACHINE_PIVOT_HARDWARE caps_and_bolts=", pin_details)
 	var blade_body: Node3D = excavator.get("dozer_blade")
 	if blade_body != null:
 		_hide_primitive_art(blade_body)
@@ -416,10 +594,10 @@ func attach_excavator(machine: Node3D) -> void:
 		var body: Node3D = job[0]
 		if is_instance_valid(body):
 			dirtied += FINISH.apply(body, float(job[1]), finish,
-				job[2], float(job[3]))
+				job[2], float(job[3]), true)
 	var blade_part: Node3D = excavator.get("dozer_blade")
 	if blade_part != null:
-		dirtied += FINISH.apply(blade_part, 0.80, finish, charcoal, 0.50)
+		dirtied += FINISH.apply(blade_part, 0.80, finish, charcoal, 0.50, true)
 	print("MACHINE_FINISH surfaces=", dirtied, " materials=", finish.size())
 
 # Carried soil drawn inside the bucket shell. The volume comes from the soil

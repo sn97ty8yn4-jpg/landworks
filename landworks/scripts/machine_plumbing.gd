@@ -22,6 +22,23 @@ const CLEARANCE := 0.014
 # between clips. Both in metres.
 const DROP := 0.10
 const SAG := 0.035
+# Where the clips sit, as FRACTIONS of the run rather than fixed indices.
+#
+# These were [3, 8, 13], which assumes the spine is at least 14 points long.
+# It is not fixed: _spine keeps only the bins that caught enough vertices,
+# so its length varies with the part and with how finely the model happens
+# to be tessellated there, and fit() accepts a spine as short as 3. Any run
+# shorter than 14 points indexed off the end and took the whole dressing
+# pass down with it.
+const CLIP_FRACTIONS := [0.18, 0.5, 0.82]
+
+static func _clip_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.resource_name = "Hose_Clamp_Steel"
+	material.albedo_color = Color("#77766e")
+	material.metallic = 0.38
+	material.roughness = 0.55
+	return material
 
 static func _vertices(body: Node3D) -> PackedVector3Array:
 	var out := PackedVector3Array()
@@ -76,9 +93,32 @@ static func _spine(body: Node3D) -> Array[Vector3]:
 		var z: float = near + span * (float(i) + 0.5) / float(SLICES)
 		# Belly between the clips: zero at the ends, deepest mid-run.
 		var t: float = (float(i) + 0.5) / float(SLICES)
-		var belly: float = sin(t * PI * 3.0) * SAG
+		# One belly, not three. At three the run zigzagged along the limb
+		# instead of draping, which the clips made plain the moment they
+		# marked where the path actually went.
+		var belly: float = sin(t * PI) * SAG
 		spine.append(Vector3(wide[i] + CLEARANCE + RADIUS, top[i] - DROP - belly, z))
-	return spine
+	return _relax(spine)
+
+# A hose is stiff: it does not reproduce every step in the steel it follows.
+#
+# The raw spine takes the highest and widest vertex in each slice, so wherever
+# the limb changes section - a boss, a rib, the knuckle at either end - the
+# path jumps, and the run came out as a row of sharp kinks rather than a line
+# a fitter would route. Averaging each point against its neighbours keeps the
+# ends pinned, where the hose really is anchored, and takes the corners off
+# everything between them.
+static func _relax(spine: Array[Vector3]) -> Array[Vector3]:
+	if spine.size() < 3:
+		return spine
+	var smoothed := spine.duplicate()
+	for sweep in range(3):
+		var pass_result := smoothed.duplicate()
+		for i in range(1, smoothed.size() - 1):
+			pass_result[i] = (smoothed[i - 1] + smoothed[i] * 2.0
+				+ smoothed[i + 1]) * 0.25
+		smoothed = pass_result
+	return smoothed
 
 static func _tube(path: Array[Vector3], side: float, radius: float) -> ArrayMesh:
 	var verts := PackedVector3Array()
@@ -160,7 +200,9 @@ static func fit(body: Node3D, side: float) -> int:
 	if spine.size() < 3:
 		return 0
 	var rubber := _rubber(body)
+	var clamp_material := _clip_material()
 	var built := 0
+	var clips_built := 0
 	# A fat pressure hose and a thinner return beside it.
 	for pair in [[0.0, RADIUS], [2.2 * RADIUS, RADIUS * 0.78]]:
 		var shifted: Array[Vector3] = []
@@ -176,4 +218,35 @@ static func fit(body: Node3D, side: float) -> int:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		body.add_child(node)
 		built += 1
+		# Three narrow steel bands secure each hose to its run. Their positions
+		# and tangent follow the sampled route, so the clips move with the limb.
+		for fraction in CLIP_FRACTIONS:
+			var clip_index: int = clampi(
+				int(round(float(fraction) * float(shifted.size() - 1))),
+				0, shifted.size() - 1)
+			var previous: Vector3 = shifted[maxi(clip_index - 1, 0)]
+			var following: Vector3 = shifted[mini(clip_index + 1, shifted.size() - 1)]
+			var tangent := following - previous
+			tangent.x *= side
+			if tangent.length_squared() < 0.000001:
+				tangent = Vector3.BACK
+			else:
+				tangent = tangent.normalized()
+			var centre := shifted[clip_index]
+			centre.x *= side
+			var clamp_mesh := TorusMesh.new()
+			clamp_mesh.inner_radius = float(pair[1]) + 0.0015
+			clamp_mesh.outer_radius = float(pair[1]) + 0.005
+			clamp_mesh.rings = 16
+			clamp_mesh.ring_segments = 6
+			var clamp_node := MeshInstance3D.new()
+			clamp_node.name = "Hose_Clamp_%d_%d" % [built - 1, clip_index]
+			clamp_node.mesh = clamp_mesh
+			clamp_node.material_override = clamp_material
+			clamp_node.position = centre
+			clamp_node.quaternion = Quaternion(Vector3.UP, tangent)
+			clamp_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			body.add_child(clamp_node)
+			clips_built += 1
+	print("MACHINE_HOSE_CLIPS body=", body.name, " count=", clips_built)
 	return built

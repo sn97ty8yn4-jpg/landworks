@@ -24,7 +24,8 @@ extends RefCounted
 # sampled.
 const SHOULDER_BOTTOM := 1.04
 const SHOULDER_TOP := 1.30
-const SHOULDER_STEPS := 14
+const SHOULDER_STEPS := 32
+const SHOULDER_ROWS := 13
 const HALF_WIDTH := 1.05
 const PROUD := 0.016
 
@@ -74,6 +75,41 @@ static func _rear_profile(verts: PackedVector3Array, y0: float, y1: float,
 	# behind it gets no casting.
 	return out
 
+static func _smooth_profile(profile: PackedFloat32Array) -> PackedFloat32Array:
+	# The source model is triangulated, so a raw max-vertex sample can change
+	# abruptly from one bin to the next. A light three-point filter rounds the
+	# overlay without pulling it away from the measured body.
+	var smooth := profile.duplicate()
+	for i in range(1, SHOULDER_STEPS):
+		if profile[i - 1] == -INF or profile[i] == -INF or profile[i + 1] == -INF:
+			continue
+		if absf(profile[i - 1] - profile[i]) > 0.22 or absf(profile[i + 1] - profile[i]) > 0.22:
+			continue
+		smooth[i] = profile[i - 1] * 0.22 + profile[i] * 0.56 + profile[i + 1] * 0.22
+	return smooth
+
+static func _surface_normal(profiles: Array, heights: PackedFloat32Array,
+		bulge: PackedFloat32Array,
+		row: int, column: int) -> Vector3:
+	var left := maxi(0, column - 1)
+	var right := mini(SHOULDER_STEPS, column + 1)
+	var low_row := maxi(0, row - 1)
+	var high_row := mini(SHOULDER_ROWS - 1, row + 1)
+	var centre_profile: PackedFloat32Array = profiles[row]
+	if centre_profile[column] == -INF:
+		return Vector3.BACK
+	var left_z: float = centre_profile[left] + bulge[row] if centre_profile[left] != -INF else centre_profile[column] + bulge[row]
+	var right_z: float = centre_profile[right] + bulge[row] if centre_profile[right] != -INF else centre_profile[column] + bulge[row]
+	var lower_profile: PackedFloat32Array = profiles[low_row]
+	var upper_profile: PackedFloat32Array = profiles[high_row]
+	var lower_z: float = lower_profile[column] + bulge[low_row] if lower_profile[column] != -INF else centre_profile[column] + bulge[row]
+	var upper_z: float = upper_profile[column] + bulge[high_row] if upper_profile[column] != -INF else centre_profile[column] + bulge[row]
+	var dx := (float(right - left) * 2.0 * HALF_WIDTH) / float(SHOULDER_STEPS)
+	var dy := maxf(heights[high_row] - heights[low_row], 0.0001)
+	var dz_dx := (right_z - left_z) / maxf(dx, 0.0001)
+	var dz_dy := (upper_z - lower_z) / dy
+	return Vector3(-dz_dx, -dz_dy, 1.0).normalized()
+
 static func _steel(shade: Color, rough: float) -> StandardMaterial3D:
 	var made := StandardMaterial3D.new()
 	made.resource_name = "Paint_Black"
@@ -98,11 +134,16 @@ static func _box(parent: Node3D, where: Vector3, size: Vector3,
 # burying them under a casting would be worse than leaving the back thin.
 static func counterweight(upper: Node3D) -> int:
 	var verts := _vertices(upper)
-	# Three bands, each following the skin at ITS OWN height: the housing
-	# tucks in as it rises, so one profile would stand off the body at the
-	# top and sink into it at the bottom.
-	var heights := [SHOULDER_BOTTOM, lerpf(SHOULDER_BOTTOM, SHOULDER_TOP, 0.55), SHOULDER_TOP]
-	var bulge := [PROUD, PROUD + 0.030, PROUD - 0.010]
+	# Each row follows the skin at its own height: the housing tucks in as it
+	# rises, so one profile would stand off the body at the top and sink into
+	# it at the bottom.
+	var heights := PackedFloat32Array()
+	var bulge := PackedFloat32Array()
+	for row in range(SHOULDER_ROWS):
+		var t := float(row) / float(SHOULDER_ROWS - 1)
+		heights.append(lerpf(SHOULDER_BOTTOM, SHOULDER_TOP, t))
+		# A soft cast crown, with enough stand-off at the centre to catch light.
+		bulge.append(PROUD + 0.036 * sin(t * PI))
 	var profiles: Array = []
 	for y in heights:
 		# A wide band: a tight slice measures how coarse the mesh is, not
@@ -131,7 +172,7 @@ static func counterweight(upper: Node3D) -> int:
 				for k in range(i + 1, SHOULDER_STEPS + 1):
 					band[k] = -INF
 				break
-		profiles.append(band)
+		profiles.append(_smooth_profile(band))
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
@@ -145,7 +186,7 @@ static func counterweight(upper: Node3D) -> int:
 			# whole mesh and with it the culling.
 			var z: float = (band[i] + float(bulge[r])) if band[i] != -INF else 0.0
 			points.append(Vector3(x, float(heights[r]), z))
-			normals.append(Vector3(x * 0.3, float(r) - 1.0, 1.0).normalized())
+			normals.append(_surface_normal(profiles, heights, bulge, r, i))
 	var stride: int = SHOULDER_STEPS + 1
 	for r in range(heights.size() - 1):
 		var low: PackedFloat32Array = profiles[r]

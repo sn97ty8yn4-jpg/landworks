@@ -43,7 +43,8 @@ extends RefCounted
 # printed decals. Grain on a window looks like a dirty window, and dirt on a
 # decal eats the lettering.
 const KEEP_CLEAN := ["Glass", "Mirror", "Lens_Red", "Decal_White",
-	"Decal_Yellow", "Decal_Black", "Plastic_Black"]
+	"Decal_Yellow", "Decal_Black", "Plastic_Black", "Mirror_Glass",
+	"Amber_Beacon_Lens"]
 # The mud colour in the concept art: a warm ochre clay, not grey grime.
 # EARTH is the WET colour, used for the flat grime that darkens a part
 # overall. DRIED_CLAY is what the spatter is made of, and it is deliberately
@@ -127,6 +128,27 @@ static var _mottle_map: NoiseTexture2D = null
 static var _normal_map: NoiseTexture2D = null
 static var _spatter_maps: Dictionary = {}
 static var _mud_passes: Dictionary = {}
+static var _paint_outline: ShaderMaterial = null
+
+static func _outline() -> ShaderMaterial:
+	if _paint_outline != null:
+		return _paint_outline
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode unshaded, cull_front, depth_draw_opaque;
+uniform vec4 outline_colour : source_color = vec4(0.13, 0.075, 0.035, 1.0);
+uniform float line_width = 0.0045;
+void vertex() {
+	VERTEX += NORMAL * line_width;
+}
+void fragment() {
+	ALBEDO = outline_colour.rgb;
+}
+"""
+	_paint_outline = ShaderMaterial.new()
+	_paint_outline.shader = shader
+	return _paint_outline
 
 # `floor_value` is the darkest the map goes; it ramps from there to white, so
 # multiplying it into an albedo darkens the surface in patches and leaves it
@@ -169,11 +191,16 @@ static func _noise(frequency: float, seed_value: int, octaves: int,
 # which is a true per-pixel composite over whatever colour is underneath.
 # It costs one extra draw per surface, which is the price of having mud at
 # all on geometry with no texture coordinates.
-static func _mud_pass(worked: float, under: Color) -> StandardMaterial3D:
+static func _mud_pass(worked: float, under: Color,
+		toon_style: bool) -> StandardMaterial3D:
 	var step: float = roundf(clampf(worked, 0.0, 1.0) * 20.0) / 20.0
 	if step <= 0.001:
 		return null
-	var key: String = "%.2f|%s" % [step, under.to_html(false)]
+	# The style is part of the key: a mud pass carries the contour behind it
+	# on the excavator and must not carry one on the farm machines, and the
+	# same step and underlying colour otherwise shares one material between
+	# them.
+	var key: String = "%.2f|%s|%s" % [step, under.to_html(false), toon_style]
 	if _mud_passes.has(key):
 		return _mud_passes[key]
 	var mud := StandardMaterial3D.new()
@@ -244,7 +271,8 @@ static func _maps() -> void:
 # bucket. A global grade cannot produce that separation; it has to be per
 # part, which is what this is for.
 static func apply(part: Node3D, dirt: float, cache: Dictionary,
-		tint: Color = Color.BLACK, strength: float = 0.0) -> int:
+		tint: Color = Color.BLACK, strength: float = 0.0,
+		toon_style: bool = false) -> int:
 	_maps()
 	var touched := 0
 	var stack: Array[Node] = [part]
@@ -261,10 +289,10 @@ static func apply(part: Node3D, dirt: float, cache: Dictionary,
 					var original := source as StandardMaterial3D
 					if original.resource_name in KEEP_CLEAN:
 						continue
-					var key: String = "%s|%.2f|%s|%.2f" % [
-						original.resource_name, dirt, tint.to_html(false), strength]
+					var key: String = "%s|%.2f|%s|%.2f|%s" % [
+						original.resource_name, dirt, tint.to_html(false), strength, toon_style]
 					if not cache.has(key):
-						cache[key] = _finished(original, dirt, tint, strength)
+						cache[key] = _finished(original, dirt, tint, strength, toon_style)
 					mesh_node.set_surface_override_material(surface, cache[key])
 					touched += 1
 		for child in node.get_children():
@@ -272,9 +300,11 @@ static func apply(part: Node3D, dirt: float, cache: Dictionary,
 	return touched
 
 static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
-		strength: float) -> StandardMaterial3D:
+		strength: float, toon_style: bool) -> StandardMaterial3D:
 	var made: StandardMaterial3D = original.duplicate()
 	made.resource_name = "%s_finished" % original.resource_name
+	var painted: bool = original.resource_name == "Paint_Orange"
+	var outline: ShaderMaterial = _outline() if toon_style else null
 	var polished: bool = original.resource_name in POLISHED
 	var base: Color = original.albedo_color
 	if strength > 0.0 and not polished:
@@ -302,12 +332,26 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 			base.a)
 	made.roughness = original.roughness
 	made.albedo_color = base
+	if toon_style:
+		# Cel shading turns the imported shell into the painted game-art style.
+		made.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		made.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	if painted and toon_style:
+		# A restrained warm rim helps the broad enamel panels read as rounded
+		# painted steel beneath the separate contour pass.
+		made.rim_enabled = true
+		made.rim = 0.08
+		made.rim_tint = 0.82
+		made.clearcoat_enabled = true
+		made.clearcoat = 0.14
+		made.clearcoat_roughness = 0.42
 	if polished:
 		# Rubbed bright by the ground it cuts, not dulled by it - and bright
 		# HERE means albedo, not metallic. See WORN_STEEL.
 		made.roughness = clampf(original.roughness * POLISH_ROUGHNESS, 0.04, 1.0)
 		made.metallic = clampf(minf(original.metallic, POLISH_METALLIC), 0.0, 1.0)
 	if worked <= 0.001:
+		made.next_pass = outline
 		return made
 	# Flat grime first: toward earth, rougher, and less metallic — soil is
 	# neither shiny nor conductive, and a caked track should not mirror the
@@ -315,6 +359,21 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 	made.albedo_color = base.lerp(EARTH, worked * GRIME)
 	made.roughness = clampf(made.roughness + worked * 0.30, 0.04, 1.0)
 	made.metallic = clampf(made.metallic * (1.0 - worked * 0.70), 0.0, 1.0)
-	# Then the spatter, which is what actually reads as mud.
-	made.next_pass = _mud_pass(worked, made.albedo_color)
+	# Then the spatter, which is what actually reads as mud, and the contour
+	# behind it.
+	#
+	# Two traps here, both guarded. _mud_pass returns NULL once `worked`
+	# quantises to zero - anything under 0.025 does - so a part dirty enough
+	# to get past the test above can still have no mud pass to hang the
+	# outline on. And the mud passes are a SHARED static cache: writing the
+	# outline straight onto one hands it to every other material using the
+	# same step and underlying colour, including the tractor and trailer,
+	# which are dressed without the toon style and would quietly strip the
+	# excavator's contour back off again. The cache key carries the style.
+	var mud := _mud_pass(worked, made.albedo_color, toon_style)
+	if mud != null:
+		mud.next_pass = outline
+		made.next_pass = mud
+	else:
+		made.next_pass = outline
 	return made
