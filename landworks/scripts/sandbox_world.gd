@@ -78,13 +78,31 @@ var soil_bucket_m3 := 0.0
 var soil_bucket_material := "gravel"
 var previous_bucket_lip := Vector3.ZERO
 var previous_bucket_lip_valid := false
-# Ticks after a restore during which no soil is cut. Dropping the cutting-edge
-# history for ONE tick was enough while the solver did 8 position steps; with
-# more of them it pulls the arm chain together over several ticks after the
-# teleport, and that settling motion was committed as a 2.2 litre excavation
-# the player never asked for. The ground is left as dug either way — this only
+# No soil is cut while the arm chain is still settling after a restore.
+# Dropping the cutting-edge history for ONE tick was enough while the solver
+# did 8 position steps; with more of them it keeps pulling the chain together
+# well after the teleport, and that motion was committed as an excavation the
+# player never asked for. The ground is left as dug either way — this only
 # stops the jump home being read as a cut.
+#
+# Measured at 32/16: the tooth moves 3-7 mm a tick for the first five ticks,
+# PEAKS at 12 mm on tick 10, and only calms to under 2 mm by tick 23, by
+# which time 16 litres had been booked. A fixed count is the wrong instrument
+# — it would have to be tuned per solver setting — so the suppression ends
+# when the tooth is actually calm, with a tick cap as a backstop.
+#
+# It has to STAY calm, not merely be calm once. The chain's motion is not
+# monotonic: it begins slow, accelerates as the solver takes up the slack,
+# and only then dies away. Ending the suppression on the first quiet tick
+# released it immediately — the counter went 47 then 0 — and the next nine
+# ticks booked the 2.25 litres this was written to stop.
+const SOIL_RESTORE_CALM_M := 0.002
+const SOIL_RESTORE_CALM_TICKS := 6
+const SOIL_RESTORE_TICK_CAP := 48
 var soil_settle_ticks := 0
+var soil_restore_calm := 0
+var restore_lip := Vector3.ZERO
+var restore_lip_valid := false
 var maximum_excavated_m3 := 0.0
 var maximum_dumped_m3 := 0.0
 var tip_previous_m3 := 0.0
@@ -501,6 +519,18 @@ func _physics_process(delta: float) -> void:
     # Machine and loose-body contact forces all run in the same Jolt world.
     if soil_settle_ticks > 0:
         soil_settle_ticks -= 1
+        var lip: Vector3 = digger.bucket.to_global(digger.BUCKET_TIP)
+        if restore_lip_valid and lip.distance_to(restore_lip) < SOIL_RESTORE_CALM_M:
+            soil_restore_calm += 1
+            if soil_restore_calm >= SOIL_RESTORE_CALM_TICKS:
+                soil_settle_ticks = 0
+        else:
+            soil_restore_calm = 0
+        restore_lip = lip
+        restore_lip_valid = true
+    else:
+        restore_lip_valid = false
+        soil_restore_calm = 0
     tractor.ground_mu_override = 0.53 if tractor.global_position.x > CLAY_START_X else T.GROUND_MU
     _update_hitch()
     digger.update_strap(props)
@@ -985,7 +1015,7 @@ func reset_machines() -> String:
     digger.slew_target_rad = 0.0
     trailer.tip_target = start_tip
     previous_bucket_lip_valid = false
-    soil_settle_ticks = 6
+    soil_settle_ticks = SOIL_RESTORE_TICK_CAP
     previous_blade_edge_valid = false
     previous_blade_edge = Vector3.ZERO
     pending_soil_contact.clear()

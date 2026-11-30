@@ -39,10 +39,14 @@ default_gravity=9.81
 ; 40 mm limit - to 37 mm. The position steps are what hold the chain
 ; together: raising the velocity steps alone changed nothing.
 ;
-; 32/16 is better still (8.7 mm pin sweep, 12 mm dig gap) and costs no
-; measurable time, but the restore then commits 2.3 litres of soil as an
-; excavation and reset_smoke rejects it. Suppressing cutting for six ticks
-; after the restore helps but does not account for all of it, so the cause is
-; still open. Raise these to 32/16 once it is understood.
-simulation/velocity_steps=24
-simulation/position_steps=12
+; At 32/16, where these now are, the pin sweep is 8.7 mm and the dig
+; regression's gap 11.5 mm - against limits of 60 mm and 40 mm. It costs no
+; measurable time, because none of this was solver-bound.
+;
+; What used to block 32/16 was the restore booking 2.3 litres of soil as an
+; excavation: more position steps keep pulling the arm chain together well
+; after the teleport, and that motion was read as a cut. The world now
+; suppresses cutting until the tooth has actually gone quiet, so the teleport
+; books nothing at all.
+simulation/velocity_steps=32
+simulation/position_steps=16

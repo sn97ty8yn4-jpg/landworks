@@ -71,6 +71,11 @@ const STICK_TORQUE_LIMIT_NM := 45000.0
 const BUCKET_TORQUE_LIMIT_NM := 20000.0
 const SLEW_TORQUE_LIMIT_NM := 25000.0
 # How far out from a stop a service starts easing off, in radians.
+# A service asked for less than this is not being worked hard enough to judge
+# whether it is stalling. Above it, a joint following at less than this
+# fraction of its command is treated as blocked, in proportion.
+const STALL_DETECT_RADS := 0.05
+const STALL_FOLLOW_FRACTION := 0.5
 const CUSHION_RAD := 0.22
 # The speed a joint is always allowed toward its own stop, so sitting on the
 # stop is possible at all. Slow enough that it cannot slam into one.
@@ -701,6 +706,25 @@ func _drive_hydraulics(_delta: float) -> void:
         "bucket": _gravity_moment_nm(bucket.global_position, [bucket])
             + suspended_kg * 9.81 * 0.3
     }
+    # A cylinder that is asked to move and does not is sitting on its relief
+    # valve, and the gauge has to say so. The estimate above is gravity and
+    # payload only, so a boom pressing down on a planted bucket — or trying
+    # to lift the machine's own front off the ground, which at full reach it
+    # cannot — read 4.2 MPa, all but idle, while it was in fact torque-limited
+    # and motionless. The gauge is the only instrument the operator has for
+    # telling "heavy" from "stuck", and it was reporting the opposite.
+    #
+    # The reaction itself lives in the Jolt motor and is not exposed, so it is
+    # inferred from the joint failing to follow its own command. Fully stalled,
+    # the load is the torque cap, which puts the circuit on relief.
+    for id in ["boom", "stick", "bucket"]:
+        var asked: float = absf(float(speed_requests[id]))
+        if asked < STALL_DETECT_RADS or not hinges.has(id):
+            continue
+        var moving: float = absf(float(hinges[id].get("rate", 0.0)))
+        var stalled: float = clampf(
+            1.0 - moving / maxf(asked * STALL_FOLLOW_FRACTION, 0.00001), 0.0, 1.0)
+        estimated[id] = maxf(float(estimated[id]), stalled * float(limit_nm[id]))
     hydraulic_state = HYD.allocate(speed_requests, limit_nm, estimated)
     minimum_flow_scale = minf(minimum_flow_scale, float(hydraulic_state["flow_scale"]))
     peak_hydraulic_pressure_mpa = maxf(peak_hydraulic_pressure_mpa,
