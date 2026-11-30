@@ -11,11 +11,28 @@
 # Two things are added here, both generated in code so nothing has to be
 # downloaded or licensed:
 #
-#   grain  — a noise roughness map and a faint normal map, so light breaks up
-#            across a panel the way it does on real painted steel.
+#   mottle — a noise map multiplied into the ALBEDO, so a panel's colour
+#            varies across its area the way weathered paint does.
 #   dirt   — albedo pulled toward earth and roughness raised, by how low on
 #            the machine the part sits. Tracks live in the soil; the cab roof
 #            does not.
+#
+# This started out as a roughness map plus a faint normal map, and it was
+# INVISIBLE. Measured: a close-up rendered with the maps on and off differed
+# by a mean of 13.41/255 - and the same config rendered twice differed by
+# 13.49/255, so the whole "difference" was run-to-run framing variance.
+#
+# The reason is the renderer, not the numbers. A roughness map modulates how
+# a surface answers its surroundings, and GL Compatibility has no reflection
+# probes, no screen-space reflection and no SSAO: with one sun and a plain
+# sky there is almost nothing for roughness to modulate, and the paint is
+# metallic 0.0 so its specular lobe is weak to begin with. The dirt, in the
+# same pass, reads clearly - because dirt is albedo.
+#
+# So the variation is albedo now. The roughness map is gone (it bought
+# nothing), and the normal map stays but at the mottle's broad scale and a
+# real depth, where it reads as panel oilcanning rather than the fine grain
+# that single-sun shading cannot resolve.
 #
 # The meshes are CAD output and carry no UVs, so both maps are TRIPLANAR.
 # Mapped by UV they would land wherever the exporter happened to put the
@@ -35,38 +52,51 @@ const EARTH := Color(0.40, 0.29, 0.16)
 # third of the dirt and come out smoother, not rougher.
 const POLISHED := ["08_-_Default", "Steel_Edge", "Steel_Chrome"]
 const POLISH_DIRT := 0.33
-# How much of the grain map reaches the roughness, and how deep the normal
-# map pretends the surface is. Both are deliberately slight: this is meant to
-# stop panels looking like plastic, not to make the machine look corroded.
-const GRAIN_ROUGHNESS := 0.82
-const GRAIN_DEPTH := 0.10
-const GRAIN_SCALE := 7.0
+# How dark the mottle gets at its deepest, and how many times the map repeats
+# per metre. The scale is deliberately BROAD - patches you can see across a
+# counterweight, not a speckle that vanishes at any sane viewing distance.
+const MOTTLE_DEPTH := 0.26
+const MOTTLE_SCALE := 2.2
+# How deep the normal map pretends the surface is. Readable now that the
+# features are broad; at the old fine scale any value looked like stucco or
+# like nothing.
+const NORMAL_DEPTH := 0.38
 
-static var _rough_map: NoiseTexture2D = null
+static var _mottle_map: NoiseTexture2D = null
 static var _normal_map: NoiseTexture2D = null
 
-static func _grain(as_normal: bool, frequency: float, seed_value: int) -> NoiseTexture2D:
+# `floor_value` is the darkest the map goes; it ramps from there to white, so
+# multiplying it into an albedo darkens the surface in patches and leaves it
+# alone elsewhere. A raw noise texture runs the full 0..1 and would turn every
+# panel into camouflage.
+static func _noise(frequency: float, seed_value: int, octaves: int,
+		floor_value: float, as_normal: bool) -> NoiseTexture2D:
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise.frequency = frequency
 	noise.seed = seed_value
-	noise.fractal_octaves = 4
+	noise.fractal_octaves = octaves
 	noise.fractal_gain = 0.55
 	var texture := NoiseTexture2D.new()
 	texture.noise = noise
-	texture.width = 256
-	texture.height = 256
+	texture.width = 512
+	texture.height = 512
 	texture.seamless = true
 	texture.as_normal_map = as_normal
 	if as_normal:
-		texture.bump_strength = 0.9
+		texture.bump_strength = 1.6
+	else:
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(floor_value, floor_value, floor_value))
+		ramp.set_color(1, Color.WHITE)
+		texture.color_ramp = ramp
 	return texture
 
 static func _maps() -> void:
-	if _rough_map == null:
-		_rough_map = _grain(false, 0.090, 20261130)
+	if _mottle_map == null:
+		_mottle_map = _noise(0.055, 20261130, 5, 1.0 - MOTTLE_DEPTH, false)
 	if _normal_map == null:
-		_normal_map = _grain(true, 0.130, 7731)
+		_normal_map = _noise(0.070, 7731, 4, 0.0, true)
 
 # Applies the finish to every mesh under `part`. `dirt` runs 0 (showroom) to
 # 1 (caked). `cache` is shared across calls so one material used on fifty
@@ -113,18 +143,25 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 	if strength > 0.0 and not polished:
 		base = base.lerp(tint, strength)
 	var worked: float = dirt * (POLISH_DIRT if polished else 1.0)
-	# Grain, mapped triplanar because these meshes have no UVs.
+	# Mapped triplanar because these meshes are CAD output with no UVs.
 	made.uv1_triplanar = true
-	made.uv1_scale = Vector3.ONE * GRAIN_SCALE
-	made.roughness_texture = _rough_map
-	made.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	# roughness_texture MULTIPLIES the value, so lift the base to keep the
-	# material's authored look rather than darkening every surface's shine.
-	made.roughness = clampf(original.roughness / maxf(GRAIN_ROUGHNESS, 0.01),
-		0.04, 1.0)
+	made.uv1_scale = Vector3.ONE * MOTTLE_SCALE
 	made.normal_enabled = true
 	made.normal_texture = _normal_map
-	made.normal_scale = GRAIN_DEPTH
+	made.normal_scale = NORMAL_DEPTH
+	# The mottle MULTIPLIES the albedo and averages below 1, so lift the
+	# colour to keep the part reading at its authored brightness instead of
+	# quietly darkening the whole machine. Only on materials that brought no
+	# texture of their own - all 28 of these are flat colours, but a future
+	# model's painted-on livery must not be overwritten.
+	if original.albedo_texture == null:
+		made.albedo_texture = _mottle_map
+		base = Color(
+			minf(base.r / (1.0 - MOTTLE_DEPTH * 0.5), 1.0),
+			minf(base.g / (1.0 - MOTTLE_DEPTH * 0.5), 1.0),
+			minf(base.b / (1.0 - MOTTLE_DEPTH * 0.5), 1.0),
+			base.a)
+	made.roughness = original.roughness
 	made.albedo_color = base
 	if polished:
 		# Rubbed bright by the ground it cuts, not dulled by it.
