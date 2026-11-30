@@ -329,15 +329,9 @@ func attach_excavator(machine: Node3D) -> void:
 	# Hose runs up the boom and arm. Added BEFORE the finish pass so the
 	# rubber weathers with everything else rather than staying showroom
 	# black on a machine that is otherwise filthy.
-	# Deep louvres on the ENGINE flank, and a rounded counterweight shoulder.
-	#
-	# One vent, not two. Tank_Compartment spans x 0.24 to 1.06 on this model,
-	# so the engine bay is the +x side and that is the side a KX080-3 breathes
-	# through; the other flank is stepped, and a panel mounted there stood off
-	# the body in clear air because the widest thing in the window was the
-	# step rather than the skin behind the vent.
-	var panels := BODYWORK.grille(excavator.upper, 1.0)
-	panels += BODYWORK.counterweight(excavator.upper)
+	# The counterweight shoulder the concept art has and the model lacks.
+	# There is no added engine vent: see machine_bodywork for why.
+	var panels := BODYWORK.counterweight(excavator.upper)
 	print("MACHINE_BODYWORK parts=", panels)
 	var hoses := PLUMBING.fit(excavator.boom, 1.0)
 	hoses += PLUMBING.fit(excavator.stick, 1.0)

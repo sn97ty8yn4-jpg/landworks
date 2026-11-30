@@ -4,6 +4,11 @@ A Godot 4.6.3 / Jolt machinery sandbox with a detailed Kubota B7100 HST, a
 rigged KX080-3 excavator with a dozer blade and boom offset, a coupled farm
 tipping trailer, movable loads and deformable soil.
 
+> **Taking this project over?** Start with **[HANDOVER.md](HANDOVER.md)** —
+> how to run it, both test suites and why each matters, the renderer
+> constraints that decide what is worth attempting visually, and an honest
+> list of what is unfinished.
+
 ## Play on Windows
 
 Double-click **PLAY_WINDOWS.bat**. This local workspace includes the runtime

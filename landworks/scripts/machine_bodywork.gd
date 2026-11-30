@@ -1,47 +1,32 @@
-# Engine grille and counterweight shoulder for the KX080-3 upper.
+# Counterweight shoulder for the KX080-3 upper.
 #
-# Both come from the concept art, and both are SHAPE rather than paint. The
-# painting carries a deep square block of louvres on the flank of the engine
-# cover, and a counterweight that reads as a heavy rounded casting wrapping
-# the back of the house. The model has a few fine slots and a thin bumper
-# strip, which is why its back end looks light beside the painting.
+# The concept art has the counterweight as a heavy rounded casting wrapping
+# the back of the house, where the model had only a thin bumper strip, so
+# its back end looked light beside the painting. This builds the missing
+# mass.
 #
-# WHERE the body surface actually is gets sampled off the model. The first
-# version of this file placed both parts off the BOUNDING BOX of the
-# housing, which is not a surface: the housing is rounded, so at the back
-# the real skin sits a long way inboard of the box. The louvres hung off the
-# flank like a bolt-on cage and the counterweight became a black lens
-# floating over the panel. Same lesson the hose runs already carry - measure
-# the skin, never the box.
+# It is anchored to the skin, SAMPLED off the model. An earlier version of
+# this file placed parts off the bounding box of the housing, which is not
+# a surface: the housing is rounded, so at the back the real skin sits a
+# long way inboard of the box, and the casting came out as a black lens
+# floating over the panel.
+#
+# This file also carried a recessed engine louvre block, which is REMOVED.
+# It was reported as completely in the wrong place and it was: the only
+# face on that flank flat enough to mount a vent on is the one carrying the
+# Kubota decal, which is not where the vent belongs. Finding the right home
+# for it needs the model changed rather than geometry laid over the top,
+# so there is nothing here pretending otherwise.
 extends RefCounted
 
-# The window on the flank the louvres sit in, and the height band the
-# shoulder grows through. These are the only typed positions here.
-# On the FLAT engine panel. Tank_Compartment measures x 0.24 to 1.06 and
-# z -0.78 to 0.42, and that flat face is the only place on this flank a
-# vent can sit square. The first placement, at z 0.52 to 1.00, was on the
-# rounded rear corner of the house behind it, so the block overhung the
-# curve instead of lying on a panel.
-# Over the shallow louvres the model already has, rather than beside them:
-# the forward half of this panel carries the Kubota decal, and a vent laid
-# across lettering looks like a mistake whatever its geometry.
-const GRILLE_Y := 1.17
-const GRILLE_TOP := 1.43
-# Kept clear of the seam at z 0.42 where Tank_Compartment meets
-# Upper_Housing: the skin steps there, and the flatness check rightly
-# refused a window straddling it.
-const GRILLE_Z0 := -0.42
-const GRILLE_Z1 := 0.06
-const PROUD := 0.016
-const SLATS := 8
-# Shorter than the opening and pitched less steeply, so a slat stays inside
-# its frame. At 0.055 deep and 26 degrees they stood out past the surround
-# like a cattle grid bolted to the side.
-const SLAT_DEPTH := 0.038
+# The height band the shoulder grows through, and how far clear of the skin
+# it stands. These are the only typed positions here; everything else is
+# sampled.
 const SHOULDER_BOTTOM := 1.04
 const SHOULDER_TOP := 1.30
 const SHOULDER_STEPS := 14
 const HALF_WIDTH := 1.05
+const PROUD := 0.016
 
 static func _vertices(body: Node3D) -> PackedVector3Array:
 	var out := PackedVector3Array()
@@ -62,56 +47,6 @@ static func _vertices(body: Node3D) -> PackedVector3Array:
 		for child in node.get_children():
 			stack.append(child)
 	return out
-
-# How far out the skin actually is within a window. Returns -INF when the
-# window catches nothing, so a caller declines to build rather than hanging
-# a part in mid air.
-static func _skin_x(verts: PackedVector3Array, side: float, y0: float, y1: float,
-		z0: float, z1: float) -> float:
-	var best := -INF
-	for v in verts:
-		if v.x * side <= 0.0:
-			continue
-		if v.y >= y0 and v.y <= y1 and v.z >= z0 and v.z <= z1:
-			best = maxf(best, absf(v.x))
-	return best
-
-# Is there continuous skin across the whole window on this side? A single
-# max is not enough: taking the widest vertex anywhere in the window pushes
-# the panel out to whatever the widest thing nearby happens to be - a step,
-# a handrail - and the panel then hangs in space off the body edge, which is
-# exactly how the first pair ended up floating. The window is split and
-# every part of it has to have body behind it.
-static func _covered(verts: PackedVector3Array, side: float) -> bool:
-	# The sub-windows have to be bigger than the spacing between vertices,
-	# or this measures how coarse the mesh is rather than whether there is
-	# body behind the panel. Demanding a vertex inside every small window
-	# rejected both flanks on a housing that plainly has sides.
-	# It is not enough for there to be skin somewhere on this side: the skin
-	# has to be FLAT across the window. The two flanks are not alike - one
-	# carries the engine cover and the other steps inboard - and taking the
-	# widest vertex anywhere in the window put a panel out at the widest
-	# point of a stepped side, where most of it then hung in space. A side
-	# whose skin wanders more than this is not a face to mount a vent on.
-	# Empty sub-windows are IGNORED, not treated as missing body. This mesh
-	# is sparse - a 0.12 by 0.15 window over a plain panel often contains no
-	# vertex at all - so demanding one everywhere measured tessellation and
-	# rejected a face that is provably flat at x 1.066 from z -0.44 to 0.04.
-	# What matters is that the samples which do land agree with each other.
-	var parts := 4
-	var low := INF
-	var high := -INF
-	var found := 0
-	for i in range(parts):
-		var z0: float = lerpf(GRILLE_Z0, GRILLE_Z1, float(i) / float(parts)) - 0.04
-		var z1: float = lerpf(GRILLE_Z0, GRILLE_Z1, float(i + 1) / float(parts)) + 0.04
-		var at := _skin_x(verts, side, GRILLE_Y - 0.04, GRILLE_TOP + 0.04, z0, z1)
-		if at == -INF:
-			continue
-		found += 1
-		low = minf(low, at)
-		high = maxf(high, at)
-	return found >= 2 and high - low <= 0.10
 
 # The rear skin at a given height, across the machine width.
 static func _rear_profile(verts: PackedVector3Array, y0: float, y1: float,
@@ -158,56 +93,6 @@ static func _box(parent: Node3D, where: Vector3, size: Vector3,
 	node.material_override = material
 	parent.add_child(node)
 
-# A recessed louvre block on one flank. The dark backing is what makes it an
-# opening rather than slots painted on a door: without it the slats stand on
-# body colour and the panel stays flat.
-static func grille(upper: Node3D, side: float) -> int:
-	var verts := _vertices(upper)
-	if not _covered(verts, side):
-		return 0
-	var flank := _skin_x(verts, side, GRILLE_Y, GRILLE_TOP, GRILLE_Z0, GRILLE_Z1)
-	if flank == -INF:
-		return 0
-	var dark := _steel(Color(0.045, 0.047, 0.050), 0.95)
-	var slat := _steel(Color(0.17, 0.175, 0.18), 0.68)
-	var frame := _steel(Color(0.13, 0.135, 0.14), 0.60)
-	var height: float = GRILLE_TOP - GRILLE_Y
-	var length: float = GRILLE_Z1 - GRILLE_Z0
-	var mid_y: float = (GRILLE_Y + GRILLE_TOP) * 0.5
-	var mid_z: float = (GRILLE_Z0 + GRILLE_Z1) * 0.5
-	var face: float = side * (flank + PROUD)
-	var built := 0
-	_box(upper, Vector3(side * (flank - 0.03), mid_y, mid_z),
-		Vector3(0.02, height, length), dark, "Grille_Back")
-	built += 1
-	for edge in [[Vector3(0.0, height * 0.5 + 0.022, 0.0), Vector3(0.045, 0.045, length + 0.09)],
-			[Vector3(0.0, -height * 0.5 - 0.022, 0.0), Vector3(0.045, 0.045, length + 0.09)],
-			[Vector3(0.0, 0.0, length * 0.5 + 0.022), Vector3(0.045, height + 0.09, 0.045)],
-			[Vector3(0.0, 0.0, -length * 0.5 - 0.022), Vector3(0.045, height + 0.09, 0.045)]]:
-		var at: Vector3 = edge[0]
-		_box(upper, Vector3(face, mid_y + at.y, mid_z + at.z), edge[1], frame,
-			"Grille_Frame%d" % built)
-		built += 1
-	# Pitched down, the way a real vent throws water off and daylight out.
-	for i in range(SLATS):
-		var t: float = (float(i) + 0.5) / float(SLATS)
-		var y: float = lerpf(GRILLE_Y + 0.03, GRILLE_TOP - 0.03, t)
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(SLAT_DEPTH, 0.026, length - 0.10)
-		var node := MeshInstance3D.new()
-		node.name = "Grille_Slat%d" % i
-		node.mesh = mesh
-		node.position = Vector3(side * (flank - 0.004), y, mid_z)
-		# About Z, not X. The blade is long in Z, so rotating it about X
-		# tips it end over end and it reads as a diagonal bar across the
-		# panel; about Z the face pitches down the way a louvre does while
-		# the bar stays horizontal.
-		node.rotation = Vector3(0.0, 0.0, deg_to_rad(-20.0 * side))
-		node.material_override = slat
-		upper.add_child(node)
-		built += 1
-	return built
-
 # The counterweight shoulder, growing UPWARD from the bumper. It must not
 # grow outward across the lamps - Lens_Red sits at y 0.92 to 0.99 - because
 # burying them under a casting would be worse than leaving the back thin.
@@ -220,8 +105,8 @@ static func counterweight(upper: Node3D) -> int:
 	var bulge := [PROUD, PROUD + 0.030, PROUD - 0.010]
 	var profiles: Array = []
 	for y in heights:
-		# A wide band, for the same reason the grille windows are wide: a
-		# tight slice measures mesh density, not whether a body is there.
+		# A wide band: a tight slice measures how coarse the mesh is, not
+		# whether there is a body behind the casting.
 		var band := _rear_profile(verts, float(y) - 0.13, float(y) + 0.13, SHOULDER_STEPS)
 		var filled := 0
 		for i in range(SHOULDER_STEPS + 1):
