@@ -301,6 +301,7 @@ func _build_machines() -> void:
     add_child(rig_visuals)
     rig_visuals.attach_excavator(digger)
     rig_visuals.attach_trailer(trailer)
+    rig_visuals.finish_farm_machines(tractor, trailer)
     digger.pad_bindings = pad
     tractor.pad_bindings = pad
     print(rig_visuals.report())
@@ -391,11 +392,22 @@ func _build_environment() -> void:
     env.fog_light_color = Color("#d3d8c2")
     env.fog_density = 0.00035
     env.fog_sky_affect = 0.0
-    env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+    # Filmic rather than linear, and graded. Against the concept art the
+    # machine rendered as pale salmon where the painting has a deep saturated
+    # orange-red, and the whole image sat in a narrow band of middle values
+    # with no real darks. A linear tone map is most of that: it clips the
+    # highlights flat and leaves nothing for the shadow end, so a saturated
+    # albedo under a bright sky washes out. Filmic rolls the highlights off
+    # and gives the darks somewhere to go; the exposure comes down slightly
+    # to stop the sky blowing out, and saturation and contrast come up to
+    # meet the painting.
+    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.tonemap_exposure = 0.92
+    env.tonemap_white = 2.6
     env.adjustment_enabled = true
     env.adjustment_brightness = 1.0
-    env.adjustment_saturation = 1.0
-    env.adjustment_contrast = 1.0
+    env.adjustment_saturation = 1.18
+    env.adjustment_contrast = 1.07
     world.environment = env
     add_child(world)
     camera = Camera3D.new()

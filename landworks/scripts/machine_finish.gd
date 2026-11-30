@@ -27,7 +27,14 @@ extends RefCounted
 # decal eats the lettering.
 const KEEP_CLEAN := ["Glass", "Mirror", "Lens_Red", "Decal_White",
 	"Decal_Yellow", "Decal_Black", "Plastic_Black"]
-const EARTH := Color(0.42, 0.35, 0.25)
+# The mud colour in the concept art: a warm ochre clay, not grey grime.
+const EARTH := Color(0.40, 0.29, 0.16)
+# Cutting edges and teeth. Abrasion keeps these POLISHED on a working
+# machine — the concept art has them as the brightest metal on the whole
+# excavator, right where everything around them is filthiest. They take a
+# third of the dirt and come out smoother, not rougher.
+const POLISHED := ["08_-_Default", "Steel_Edge", "Steel_Chrome"]
+const POLISH_DIRT := 0.33
 # How much of the grain map reaches the roughness, and how deep the normal
 # map pretends the surface is. Both are deliberately slight: this is meant to
 # stop panels looking like plastic, not to make the machine look corroded.
@@ -64,7 +71,13 @@ static func _maps() -> void:
 # Applies the finish to every mesh under `part`. `dirt` runs 0 (showroom) to
 # 1 (caked). `cache` is shared across calls so one material used on fifty
 # parts at the same dirt level is duplicated once, not fifty times.
-static func apply(part: Node3D, dirt: float, cache: Dictionary) -> int:
+# `tint` and `strength` pull the part's own colour somewhere before the dirt
+# goes on: the concept art is not one orange machine, it is a bright orange
+# upper standing against a near-black undercarriage and a rust-stained
+# bucket. A global grade cannot produce that separation; it has to be per
+# part, which is what this is for.
+static func apply(part: Node3D, dirt: float, cache: Dictionary,
+		tint: Color = Color.BLACK, strength: float = 0.0) -> int:
 	_maps()
 	var touched := 0
 	var stack: Array[Node] = [part]
@@ -81,18 +94,25 @@ static func apply(part: Node3D, dirt: float, cache: Dictionary) -> int:
 					var original := source as StandardMaterial3D
 					if original.resource_name in KEEP_CLEAN:
 						continue
-					var key: String = "%s|%.2f" % [original.resource_name, dirt]
+					var key: String = "%s|%.2f|%s|%.2f" % [
+						original.resource_name, dirt, tint.to_html(false), strength]
 					if not cache.has(key):
-						cache[key] = _finished(original, dirt)
+						cache[key] = _finished(original, dirt, tint, strength)
 					mesh_node.set_surface_override_material(surface, cache[key])
 					touched += 1
 		for child in node.get_children():
 			stack.append(child)
 	return touched
 
-static func _finished(original: StandardMaterial3D, dirt: float) -> StandardMaterial3D:
+static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
+		strength: float) -> StandardMaterial3D:
 	var made: StandardMaterial3D = original.duplicate()
 	made.resource_name = "%s_finished" % original.resource_name
+	var polished: bool = original.resource_name in POLISHED
+	var base: Color = original.albedo_color
+	if strength > 0.0 and not polished:
+		base = base.lerp(tint, strength)
+	var worked: float = dirt * (POLISH_DIRT if polished else 1.0)
 	# Grain, mapped triplanar because these meshes have no UVs.
 	made.uv1_triplanar = true
 	made.uv1_scale = Vector3.ONE * GRAIN_SCALE
@@ -105,11 +125,16 @@ static func _finished(original: StandardMaterial3D, dirt: float) -> StandardMate
 	made.normal_enabled = true
 	made.normal_texture = _normal_map
 	made.normal_scale = GRAIN_DEPTH
-	if dirt <= 0.001:
+	made.albedo_color = base
+	if polished:
+		# Rubbed bright by the ground it cuts, not dulled by it.
+		made.roughness = clampf(made.roughness * 0.62, 0.04, 1.0)
+		made.metallic = clampf(maxf(original.metallic, 0.55), 0.0, 1.0)
+	if worked <= 0.001:
 		return made
 	# Dirt: toward earth, rougher, and less metallic — soil is neither shiny
 	# nor conductive, and a caked track should not mirror the sky.
-	made.albedo_color = original.albedo_color.lerp(EARTH, dirt * 0.65)
-	made.roughness = clampf(made.roughness + dirt * 0.30, 0.04, 1.0)
-	made.metallic = clampf(original.metallic * (1.0 - dirt * 0.70), 0.0, 1.0)
+	made.albedo_color = base.lerp(EARTH, worked * 0.65)
+	made.roughness = clampf(made.roughness + worked * 0.30, 0.04, 1.0)
+	made.metallic = clampf(made.metallic * (1.0 - worked * 0.70), 0.0, 1.0)
 	return made

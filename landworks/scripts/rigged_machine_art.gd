@@ -376,17 +376,31 @@ func attach_excavator(machine: Node3D) -> void:
 	bucket_fill.name = "ActualStoredSoilVisual"
 	bucket_fill.visible = false
 	excavator.bucket.add_child(bucket_fill)
-	# Grain and working dirt. Every one of the model's 28 materials is a flat
-	# untextured colour, which is what makes a well-shaded machine still read
-	# as a toy. Dirt is heaviest where the machine actually meets the ground.
+	# Grain, colour and working dirt. Every one of the model's 28 materials is
+	# a flat untextured colour, which is what makes a well-shaded machine
+	# still read as a toy.
+	#
+	# The SPLIT matters as much as the dirt. The concept art is not one orange
+	# machine: it is a bright orange upper standing against a near-black
+	# undercarriage and blade, with a rust-stained bucket, and the teeth the
+	# brightest metal on the whole thing. Grading the image cannot make that
+	# separation — each part is tinted before its own dirt goes on.
 	var finish := {}
 	var dirtied := 0
-	for job in [[excavator.undercarriage, 0.58], [excavator.bucket, 0.46],
-			[excavator.stick, 0.26], [excavator.boom, 0.18],
-			[excavator.upper, 0.10]]:
+	var charcoal := Color(0.16, 0.17, 0.18)
+	var oxide := Color(0.33, 0.21, 0.13)
+	for job in [[excavator.undercarriage, 0.88, charcoal, 0.55],
+			[excavator.bucket, 0.70, oxide, 0.40],
+			[excavator.stick, 0.42, charcoal, 0.10],
+			[excavator.boom, 0.28, charcoal, 0.06],
+			[excavator.upper, 0.16, charcoal, 0.0]]:
 		var body: Node3D = job[0]
 		if is_instance_valid(body):
-			dirtied += FINISH.apply(body, float(job[1]), finish)
+			dirtied += FINISH.apply(body, float(job[1]), finish,
+				job[2], float(job[3]))
+	var blade_part: Node3D = excavator.get("dozer_blade")
+	if blade_part != null:
+		dirtied += FINISH.apply(blade_part, 0.80, finish, charcoal, 0.50)
 	print("MACHINE_FINISH surfaces=", dirtied, " materials=", finish.size())
 
 # Carried soil drawn inside the bucket shell. The volume comes from the soil
@@ -471,6 +485,28 @@ func _physics_process(delta: float) -> void:
 		var velocity: Vector3 = under.linear_velocity + under.angular_velocity.cross(arm)
 		track_phase[index] = fposmod(track_phase[index] + velocity.dot(forward) * delta, TRACK_LOOP)
 	_update_track_transforms()
+
+# The same grain and dirt for the farm machines. Without this the excavator
+# is the only thing in the yard with any surface to it, and the tractor
+# beside it reads as the toy the excavator used to be.
+#
+# Lighter than the digger: a tractor works the same ground but does not live
+# with its running gear buried in it. The trailer gets more, because it does.
+func finish_farm_machines(farm_tractor: Node3D, farm_trailer: Node3D) -> int:
+	var finish := {}
+	var touched := 0
+	var jobs := [[farm_tractor, 0.22]]
+	if farm_trailer != null:
+		jobs.append([farm_trailer, 0.44])
+		var tray: Node3D = farm_trailer.get("tray")
+		if tray != null:
+			jobs.append([tray, 0.52])
+	for job in jobs:
+		var body: Node3D = job[0]
+		if is_instance_valid(body):
+			touched += FINISH.apply(body, float(job[1]), finish)
+	print("FARM_FINISH surfaces=", touched, " materials=", finish.size())
+	return touched
 
 func report() -> String:
 	return "RIGGED_ART parts=%d missing=%d shoes=%d cylinders=%d" % [
