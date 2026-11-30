@@ -476,6 +476,30 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
         # A grounded load contributes resistance but not track normal force.
         # Only a load that has actually cleared the ground transfers its
         # approximate weight into the crawler contact budget.
+        #
+        # SHARING THIS BY WHERE THE WEIGHT ACTUALLY SITS WAS TRIED AND
+        # REVERTED. The tractor takes its normal force from what its
+        # suspension is carrying, and doing the same here — summing the
+        # bodies' real centres of mass and sharing the weight over the four
+        # patches by the standard bilinear distribution — does work: swinging
+        # the house 90 degrees moved the load to 64/36 across the tracks,
+        # which a flat quarter can never show. It also broke the same two
+        # field gates that every other change to this budget has broken.
+        # lift_pivot_500 walked 1.72 m against its 0.9 m limit, because a
+        # lifted load shifts the centre of mass and one side loses grip, and
+        # drag_clay_1000 lost its contrast with hardpack. Holding the total
+        # to the calibrated 8170 kg rather than the measured 8760 recovered
+        # the clay case (ratio 0.81) but not the pivot. Sharing against the
+        # real tipping footprint, 1.10 x 1.425, rather than the patch
+        # spacing, made clay worse again at 1.26 and left the pivot at
+        # 1.61 m. The distribution is right in principle; these gates are
+        # calibrated around a flat quarter and will not accept it. Do not
+        # weaken them to get it in — re-ground the pivot and clay cases
+        # first, then this can land.
+        #
+        # Worth knowing before retrying: the boom's pose barely moves the
+        # centre of mass at all, about 1 percent, because the 4710 kg house
+        # dominates. It is slew, slope and a lifted track that matter.
         var carried_mass_kg := 0.0
         if not (case_name in GROUND_HANDLING_CASES) and peak_load_lift_m > 0.50:
             carried_mass_kg = initial_payload_mass
