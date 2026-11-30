@@ -316,7 +316,20 @@ func _physics_process(delta: float) -> void:
     # LEFT, so D, the right shoulder and the stick pushed right were all
     # slewing the wrong way. The field trials drive _control_slew directly and
     # are unaffected.
-    slew_target_rad = clampf(slew_target_rad - slew_cmd * delta * 0.50, -PI, PI)
+    # WRAPPED, not clamped. Clamping the target to the turn either side of
+    # dead ahead gave the house one revolution of travel and then a wall,
+    # which no excavator has - the slew ring is continuous and the hinge
+    # itself has had FLAG_USE_LIMIT off all along, so the stop was this line
+    # and nothing else. Wrapping keeps the target bounded while letting it
+    # run round for ever; _control_slew already takes its error through
+    # wrapf, so the crossing at +/-PI costs nothing and the house does not
+    # unwind the long way when it passes the back.
+    slew_target_rad = wrapf(slew_target_rad - slew_cmd * delta * 0.50, -PI, PI)
+    # Keep the target within reach of the house. See SLEW_MAX_LEAD.
+    var lead := wrapf(slew_target_rad - _relative_slew_rad(), -PI, PI)
+    if absf(lead) > SLEW_MAX_LEAD:
+        slew_target_rad = wrapf(
+            _relative_slew_rad() + signf(lead) * SLEW_MAX_LEAD, -PI, PI)
     total_slew_command_deg = rad_to_deg(slew_target_rad)
     _control_slew(slew_target_rad)
     var left_speed := clampf((travel - turn) * 0.70, -0.80, 0.80)

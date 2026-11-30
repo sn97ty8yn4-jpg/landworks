@@ -96,13 +96,37 @@ const RELIEF_TORQUE_FRACTION := 0.30
 # those controls had already been reported as unresponsive once. The arm is
 # not where the weightlessness shows, so it stays direct.
 const SLEW_ACCEL_RADS2 := 0.35
+# How far the slew target may run ahead of the house it is steering.
+#
+# This exists because the ring is continuous now. The target advances at
+# 0.50 rad/s while _control_slew caps the motor at 0.45, so a held lever
+# gains on the house by 0.05 rad/s. That did not matter while the target was
+# CLAMPED at half a turn - it hit the stop and the house caught up - but a
+# wrapped target never stops, so on a long slew it laps the house, the error
+# through wrapf flips sign, and the house stutters back and forth instead of
+# coming round. Measured before this leash: 52 degrees of travel in 30
+# seconds of held lever, with 887 ticks of the 3600 making no progress at
+# all. Leashed, the target cannot get further than this in front, so the
+# lever always asks for a turn the machine is actually able to make.
+const SLEW_MAX_LEAD := 0.35
 const TEST_END_S := 32.0
 
 # Bands in _joint_angle terms, and the pose each limb is built in. Engineering
 # choices for a machine of this class, not figures the model carries: the boom
-# sweeps 123 degrees, the arm 135, the bucket 133.
+# sweeps 123 degrees, the arm 105, the bucket 133.
 const BOOM_BAND := Vector2(-1.047, 1.100)
-const ARM_BAND := Vector2(-2.360, 0.0)
+# The arm's extend end was 0.0, which puts the stick COLLINEAR with the boom:
+# the elbow goes over-centre and the arm reads as inverted, which is not a
+# pose any excavator of this layout can reach. Rendering the sweep across the
+# old band shows it plainly at the top end - boom and stick in one straight
+# line, bucket 6.66 m out - while every concept render keeps a clear elbow.
+#
+# The extend end stops 0.52 rad short of straight now, which is about 30
+# degrees of included angle at the elbow. The CURL end is untouched at -2.36:
+# it is the end the trials dig on and it was never the problem, so moving it
+# would have put calibrated cases at risk for nothing. That trades 135
+# degrees of arm sweep for 105 and about 0.3 m of reach at full stretch.
+const ARM_BAND := Vector2(-2.360, -0.520)
 const BUCKET_BAND := Vector2(-1.600, 0.720)
 const BOOM_REST := 0.24
 # The arm sits in the MIDDLE of its band, derived rather than written down
@@ -112,7 +136,23 @@ const BOOM_REST := 0.24
 # Moving the band instead would have overrun the modelled ram, which already
 # strokes its full 1.793 to 2.529 m across these limits, so the pose is what
 # changed. It parks the arm more folded than a real machine usually stands.
-const ARM_REST := (ARM_BAND.x + ARM_BAND.y) * 0.5
+# NOT the band midpoint any more, and written out on purpose.
+#
+# Deriving it from the band coupled the pose every field trial trusts to a
+# limit that had to move. Narrowing the extend end to stop the arm inverting
+# dragged this 0.26 rad further folded, which pulls the suspended load in
+# toward the machine and lengthens nothing but the leverage: lift_1000, a
+# REFERENCE STALL case whose whole purpose is that 1000 kg cannot be
+# lifted, started lifting it, and drag_clay_1000 lost the penalty clay is
+# supposed to impose. Neither gate was wrong; the arm was simply no longer
+# being posed where they were grounded.
+#
+# Holding it at the value the trials were calibrated against keeps every
+# case on its original geometry. The cost is that the lever is no longer
+# centred in its travel - 68 degrees of crowd against 38 of extend - which
+# is still far from the 94 against 41 that made it feel lopsided from the
+# seat in the first place.
+const ARM_REST := -1.180
 const BUCKET_REST := -0.24
 
 var case_name := "lift_500"

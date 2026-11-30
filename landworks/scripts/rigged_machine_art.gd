@@ -389,11 +389,18 @@ func attach_excavator(machine: Node3D) -> void:
 	var dirtied := 0
 	var charcoal := Color(0.16, 0.17, 0.18)
 	var oxide := Color(0.33, 0.21, 0.13)
+	# These levels set how far up the machine the mud reaches, and they were
+	# cut for a machine that had only a flat grime lerp. Now that the dirt is
+	# spatter the same numbers read far cleaner than they did, because a
+	# level of 0.16 caps the mud at 20 per cent opacity and ochre at 20 per
+	# cent over orange is nothing at all. The concept has flecks well up the
+	# boom and across the upper, so the top of the machine comes up while
+	# the undercarriage and bucket, which were already right, stay put.
 	for job in [[excavator.undercarriage, 0.88, charcoal, 0.55],
 			[excavator.bucket, 0.70, oxide, 0.40],
-			[excavator.stick, 0.42, charcoal, 0.10],
-			[excavator.boom, 0.28, charcoal, 0.06],
-			[excavator.upper, 0.16, charcoal, 0.0]]:
+			[excavator.stick, 0.58, charcoal, 0.10],
+			[excavator.boom, 0.46, charcoal, 0.06],
+			[excavator.upper, 0.34, charcoal, 0.0]]:
 		var body: Node3D = job[0]
 		if is_instance_valid(body):
 			dirtied += FINISH.apply(body, float(job[1]), finish,

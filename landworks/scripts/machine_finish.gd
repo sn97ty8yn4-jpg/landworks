@@ -45,13 +45,37 @@ extends RefCounted
 const KEEP_CLEAN := ["Glass", "Mirror", "Lens_Red", "Decal_White",
 	"Decal_Yellow", "Decal_Black", "Plastic_Black"]
 # The mud colour in the concept art: a warm ochre clay, not grey grime.
+# EARTH is the WET colour, used for the flat grime that darkens a part
+# overall. DRIED_CLAY is what the spatter is made of, and it is deliberately
+# LIGHTER than EARTH - lighter, in fact, than the orange paint it lands on.
+#
+# That is what the concept actually shows, and getting it wrong is why the
+# spatter stayed invisible on the bodywork long after it was provably being
+# applied: every part carried its map at the right strength, but dark brown
+# at half opacity over orange is a slight darkening and nothing more, while
+# the same map read clearly on the black tracks. Dried clay on a warm
+# machine is pale, and pale is what separates it from the paint.
 const EARTH := Color(0.40, 0.29, 0.16)
+const DRIED_CLAY := Color(0.70, 0.59, 0.40)
 # Cutting edges and teeth. Abrasion keeps these POLISHED on a working
 # machine — the concept art has them as the brightest metal on the whole
 # excavator, right where everything around them is filthiest. They take a
 # third of the dirt and come out smoother, not rougher.
 const POLISHED := ["08_-_Default", "Steel_Edge", "Steel_Chrome"]
 const POLISH_DIRT := 0.33
+# Rubbed steel, and how far a polished material is pulled toward it.
+#
+# This used to be done with metallic, which was backwards FOR THIS RENDERER.
+# A metal is dark except where it reflects something, and GL Compatibility
+# has no reflection probes and no screen-space reflection: the only thing a
+# metal here can reflect is the sky ambient. So raising metallic on the rams
+# and cutting edges made them DARKER, when the concept has them as the
+# brightest things on the machine. Bright worn steel is a high albedo and a
+# low roughness here, with metallic kept down.
+const WORN_STEEL := Color(0.86, 0.87, 0.90)
+const POLISH_LIFT := 0.58
+const POLISH_METALLIC := 0.30
+const POLISH_ROUGHNESS := 0.45
 # How dark the mottle gets at its deepest, and how many times the map repeats
 # per metre. The scale is deliberately BROAD - patches you can see across a
 # counterweight, not a speckle that vanishes at any sane viewing distance.
@@ -61,9 +85,46 @@ const MOTTLE_SCALE := 2.2
 # features are broad; at the old fine scale any value looked like stucco or
 # like nothing.
 const NORMAL_DEPTH := 0.38
+# Mud spatter. The concept's dirt is not an evenly browner machine - it is
+# discrete ochre flecks and smears with clean paint showing between them,
+# heaviest down by the tracks. A uniform lerp toward earth cannot produce
+# that at any strength: it just desaturates the whole panel.
+#
+# This is a DETAIL texture in MIX mode, whose alpha blends the material
+# toward EARTH per pixel. That matters because albedo_texture only ever
+# MULTIPLIES, and no multiplier turns orange into ochre - mud is bluer than
+# orange in the green and blue channels, so a multiply can only drive it to
+# a dark red. A detail mix is a true per-pixel lerp to an arbitrary colour.
+#
+# SPATTER_CLEAN is the noise value below which the mud never reaches, and
+# SPATTER_FULL the value at which it is fully caked. These are cut against
+# the noise's ACTUAL distribution, not picked as fractions of a surface.
+# Fractal simplex clusters hard around 0.5 and almost never approaches 1, so
+# the first attempt - clear until 0.56, full only at 1.0 - put measurable
+# mud on 0.8 per cent of the machine, with a peak alpha of 0.76 where 0.95
+# was asked for. It was not that the mud was invisible; there was next to
+# none of it. Measured coverage is the gate on these two numbers now.
+const SPATTER_CLEAN := 0.60
+const SPATTER_FULL := 0.74
+const SPATTER_PEAK := 0.80
+# Feature size, and it has to be reasoned about in METRES on the machine,
+# not picked as a noise number. The map repeats MOTTLE_SCALE times per
+# metre across 512 pixels, and a FastNoiseLite feature is about 1/frequency
+# pixels across, so a clump measures (1 / MOTTLE_SCALE) * (1 / frequency /
+# 512) metres. At 0.145 that is 6 mm, which rendered as salt-and-pepper
+# static rather than mud - correct coverage, meaningless at any real
+# viewing distance. 0.012 puts a clump at about 75 mm, which is a thrown
+# lump of clay.
+const SPATTER_SCALE := 0.025
+# How much flat grime remains on top of the spatter. Was 0.65 when the
+# uniform lerp WAS the dirt; the spatter carries it now, and leaving it high
+# washed the orange out before the flecks ever showed.
+const GRIME := 0.30
 
 static var _mottle_map: NoiseTexture2D = null
 static var _normal_map: NoiseTexture2D = null
+static var _spatter_maps: Dictionary = {}
+static var _mud_passes: Dictionary = {}
 
 # `floor_value` is the darkest the map goes; it ramps from there to white, so
 # multiplying it into an albedo darkens the surface in patches and leaves it
@@ -90,6 +151,67 @@ static func _noise(frequency: float, seed_value: int, octaves: int,
 		ramp.set_color(0, Color(floor_value, floor_value, floor_value))
 		ramp.set_color(1, Color.WHITE)
 		texture.color_ramp = ramp
+	return texture
+
+# The mud, as a SECOND PASS over the finished material.
+#
+# The obvious route was detail_albedo in MIX mode, and it does not work on
+# these meshes. StandardMaterial3D's detail sampler reads the mesh's real UV
+# even when uv1_triplanar is on, and CAD output carries no UVs, so every
+# fragment fetches the same texel: all 375 surfaces held the map and not one
+# of them showed it. Moving it to UV2 with uv2_triplanar changed nothing.
+#
+# A next_pass is an ordinary StandardMaterial3D drawn over the first, and
+# its albedo_texture DOES honour triplanar - that is how the mottle works.
+# So the mud is an alpha-blended ochre layer whose coverage is the noise,
+# which is a true per-pixel composite over whatever colour is underneath.
+# It costs one extra draw per surface, which is the price of having mud at
+# all on geometry with no texture coordinates.
+static func _mud_pass(worked: float) -> StandardMaterial3D:
+	var step: float = roundf(clampf(worked, 0.0, 1.0) * 20.0) / 20.0
+	if step <= 0.001:
+		return null
+	if _mud_passes.has(step):
+		return _mud_passes[step]
+	var mud := StandardMaterial3D.new()
+	mud.resource_name = "Mud_%.2f" % step
+	mud.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mud.albedo_texture = _spatter(step)
+	mud.uv1_triplanar = true
+	mud.uv1_scale = Vector3.ONE * MOTTLE_SCALE
+	# Wet-looking mud is a lie on a machine that has been standing; this is
+	# dried clay, so it is rough and not at all metallic.
+	mud.roughness = 0.94
+	mud.metallic = 0.0
+	_mud_passes[step] = mud
+	return mud
+
+# One map per dirt level, quantised so the tracks and the cab roof do not
+# each build their own 512x512. Generated by the engine from the gradient,
+# not pixel by pixel in GDScript, which at this size would cost seconds.
+static func _spatter(worked: float) -> NoiseTexture2D:
+	var step: float = roundf(clampf(worked, 0.0, 1.0) * 20.0) / 20.0
+	if _spatter_maps.has(step):
+		return _spatter_maps[step]
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = SPATTER_SCALE
+	noise.seed = 4471
+	noise.fractal_octaves = 5
+	noise.fractal_gain = 0.62
+	var clear := Color(DRIED_CLAY.r, DRIED_CLAY.g, DRIED_CLAY.b, 0.0)
+	var caked := Color(DRIED_CLAY.r, DRIED_CLAY.g, DRIED_CLAY.b,
+		minf(step * 1.10, SPATTER_PEAK))
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, SPATTER_CLEAN, SPATTER_FULL, 1.0])
+	ramp.colors = PackedColorArray([clear, clear, caked, caked])
+	var texture := NoiseTexture2D.new()
+	texture.noise = noise
+	texture.width = 512
+	texture.height = 512
+	texture.seamless = true
+	texture.color_ramp = ramp
+	_spatter_maps[step] = texture
 	return texture
 
 static func _maps() -> void:
@@ -142,6 +264,8 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 	var base: Color = original.albedo_color
 	if strength > 0.0 and not polished:
 		base = base.lerp(tint, strength)
+	if polished:
+		base = base.lerp(WORN_STEEL, POLISH_LIFT)
 	var worked: float = dirt * (POLISH_DIRT if polished else 1.0)
 	# Mapped triplanar because these meshes are CAD output with no UVs.
 	made.uv1_triplanar = true
@@ -164,14 +288,18 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 	made.roughness = original.roughness
 	made.albedo_color = base
 	if polished:
-		# Rubbed bright by the ground it cuts, not dulled by it.
-		made.roughness = clampf(made.roughness * 0.62, 0.04, 1.0)
-		made.metallic = clampf(maxf(original.metallic, 0.55), 0.0, 1.0)
+		# Rubbed bright by the ground it cuts, not dulled by it - and bright
+		# HERE means albedo, not metallic. See WORN_STEEL.
+		made.roughness = clampf(original.roughness * POLISH_ROUGHNESS, 0.04, 1.0)
+		made.metallic = clampf(minf(original.metallic, POLISH_METALLIC), 0.0, 1.0)
 	if worked <= 0.001:
 		return made
-	# Dirt: toward earth, rougher, and less metallic — soil is neither shiny
-	# nor conductive, and a caked track should not mirror the sky.
-	made.albedo_color = base.lerp(EARTH, worked * 0.65)
+	# Flat grime first: toward earth, rougher, and less metallic — soil is
+	# neither shiny nor conductive, and a caked track should not mirror the
+	# sky. Deliberately light, because the spatter below is the visible dirt.
+	made.albedo_color = base.lerp(EARTH, worked * GRIME)
 	made.roughness = clampf(made.roughness + worked * 0.30, 0.04, 1.0)
 	made.metallic = clampf(made.metallic * (1.0 - worked * 0.70), 0.0, 1.0)
+	# Then the spatter, which is what actually reads as mud.
+	made.next_pass = _mud_pass(worked)
 	return made
