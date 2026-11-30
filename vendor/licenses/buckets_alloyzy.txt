@@ -1,0 +1,13 @@
+Asset:   landworks/assets/engineered/buckets_alloyzy.glb
+Title:   Buckets excavator
+Author:  Alloyzy (https://sketchfab.com/alloyzy)
+Source:  https://sketchfab.com/3d-models/buckets-excavator-76de2eb2a1524edbb60e4bf1aa0acf68
+Licence: CC Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/)
+         Author must be credited. Commercial use is allowed.
+Credit line to carry wherever the game is shared:
+  This work is based on "Buckets excavator"
+  (https://sketchfab.com/3d-models/buckets-excavator-76de2eb2a1524edbb60e4bf1aa0acf68)
+  by Alloyzy (https://sketchfab.com/alloyzy) licensed under CC-BY-4.0
+  (http://creativecommons.org/licenses/by/4.0/)
+Notes:   Modelled in CAD (Kompas 3D). 38,172 triangles, 56 parts under one
+         "Bucket" node. Downloaded 2026-11-30.

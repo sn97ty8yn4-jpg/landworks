@@ -7,6 +7,9 @@ extends Node3D
 
 const MACHINE_GLB := "res://landworks/assets/engineered/kx080_3_machine.glb"
 const TRAILER_GLB := "res://landworks/assets/engineered/farm_tipping_trailer.glb"
+const BUCKET_PACK := preload("res://landworks/assets/engineered/buckets_alloyzy.glb")
+const BUCKET_FIT = preload("res://landworks/scripts/fitted_bucket.gd")
+const FINISH = preload("res://landworks/scripts/machine_finish.gd")
 
 # Both models are authored +X forward, +Y up, machine-left -Z. The sandbox
 # drives every limb along -Z, so the bound art carries a quarter turn.
@@ -314,6 +317,13 @@ func attach_excavator(machine: Node3D) -> void:
 	_bind(boom, excavator.boom)
 	_bind(arm, excavator.stick)
 	_bind(bucket, excavator.bucket)
+	# The modelled bucket is a plain shell: no teeth, no side cutters, no wear
+	# plates. Its MESHES are hidden and a properly modelled GP bucket fitted in
+	# their place. The nodes stay, because Bucket_Tip and Bucket_HLink carry the
+	# geometry the bucket ram and its guide links are aimed at.
+	_hide_all_meshes(bucket)
+	BUCKET_FIT.fit(BUCKET_PACK, excavator.bucket, excavator.BUCKET_TIP,
+		excavator.BUCKET_WIDTH)
 	var blade_body: Node3D = excavator.get("dozer_blade")
 	if blade_body != null:
 		_hide_primitive_art(blade_body)
@@ -366,6 +376,18 @@ func attach_excavator(machine: Node3D) -> void:
 	bucket_fill.name = "ActualStoredSoilVisual"
 	bucket_fill.visible = false
 	excavator.bucket.add_child(bucket_fill)
+	# Grain and working dirt. Every one of the model's 28 materials is a flat
+	# untextured colour, which is what makes a well-shaded machine still read
+	# as a toy. Dirt is heaviest where the machine actually meets the ground.
+	var finish := {}
+	var dirtied := 0
+	for job in [[excavator.undercarriage, 0.58], [excavator.bucket, 0.46],
+			[excavator.stick, 0.26], [excavator.boom, 0.18],
+			[excavator.upper, 0.10]]:
+		var body: Node3D = job[0]
+		if is_instance_valid(body):
+			dirtied += FINISH.apply(body, float(job[1]), finish)
+	print("MACHINE_FINISH surfaces=", dirtied, " materials=", finish.size())
 
 # Carried soil drawn inside the bucket shell. The volume comes from the soil
 # solver's own inventory; this only draws it.
