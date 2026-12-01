@@ -3,6 +3,7 @@
 extends Node3D
 
 const BATCH = preload("res://landworks/scripts/soil/material_batch.gd")
+const PROBE = preload("res://landworks/scripts/frame_probe.gd")
 var material_mechanics := false # Enabled by the playable sandbox; legacy fixtures remain available.
 var columns: Array[MaterialBatch] = []
 var bucket_inventory := MaterialBatch.new()
@@ -62,6 +63,55 @@ var height_shape: HeightMapShape3D
 var granular: MultiMeshInstance3D
 var mobile_dirty := true
 var terrain_dirty := true
+
+# Which cells are worth testing for slope failure.
+#
+# The slump pass used to walk the whole grid every 0.12 s, and measured on the
+# 81x81 pad with the machine working that cost 23 ms at the 95th percentile
+# and 37 ms at worst - in the single tick it ran. That one pass was the
+# unexplained p95 the handover has carried for weeks. A grid five times the
+# area would have made it a sixth of a second.
+#
+# Almost none of a work pad is doing anything on a given pass. Only a cell
+# whose own height, or a neighbour's, has changed can have become unstable, so
+# every height change marks a neighbourhood and the pass walks that instead of
+# the grid. _sync_column is the funnel for the mechanics path; the legacy path
+# and the slump's own writes mark themselves.
+#
+# A slow background sweep visits the rest of the grid a slice at a time
+# regardless. It is insurance: if a mutation is ever added that forgets to
+# mark, the ground stays correct and merely settles late, rather than leaving
+# a cliff standing for the rest of the session.
+var _slump_flag := PackedByteArray()
+var _slump_queue := PackedInt32Array()
+var _sweep_cursor := 0
+# Cells tested per pass from the marked set, and from the background sweep.
+# The budget bounds the worst tick; anything left over is simply tested next
+# pass, 0.12 s later.
+const SLUMP_BUDGET := 3000
+const SWEEP_SLICE := 128
+
+# The surface is drawn as a grid of chunks, each its own mesh, and only the
+# ones whose ground actually moved are rebuilt.
+#
+# Rebuilding the single whole-pad mesh cost 50 ms in the tick it ran, measured
+# on the 81x81 pad - every vertex, normal, colour and index rebuilt in
+# GDScript because one bucketful at one corner had changed. On a grid five
+# times the area that is a quarter of a second. A bucket touches one or two
+# chunks, so this is the difference between paying for what changed and
+# paying for the whole pad.
+const CHUNK := 20
+# Chunks rebuilt per pass. A cave-in can dirty a wide area at once; this
+# bounds the worst tick and the rest follow 0.18 s later.
+const CHUNK_BUDGET := 6
+var surface_chunks: Array[MeshInstance3D] = []
+var _chunk_dirty := PackedByteArray()
+var _chunks_across := 0
+# The collision heightmap, kept between rebuilds and patched where the ground
+# moved. Rebuilding it meant a division per cell across the whole grid every
+# time any part of it changed.
+var _collision_map := PackedFloat32Array()
+var _collision_dirty := true
 var dirty_clock := 0.0
 var slump_clock := 0.0
 var initial_ground_m3 := 0.0
@@ -84,7 +134,12 @@ func _ready() -> void:
     _make_collision()
     _make_visuals()
     initial_ground_m3 = ground_volume_m3()
-    _rebuild_terrain()
+    for id in range(N * N):
+        _collision_map[id] = height_values[id] / CELL
+    _collision_dirty = true
+    # Every chunk, not a budgeted few: the pad must be whole on the first
+    # frame rather than filling itself in over the next second.
+    _rebuild_terrain(_chunks_across * _chunks_across)
 
 func _idx(i: int, j: int) -> int:
     return j * N + i
@@ -101,6 +156,12 @@ func _initialise_data() -> void:
     material_ids.resize(N * N)
     loose_depth.resize(N * N)
     loose_depth.fill(0.0)
+    _slump_flag.resize(N * N)
+    _slump_flag.fill(0)
+    _chunks_across = int(ceil(float(N - 1) / float(CHUNK)))
+    _chunk_dirty.resize(_chunks_across * _chunks_across)
+    _chunk_dirty.fill(1)
+    _collision_map.resize(N * N)
     for j in range(N):
         for i in range(N):
             var x := (i - HALF) * CELL
@@ -173,6 +234,17 @@ void fragment() {
     var soil_mat := ShaderMaterial.new()
     soil_mat.shader = soil_shader
     terrain_mesh.material_override = soil_mat
+    # The surface itself is the chunks, parented to the old node so that
+    # anything holding a reference to it still owns the whole surface. They
+    # share one material: the shader reads vertex COLOR and world position,
+    # so nothing about it is per chunk.
+    for cz in range(_chunks_across):
+        for cx in range(_chunks_across):
+            var piece := MeshInstance3D.new()
+            piece.name = "SoilChunk_%d_%d" % [cx, cz]
+            piece.material_override = soil_mat
+            terrain_mesh.add_child(piece)
+            surface_chunks.append(piece)
     granular = MultiMeshInstance3D.new()
     granular.name = "MovingGranularParcels"
     add_child(granular)
@@ -193,36 +265,58 @@ void fragment() {
     pmat.roughness = 1.0
     sphere.material = pmat
 
-func _rebuild_terrain() -> void:
+# The colour of one cell: soil type, how steep it is, and a little variation
+# so a flat bank is not one flat tone. Pulled out of the rebuild loop so the
+# chunk version and any future one cannot drift apart.
+func _cell_colour(i: int, j: int, id: int, normal: Vector3) -> Color:
+    var tint: Color = SOIL_TYPES[_soil_type(i, j)]["tint"]
+    var steepness: float = 1.0 - normal.y
+    var band: float = 0.035 * sin(height_values[id] * 15.0)
+    var mottling: float = 0.045 * sin(float(i) * 1.83 + float(j) * 2.31)
+    if material_ids[id] == 1 and steepness > 0.18:
+        tint = tint.darkened(clampf(0.10 + steepness * 0.35, 0, 0.39))
+    return tint.lightened(maxf(0.0, band + mottling)).darkened(
+        maxf(0.0, -band - mottling))
+
+func _cell_normal(i: int, j: int) -> Vector3:
+    var left_h := height_values[_idx(maxi(i - 1, 0), j)]
+    var right_h := height_values[_idx(mini(i + 1, N - 1), j)]
+    var near_h := height_values[_idx(i, maxi(j - 1, 0))]
+    var far_h := height_values[_idx(i, mini(j + 1, N - 1))]
+    return Vector3(left_h - right_h, 2.0 * CELL, near_h - far_h).normalized()
+
+# One chunk of the surface. Vertices carry world-grid coordinates rather than
+# chunk-local ones, so neighbouring chunks share exact vertex positions and
+# there is no seam to hide.
+func _rebuild_chunk(cx: int, cz: int) -> void:
+    var i0: int = cx * CHUNK
+    var j0: int = cz * CHUNK
+    var i1: int = mini(i0 + CHUNK, N - 1)
+    var j1: int = mini(j0 + CHUNK, N - 1)
+    var wide: int = i1 - i0 + 1
     var v := PackedVector3Array()
     var normal := PackedVector3Array()
     var colour := PackedColorArray()
     var triangles := PackedInt32Array()
-    for j in range(N):
-        for i in range(N):
+    for j in range(j0, j1 + 1):
+        for i in range(i0, i1 + 1):
             var id := _idx(i, j)
-            v.append(Vector3((i - HALF) * CELL, height_values[id], (j - HALF) * CELL))
-            var left_h := height_values[_idx(maxi(i - 1, 0), j)]
-            var right_h := height_values[_idx(mini(i + 1, N - 1), j)]
-            var near_h := height_values[_idx(i, maxi(j - 1, 0))]
-            var far_h := height_values[_idx(i, mini(j + 1, N - 1))]
-            normal.append(Vector3(left_h - right_h, 2.0 * CELL,
-                near_h - far_h).normalized())
-            var tint: Color = SOIL_TYPES[_soil_type(i, j)]["tint"]
-            var steepness: float = 1.0 - normal[id].y
-            var band: float = 0.035 * sin(height_values[id] * 15.0)
-            var mottling: float = 0.045 * sin(float(i)*1.83+float(j)*2.31)
-            if material_ids[id] == 1 and steepness > 0.18:
-                tint = tint.darkened(clampf(0.10 + steepness*0.35,0,0.39))
-            colour.append(tint.lightened(maxf(0.0,band+mottling)).darkened(
-                maxf(0.0,-band-mottling)))
-    for j in range(N - 1):
-        for i in range(N - 1):
-            var a := _idx(i, j)
-            var b := _idx(i + 1, j)
-            var c := _idx(i, j + 1)
-            var d := _idx(i + 1, j + 1)
+            v.append(Vector3((i - HALF) * CELL, height_values[id],
+                (j - HALF) * CELL))
+            var face := _cell_normal(i, j)
+            normal.append(face)
+            colour.append(_cell_colour(i, j, id, face))
+    for j in range(j1 - j0):
+        for i in range(i1 - i0):
+            var a: int = j * wide + i
+            var b: int = a + 1
+            var c: int = a + wide
+            var d: int = c + 1
             triangles.append_array(PackedInt32Array([a, c, b, b, c, d]))
+    var node: MeshInstance3D = surface_chunks[cz * _chunks_across + cx]
+    if triangles.is_empty():
+        node.mesh = null
+        return
     var arrays := []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = v
@@ -231,13 +325,32 @@ func _rebuild_terrain() -> void:
     arrays[Mesh.ARRAY_INDEX] = triangles
     var result := ArrayMesh.new()
     result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-    terrain_mesh.mesh = result
-    var map := PackedFloat32Array()
-    map.resize(N * N)
-    for id in range(N * N):
-        map[id] = height_values[id] / CELL
-    height_shape.map_data = map
-    terrain_dirty = false
+    node.mesh = result
+
+# Rebuilds the chunks whose ground moved, up to the budget, and patches the
+# collision heightmap over the same cells. Returns true while work remains.
+func _rebuild_terrain(budget := CHUNK_BUDGET) -> void:
+    var done := 0
+    var remaining := false
+    for cz in range(_chunks_across):
+        for cx in range(_chunks_across):
+            var slot := cz * _chunks_across + cx
+            if _chunk_dirty[slot] == 0:
+                continue
+            if done >= budget:
+                remaining = true
+                continue
+            _rebuild_chunk(cx, cz)
+            _chunk_dirty[slot] = 0
+            done += 1
+    if _collision_dirty:
+        PROBE.enter("    collision upload")
+        height_shape.map_data = _collision_map
+        _collision_dirty = false
+        PROBE.leave("    collision upload")
+    # Leave the flag up while chunks are still queued, so the next pass picks
+    # them up instead of the surface staying stale until something else moves.
+    terrain_dirty = remaining
 
 func _rebuild_particles() -> void:
     var mm := granular.multimesh
@@ -391,6 +504,7 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
         else:
             height_values[id] -= amount/(CELL*CELL)
             loose += amount
+            _touch(id)
         # Cutting removes from the top: any loose cover goes first.
         loose_depth[id] = clampf(loose_depth[id]-amount/(CELL*CELL),0.0,maxf(0.0,height_values[id]-BEDROCK_HEIGHT))
         volume += amount
@@ -408,6 +522,9 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
 func _sync_column(id: int) -> void:
     height_values[id] = BEDROCK_HEIGHT+columns[id].volume()/(CELL*CELL)
     material_ids[id] = 1 if columns[id].kind() == "clay" else 0
+    # Every height change in the mechanics path comes through here, which is
+    # why this one line is enough to keep the slump's marked set honest.
+    _touch(id)
 
 func mass_totals() -> Dictionary:
     var totals := {"water":0.0}
@@ -518,6 +635,7 @@ func _deposit_particle(p: Dictionary) -> void:
             height_values[id] += volume / (CELL * CELL)
             # Deposited clay must turn the receiving cell into clay.
             material_ids[id] = 1 if str(p["material"]) == "clay" else 0
+            _touch(id)
         loose_depth[id] += volume / (CELL * CELL)
         deposited_total_m3 += volume
         terrain_dirty = true
@@ -621,6 +739,57 @@ func _face_height(high: int, low: int, step: int, threshold: float) -> float:
         toe = nxt
     return height_values[top] - height_values[toe]
 
+func _mark_slump(id: int) -> void:
+    if id < 0 or id >= N * N or _slump_flag[id] != 0:
+        return
+    _slump_flag[id] = 1
+    _slump_queue.append(id)
+
+# Marks a cell and its four neighbours. Both of them, because the pass walks
+# EDGES owned by a cell - the one to its +i and the one to its +j - so a cell
+# that changes needs its -i and -j neighbours tested as well, and those edges
+# belong to those neighbours.
+func _touch(id: int) -> void:
+    _mark_slump(id)
+    _mark_chunk(id)
+    # The collision heightmap is patched at the one cell that moved. Every
+    # caller sets the height and then marks, so this is always the new value,
+    # and it replaces re-dividing every cell in the grid on each rebuild.
+    _collision_map[id] = height_values[id] / CELL
+    var i := id % N
+    var j := id / N
+    if i > 0: _mark_slump(id - 1)
+    if i < N - 1: _mark_slump(id + 1)
+    if j > 0: _mark_slump(id - N)
+    if j < N - 1: _mark_slump(id + N)
+    # A vertex on a chunk edge is shared with the chunk next door, and the
+    # normal at it is computed from neighbours that may lie across the seam,
+    # so both sides are rebuilt or the join shows as a crease.
+    if i > 0: _mark_chunk(id - 1)
+    if i < N - 1: _mark_chunk(id + 1)
+    if j > 0: _mark_chunk(id - N)
+    if j < N - 1: _mark_chunk(id + N)
+
+func _mark_chunk(id: int) -> void:
+    var cx: int = mini((id % N) / CHUNK, _chunks_across - 1)
+    var cz: int = mini((id / N) / CHUNK, _chunks_across - 1)
+    _chunk_dirty[cz * _chunks_across + cx] = 1
+    _collision_dirty = true
+
+# The cells this pass will test: everything marked since the last one, up to
+# the budget, plus a slice of the background sweep.
+func _slump_work() -> PackedInt32Array:
+    var work := PackedInt32Array()
+    while not _slump_queue.is_empty() and work.size() < SLUMP_BUDGET:
+        var id: int = _slump_queue[_slump_queue.size() - 1]
+        _slump_queue.remove_at(_slump_queue.size() - 1)
+        _slump_flag[id] = 0
+        work.append(id)
+    for _n in range(SWEEP_SLICE):
+        work.append(_sweep_cursor)
+        _sweep_cursor = (_sweep_cursor + 1) % (N * N)
+    return work
+
 func _slump(dt: float) -> void:
     # Two-state slope stability, evaluated on a snapshot and applied at once
     # so the result does not depend on sweep order (no corner drift).
@@ -637,9 +806,13 @@ func _slump(dt: float) -> void:
     outflow.resize(N*N)
     outflow.fill(0.0)
     var strength_cache: Dictionary = {}
-    for j in range(1, N - 1):
-        for i in range(1, N - 1):
-            var source_id := _idx(i, j)
+    for source_id in _slump_work():
+            var i := source_id % N
+            var j := source_id / N
+            # The original walked i and j from 1 to N-2, so the outermost ring
+            # never owned an edge. Same here, stated as a test because the
+            # cells now arrive in any order.
+            if i < 1 or j < 1 or i > N - 2 or j > N - 2: continue
             for k in range(2):
                 if (k == 0 and i >= N - 2) or (k == 1 and j >= N - 2): continue
                 var step := 1 if k == 0 else N
@@ -702,6 +875,11 @@ func _slump(dt: float) -> void:
             height_values[receiver] += move_h
         loose_depth[donor] = maxf(0.0, loose_depth[donor] - from_loose[n])
         loose_depth[receiver] += arrived
+        # Both ends have changed height, so both neighbourhoods go back in for
+        # the next pass: this is what lets a slump run downhill over several
+        # passes instead of stopping after one.
+        _touch(donor)
+        _touch(receiver)
         moved = true
     for n in range(flows.size()):
         var d := flows[n].x
@@ -711,17 +889,27 @@ func _slump(dt: float) -> void:
         terrain_revision += 1
 
 func _physics_process(delta: float) -> void:
+    PROBE.enter("earthworks")
+    PROBE.enter("  mobile parcels")
     _step_mobile(delta)
+    PROBE.leave("  mobile parcels")
     slump_clock += delta
     dirty_clock += delta
     if slump_clock >= 0.12:
+        PROBE.enter("  slump sweep")
         _slump(slump_clock)
+        PROBE.leave("  slump sweep")
         slump_clock = 0.0
     if terrain_dirty and dirty_clock >= 0.18:
+        PROBE.enter("  terrain rebuild")
         _rebuild_terrain()
+        PROBE.leave("  terrain rebuild")
         dirty_clock = 0.0
     if mobile_dirty:
+        PROBE.enter("  particle rebuild")
         _rebuild_particles()
+        PROBE.leave("  particle rebuild")
+    PROBE.leave("earthworks")
 
 # Dozer blade. The blade cuts below grade and pushes what it cuts straight
 # ahead as a surface pile; it never carries material. Volume moves from the

@@ -16,6 +16,7 @@ const RIGGED_ART = preload("res://landworks/scripts/rigged_machine_art.gd")
 const COUPLER = preload("res://landworks/scripts/coupler.gd")
 const BLOCK_YARD = preload("res://landworks/scripts/block_yard.gd")
 const BLOCK_KIT = preload("res://landworks/scripts/block_kit.gd")
+const PROBE = preload("res://landworks/scripts/frame_probe.gd")
 const PAD = preload("res://landworks/scripts/pad_bindings.gd")
 const PAD_SETUP = preload("res://landworks/scripts/pad_setup_screen.gd")
 const BUILD = preload("res://landworks/scripts/build_info.gd")
@@ -631,6 +632,12 @@ func _current_surface(x: float) -> Dictionary:
     return SOIL.profile("soft_clay" if x > CLAY_START_X else "hardpack")
 
 func _physics_process(delta: float) -> void:
+    # The probe's frame is closed HERE, at the top, which closes the tick
+    # before this one. Godot ticks a parent before its children, so the soil
+    # node's own _physics_process runs after this function returns: closing
+    # the frame at the bottom would file every soil measurement one tick late
+    # and split each spike away from the frame it actually lengthened.
+    PROBE.end_frame()
     # Machine and loose-body contact forces all run in the same Jolt world.
     if soil_settle_ticks > 0:
         soil_settle_ticks -= 1
@@ -647,14 +654,19 @@ func _physics_process(delta: float) -> void:
         restore_lip_valid = false
         soil_restore_calm = 0
     tractor.ground_mu_override = 0.53 if tractor.global_position.x > CLAY_START_X else T.GROUND_MU
+    PROBE.enter("world physics")
     _update_hitch()
+    PROBE.enter("  strap search")
     digger.update_strap(props)
+    PROBE.leave("  strap search")
     # Placement and interlock run after the solver has stepped, so what the
     # yard reads is where the blocks actually ended up this tick. It is handed
     # whatever is on the strap, because a block being lifted has to be cut free
     # of the wall it came out of.
     if block_yard != null:
+        PROBE.enter("  block yard")
         block_yard.step(delta, digger.attached_load)
+        PROBE.leave("  block yard")
     digger.arrows_look = rig_visuals != null and rig_visuals.cab != null and rig_visuals.cab.seated
     if settle_tick >= 0:
         settle_tick += 1
@@ -672,6 +684,7 @@ func _physics_process(delta: float) -> void:
             tray_pad = pad.value("blade_up") - pad.value("blade_down")
         trailer.command_tip(float(Input.is_key_pressed(KEY_N))
             - float(Input.is_key_pressed(KEY_B)) + tray_pad, delta)
+    PROBE.enter("  prop ground drag")
     for item in props:
         if not is_instance_valid(item):
             continue
@@ -683,7 +696,11 @@ func _physics_process(delta: float) -> void:
             prop_surfaces[item.get_instance_id()] = str(p["name"])
         if item != digger.test_mass or item.global_position.x > CLAY_START_X:
             SOIL.apply_ground_resistance(item, p)
+    PROBE.leave("  prop ground drag")
+    PROBE.enter("  cut and discharge")
     _update_earthworks(delta)
+    PROBE.leave("  cut and discharge")
+    PROBE.leave("world physics")
     if not smoke:
         return
     smoke_time += delta

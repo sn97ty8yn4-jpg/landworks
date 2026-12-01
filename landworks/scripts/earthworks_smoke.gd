@@ -50,7 +50,15 @@ func _run(soil: Node3D) -> void:
     ok = ok and soil.cut_events > 0 and soil.spill_events > 0
     ok = ok and count_at_peak > soil.mobile.size()
     ok = ok and soil.peak_particles <= soil.MAX_PARTICLES
-    ok = ok and soil.terrain_mesh.mesh != null and soil.height_shape.map_width == soil.N
+    # The surface is a grid of chunk meshes now, not one mesh on this node,
+    # so ask what the check was always really asking: is there a drawn
+    # surface, and does the collision map still match the grid.
+    var drawn := 0
+    for piece in soil.surface_chunks:
+        if piece.mesh != null and piece.mesh.get_surface_count() > 0:
+            drawn += 1
+    ok = ok and drawn == soil.surface_chunks.size() and drawn > 0
+    ok = ok and soil.height_shape.map_width == soil.N
     print("EARTHWORKS ", "PASS" if ok else "FAIL",
         " initial_m3=", snappedf(start_volume, 0.001),
         " cut_m3=", snappedf(cut_volume, 0.001),
