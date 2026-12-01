@@ -546,12 +546,13 @@ func _build_ui() -> void:
     help_panel.name = "ControlsHelp"
     help_panel.color = Color(0.035,0.075,0.074,0.91)
     help_panel.position = Vector2(14,138)
-    # Sized to the text, which is 25 lines at 15 px plus the title. It was
-    # fixed at 212 px against a list that had long outgrown it, so the lower
-    # two thirds of the controls were printed over the sky with no panel
-    # behind them; the block keys added to the bottom of the list would have
-    # landed in the worst of that.
-    help_panel.size = Vector2(650,560)
+    # Height is set from the text once it is built, further down. It was a
+    # fixed 212 px against a list that had long outgrown it, so most of the
+    # controls were printed over open sky with no panel behind them, and the
+    # block keys added to the bottom would have landed in the worst of it.
+    # Measuring the label instead means the next line added to the list
+    # cannot put it back.
+    help_panel.size = Vector2(650,212)
     help_panel.visible = false
     canvas.add_child(help_panel)
     var instructions := Label.new()
@@ -584,6 +585,10 @@ func _build_ui() -> void:
     instructions.text += "\n   Soil tips out when you turn the bucket over — there is no dump button"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
+    # The panel is only a background; the label grows to its own text. Fit one
+    # to the other here rather than keeping a number in step by hand.
+    help_panel.size.y = instructions.position.y * 2.0 \
+        + instructions.get_minimum_size().y
 
 func _select_machine(which: int) -> void:
     if rig_visuals != null and rig_visuals.cab != null:

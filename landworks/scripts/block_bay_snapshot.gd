@@ -1,9 +1,17 @@
-# Real renderer frames of the block bay, close up and at playing distance.
+# Real renderer frames of the block bay, close up and at playing distance,
+# and of the F1 controls panel.
 #
 # The machine previews are framed on the machines and never show the bay at
 # all, so a block could be the wrong size, floating, inside out or untextured
-# and every existing visual gate would still pass. Run with the GL
-# Compatibility renderer under xvfb, like the others.
+# and every existing visual gate would still pass - which is exactly how the
+# chamfered shell shipped inside out for a run.
+#
+# The controls panel is here for the same reason: nothing had ever looked at
+# it, and its background had been left at a fixed 212 px while the list of
+# controls grew to 25 lines, so most of it was printed over open sky. This
+# frame is the only thing watching that.
+#
+# Run with the GL Compatibility renderer under xvfb, like the others.
 extends SceneTree
 
 const SCENE = preload("res://landworks/scenes/sandbox_world.tscn")
@@ -69,4 +77,29 @@ func _capture(sandbox: Node3D) -> void:
 			return
 		print("RENDERED_FRAME_OK ", target, " ", shot.get_width(), "x",
 			shot.get_height())
+
+	# The controls panel, open, with the block keys in it.
+	var panel: ColorRect = sandbox.help_panel
+	if panel == null:
+		push_error("No controls panel to photograph")
+		quit(5)
+		return
+	panel.visible = true
+	# The label is not given a size, so it grows to its own text while the
+	# panel behind it does not. Report both: a panel shorter than its text is
+	# a list printed over the sky, and it is not visible in any other frame.
+	var written: Control = panel.get_child(0)
+	for _f in range(12):
+		await process_frame
+	print("CONTROLS_PANEL panel_h=", panel.size.y, " text_h=", written.size.y,
+		" fits=", written.size.y + written.position.y <= panel.size.y)
+	await RenderingServer.frame_post_draw
+	var sheet := root.get_texture().get_image()
+	var sheet_path: String = output.path_join("landworks_controls.png")
+	if sheet.save_png(sheet_path) != OK:
+		push_error("Unable to write rendered preview: " + sheet_path)
+		quit(3)
+		return
+	print("RENDERED_FRAME_OK ", sheet_path, " ", sheet.get_width(), "x",
+		sheet.get_height())
 	quit(0)

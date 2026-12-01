@@ -78,6 +78,11 @@ jobs:
           # actually formed. Without this the render would pass just as
           # happily on a row of blocks lying there unjoined.
           grep -E 'BLOCK_BAY_SETTLED blocks=9 interlocks=[4-9]' ci-visuals/blocks.log
+          # The controls panel is only a background behind a label that grows
+          # to its own text. It had been left at a fixed height while the list
+          # grew to 25 lines, so most of the controls were printed over open
+          # sky. Nothing was watching it; this is.
+          grep -E 'CONTROLS_PANEL .* fits=true' ci-visuals/blocks.log
       - name: Check every rendered frame
         shell: bash
         run: |
@@ -91,7 +96,8 @@ jobs:
           for name in ['landworks_tractor.png','landworks_excavator.png',
                        'landworks_tractor_detail.png','landworks_excavator_detail.png',
                        'landworks_cab.png','landworks_cab_controls.png',
-                       'landworks_blocks.png','landworks_blocks_detail.png']:
+                       'landworks_blocks.png','landworks_blocks_detail.png',
+                       'landworks_controls.png']:
               f=Path('ci-visuals')/name
               b=f.read_bytes()
               assert b[:8] == b'\x89PNG\r\n\x1a\n'
