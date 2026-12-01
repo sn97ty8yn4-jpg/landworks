@@ -17,6 +17,8 @@ surrogate_results/
 .integration-source/
 runtime/
 validation/
+# Local render output from block_bay_snapshot.gd and visual_snapshot.gd.
+ci-local/
 *.log
 
 # Desktop shortcuts hold absolute paths for one machine only.

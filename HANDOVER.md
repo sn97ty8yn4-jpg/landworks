@@ -51,6 +51,10 @@ The pieces worth knowing about first:
 - `machine_finish.gd` — the weathering pass (mottle, mud, worn steel).
 - `machine_plumbing.gd`, `machine_bodywork.gd` — geometry added on top of
   the model: hose runs, counterweight shoulder.
+- `block_kit.gd`, `block_yard.gd` — the interlocking site blocks: the
+  catalogue and geometry, then placement and the interlocks. Written up in
+  `docs/INTERLOCKING_BLOCKS.md`, including the figures the topple gates are
+  derived from.
 
 ## Tests
 
@@ -60,8 +64,8 @@ Two separate suites. **Both** matter: the first does not cover the second.
 .\RUN_INTEGRATION_TESTS.ps1
 ```
 
-21 checks — import, visual smokes, controls, coupling, dig regression,
-earthworks, hydraulics. Minutes.
+22 checks — import, visual smokes, controls, coupling, dig regression,
+earthworks, hydraulics, the interlocking block kit. Minutes.
 
 ```powershell
 py tools\run_work_tests.py --godot runtime\Godot_v4.6.3-stable_win64_console.exe --out "$PWD\field_test_results"
@@ -156,3 +160,10 @@ Honest list of what is unfinished or unexplained.
 7. **Not OEM-validated.** Torque, flow and mass figures are engineering
    assumptions for a machine of this class, labelled as such in the code.
    The gate thresholds are provisional, not manufacturer data.
+8. **Interlocking blocks: four known limits.** Only vertically adjacent
+   blocks join, so a single course on the ground is a row of loose boxes
+   until something is laid across it; the bay is capped at 28 blocks because
+   they never sleep; the clearance test uses world AABBs and can refuse a
+   placement beside a block left at an odd angle; and nothing bonds a block
+   to the terrain, so a wall on a slope is held by friction alone at the
+   bottom course. All four are written up in `docs/INTERLOCKING_BLOCKS.md`.

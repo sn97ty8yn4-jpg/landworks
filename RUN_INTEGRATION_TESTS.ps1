@@ -25,11 +25,13 @@ $cases = [ordered]@{
     earthwork_machine_smoke = 'PHYSICAL_DIG PASS'
     hydraulic_smoke = 'HYDRAULIC_SMOKE PASS'
     sandbox_hook_smoke = 'SANDBOX_HOOK_PASS'
+    block_kit_smoke = 'BLOCK_KIT PASS'
 }
-# Most checks are well inside a minute. One drives the machine through several
-# seconds of real physics a dozen times over and legitimately needs longer, so
-# it is named here rather than the limit being lifted for everything.
-$longCases = @('machine_controls_smoke')
+# Most checks are well inside a minute. Two drive several seconds of real
+# physics over and over and legitimately need longer, so they are named here
+# rather than the limit being lifted for everything. The block kit runs a
+# bench and then boots the whole sandbox on top of it.
+$longCases = @('machine_controls_smoke', 'block_kit_smoke')
 function Invoke-CheckedGodot([string]$Name, [string[]]$EngineArguments, [string]$Expected) {
     $log = Join-Path $outputDirectory ($Name + '.log')
     $arguments = @('--headless', '--path', ('"' + $PSScriptRoot + '"'),

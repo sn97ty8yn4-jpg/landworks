@@ -41,6 +41,8 @@ this table is copied from it.
 | Stop tracks | S |
 | Boom and arm, either pattern | I/K and O/L |
 | Release the lifting strap | G |
+| Put out another site block | J |
+| Clear the block bay | U |
 | Dump soil / tip the trailer | R / N, B |
 | Drop or re-couple the hitch | H |
 | Reset all machines | F8 |
@@ -83,6 +85,22 @@ This package contains the integrated detailed tractor and excavator, split into
 working parts, plus the editable Godot project and conversion script. Read
 `docs/DETAILED_MODEL_INTEGRATION.md` for geometry adjustments, physics scope
 and validation. Original Blender scenes are in the earlier detailed model pack.
+
+## Building with the site blocks
+
+A bay of interlocking concrete blocks sits on the excavator's side of the
+yard: a part-built wall and one of each size loose beside it. Pick one up with
+the strap, swing it over and set it down — it does not have to be exact. Put
+down roughly square and nearly still, within about 190 mm and 22°, it snaps
+onto the block below and takes hold of it.
+
+An interlocked wall behaves as one body and shrugs off a push that would walk
+a loose stack apart. Lean on it hard enough and it goes over anyway, shedding
+its top courses on the way down. Lifting a block out of a wall breaks its
+interlock, so you can take one down as well as build it.
+
+**J** puts out another block, **U** clears the bay. Full details, including
+the forces involved, are in `docs/INTERLOCKING_BLOCKS.md`.
 
 ## Scope of this build
 

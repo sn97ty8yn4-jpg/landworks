@@ -14,10 +14,17 @@ const ART = preload("res://landworks/scripts/art_scene.gd")
 const MACHINE_ART = preload("res://landworks/scripts/engineered_machine_art.gd")
 const RIGGED_ART = preload("res://landworks/scripts/rigged_machine_art.gd")
 const COUPLER = preload("res://landworks/scripts/coupler.gd")
+const BLOCK_YARD = preload("res://landworks/scripts/block_yard.gd")
+const BLOCK_KIT = preload("res://landworks/scripts/block_kit.gd")
 const PAD = preload("res://landworks/scripts/pad_bindings.gd")
 const PAD_SETUP = preload("res://landworks/scripts/pad_setup_screen.gd")
 const BUILD = preload("res://landworks/scripts/build_info.gd")
 const TRACTOR_HITCH_LOCAL := Vector3(0, -0.20, 1.30)
+# The block bay: where the started wall stands, and where loose stock and
+# anything spawned is put down. Both on the excavator's own side of the yard
+# and clear of the north-to-south crawler run.
+const BLOCK_BAY := Vector3(6.5, 0.0, 5.6)
+const BLOCK_DROP := Vector3(3.4, 0.0, 5.6)
 
 const SMOKE_DURATION_S := 21.0
 const CLAY_START_X := 18.0
@@ -30,6 +37,9 @@ var hitch: PinJoint3D:
 var digger: Node3D
 var props: Array[RigidBody3D] = []
 var prop_surfaces: Dictionary = {}
+var block_yard: Node3D
+var block_spawn_down := false
+var block_clear_down := false
 var camera: Camera3D
 var status: Label
 var build_label: Label
@@ -154,6 +164,7 @@ func _ready() -> void:
     _build_machines()
     _build_earthworks()
     _build_loose_objects()
+    _build_block_bay()
     _build_environment()
     _build_ui()
     _select_machine(0)
@@ -175,6 +186,8 @@ func _ready() -> void:
             "crawler_move_m", "crate_move_m", "boom_delta_deg", "hitch_error_m",
             "chassis_tilt_deg", "hydraulic_pressure_mpa", "track_contacts"]))
     print("LANDWORKS_SANDBOX_READY tractors=1 excavators=1 trailer=1 props=", props.size()+1)
+    if block_yard != null:
+        print(block_yard.report())
     # Print the tuning the machine is actually running with. Asked once whether
     # the game was opening an older copy, there was no way to tell from the
     # game itself; now the first lines of the log say which build it is.
@@ -374,6 +387,83 @@ func _build_loose_objects() -> void:
         # The 1.5t crate still exists to push and drag on the far-right pad.
         digger.test_mass.global_position = Vector3(7.0, 0.63, -8.0)
 
+# Interlocking site blocks: a part-built wall to show what they do, and loose
+# stock beside it to build with.
+#
+# The blocks go into `props`, which is the list the lifting strap searches and
+# the list the surface friction and reset passes walk. That is the whole of the
+# integration: a block is a loose load like the log and the crate, and
+# everything that already works on those works on these without a special
+# case anywhere.
+func _build_block_bay() -> void:
+    block_yard = BLOCK_YARD.new()
+    block_yard.name = "InterlockingBlockYard"
+    add_child(block_yard)
+    _stock_block_bay()
+
+# The starting layout, used both at startup and when the bay is cleared.
+func _stock_block_bay() -> void:
+    var full: Vector3 = BLOCK_KIT.size_of("Block_Full")
+    # Two courses in a running bond, so the cross-link is there to see: the
+    # upper blocks each bridge two below them.
+    for offset in [-full.x, 0.0, full.x]:
+        block_yard.add_block("Block_Full",
+            BLOCK_BAY + Vector3(offset, full.y * 0.5 + 0.02, 0.0))
+    for offset in [-full.x * 0.5, full.x * 0.5]:
+        block_yard.add_block("Block_Full",
+            BLOCK_BAY + Vector3(offset, full.y * 1.5 + 0.03, 0.0))
+    # Loose stock, one of each, a couple of metres clear of the wall.
+    var along := 0.0
+    for kind in BLOCK_KIT.SERIES:
+        var size: Vector3 = BLOCK_KIT.size_of(kind)
+        block_yard.add_block(kind,
+            BLOCK_DROP + Vector3(0.0, size.y * 0.5 + 0.02, along))
+        along -= size.z + 0.55
+    for block in block_yard.blocks:
+        if not block in props:
+            props.append(block)
+
+func _spawn_block() -> String:
+    if block_yard == null:
+        return ""
+    var made: RigidBody3D = block_yard.spawn_next(
+        BLOCK_DROP + Vector3(0.0, 1.60, 2.2))
+    if made == null:
+        return "Block bay full at %d — clear some with U" % block_yard.MAX_BLOCKS
+    props.append(made)
+    return "Dropped a %s (%.0f kg) on the block bay" % [
+        made.get_meta("block_kind", "block").replace("Block_", ""), made.mass]
+
+# Takes every block away and puts the starting wall and stock back. The strap
+# is released first: a block cut loose while still pinned to the bucket leaves
+# the machine holding a constraint to a freed body.
+func _clear_blocks() -> String:
+    if block_yard == null:
+        return ""
+    if digger.strap != null and digger.strap.is_coupled() \
+            and block_yard.is_block(digger.strap.partner):
+        digger.strap.release()
+    block_yard.release_all()
+    var gone := 0
+    for block in block_yard.blocks.duplicate():
+        if is_instance_valid(block):
+            props.erase(block)
+            prop_surfaces.erase(block.get_instance_id())
+            start_state.erase(block)
+            block.queue_free()
+            gone += 1
+    block_yard.blocks.clear()
+    block_yard.series_index = 0
+    _stock_block_bay()
+    # The restored bay joins the F8 snapshot where the cleared one left it.
+    # Without this, clearing the bay quietly took the blocks out of the global
+    # reset for the rest of the session: F8 would put every machine back and
+    # leave the new wall wherever it had been knocked to.
+    for block in block_yard.blocks:
+        if is_instance_valid(block):
+            start_state[block] = block.global_transform
+    return "Cleared %d blocks and reset the bay" % gone
+
 func _build_environment() -> void:
     var sun := DirectionalLight3D.new()
     sun.name = "WarmAfternoonKeyLight"
@@ -456,7 +546,12 @@ func _build_ui() -> void:
     help_panel.name = "ControlsHelp"
     help_panel.color = Color(0.035,0.075,0.074,0.91)
     help_panel.position = Vector2(14,138)
-    help_panel.size = Vector2(650,212)
+    # Sized to the text, which is 25 lines at 15 px plus the title. It was
+    # fixed at 212 px against a list that had long outgrown it, so the lower
+    # two thirds of the controls were printed over the sky with no panel
+    # behind them; the block keys added to the bottom of the list would have
+    # landed in the worst of that.
+    help_panel.size = Vector2(650,560)
     help_panel.visible = false
     canvas.add_child(help_panel)
     var instructions := Label.new()
@@ -472,6 +567,9 @@ func _build_ui() -> void:
     instructions.text += "\n   arrows: left/right track (Shift reverses), up/down blade"
     instructions.text += "\n   I/K boom and O/L arm keep their service in either pattern"
     instructions.text += "\nG — release the strap; it takes hold near a load once clear"
+    instructions.text += "\nJ — put out another site block      U — clear the block bay"
+    instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
+    instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
     instructions.text += "\nR — dump soil      N/B — tip trailer      F12 — old yard"
     instructions.text += "\nF8 — reset all machines to start (the ground stays as dug)"
     instructions.text += "\nH — drop the hitch; reverse the ball under the ring to re-couple"
@@ -546,6 +644,12 @@ func _physics_process(delta: float) -> void:
     tractor.ground_mu_override = 0.53 if tractor.global_position.x > CLAY_START_X else T.GROUND_MU
     _update_hitch()
     digger.update_strap(props)
+    # Placement and interlock run after the solver has stepped, so what the
+    # yard reads is where the blocks actually ended up this tick. It is handed
+    # whatever is on the strap, because a block being lifted has to be cut free
+    # of the wall it came out of.
+    if block_yard != null:
+        block_yard.step(delta, digger.attached_load)
     digger.arrows_look = rig_visuals != null and rig_visuals.cab != null and rig_visuals.cab.seated
     if settle_tick >= 0:
         settle_tick += 1
@@ -858,6 +962,21 @@ func _process(delta: float) -> void:
             else:
                 hook_status = "Hitch open: reverse the ball under the ring"
         drop_down = drop_pressed
+        # J puts another block out, walking the catalogue so you get a varied
+        # set rather than a pile of one size. U clears the bay back to its
+        # starting wall and stock.
+        var block_pressed := Input.is_key_pressed(KEY_J)
+        if block_pressed and not block_spawn_down:
+            var spawn_said := _spawn_block()
+            if spawn_said != "":
+                hook_status = spawn_said
+        block_spawn_down = block_pressed
+        var clear_pressed := Input.is_key_pressed(KEY_U)
+        if clear_pressed and not block_clear_down:
+            var clear_said := _clear_blocks()
+            if clear_said != "":
+                hook_status = clear_said
+        block_clear_down = clear_pressed
         if active_machine == 0:
             orbit_yaw -= CI.axis(joy, JOY_AXIS_RIGHT_X) * delta * 1.4
         orbit_yaw += (float(Input.is_key_pressed(KEY_C)) -
@@ -919,6 +1038,8 @@ func _process(delta: float) -> void:
         status.text += "Bucket %.0f L  |  Dug %.0f L  |  F1 controls" % [
             soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0]
         status.text += "\nV: cab/follow  |  Soil %.0f kg" % earth.bucket_inventory.mass()
+        if block_yard != null:
+            status.text += "  |  Blocks %s" % block_yard.status()
 
 func _update_blade_push() -> void:
     # The dozer blade cuts below grade and pushes the spoil ahead of itself.
@@ -1006,6 +1127,14 @@ func reset_machines() -> String:
         digger.strap.release()
     if hitch_coupler != null:
         hitch_coupler.release()
+    # Every interlock goes before anything is placed back. The restore only
+    # knows about bodies that existed at startup, so a wall built since then is
+    # part restored and part left where it stands — and a block teleported home
+    # while still constrained to one that is not drags it along or tears the
+    # solver apart. The yard re-forms the joints on its own within a few ticks
+    # of the blocks settling, by the same rule that made them.
+    if block_yard != null:
+        block_yard.release_all()
     if earth != null:
         var carried: float = earth.bucket_inventory.volume()
         if carried > 0.0:
