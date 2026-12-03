@@ -1,0 +1,2 @@
+tractor_travel_m,excavator_travel_m,crate_travel_m,boom_change_deg,boom_commanded_deg,max_hitch_error_m,max_chassis_tilt_deg,peak_hydraulic_pressure_mpa,test_duration_s
+23.223,2.857,2.253,21.284,21.284,0.000,0.020,20.795,21.008
