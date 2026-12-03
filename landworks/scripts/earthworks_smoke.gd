@@ -59,6 +59,17 @@ func _run(soil: Node3D) -> void:
             drawn += 1
     ok = ok and drawn == soil.surface_chunks.size() and drawn > 0
     ok = ok and soil.height_shape.map_width == soil.N
+    # The ground volume is a running total now, kept up to date one cell at a
+    # time, so it can drift away from the truth without anything noticing.
+    # Sum the grid from scratch and compare.
+    var drift: float = absf(soil.ground_volume_m3()
+        - soil.measure_ground_volume_m3())
+    if drift > 0.001:
+        push_error("Running ground volume has drifted %.6f m3 from the grid"
+            % drift)
+    ok = ok and drift <= 0.001
+    print("EARTHWORKS_VOLUME running_m3=", soil.ground_volume_m3(),
+        " summed_m3=", soil.measure_ground_volume_m3(), " drift_m3=", drift)
     print("EARTHWORKS ", "PASS" if ok else "FAIL",
         " initial_m3=", snappedf(start_volume, 0.001),
         " cut_m3=", snappedf(cut_volume, 0.001),

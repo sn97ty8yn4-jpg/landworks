@@ -24,8 +24,13 @@ const TRACTOR_HITCH_LOCAL := Vector3(0, -0.20, 1.30)
 # The block bay: where the started wall stands, and where loose stock and
 # anything spawned is put down. Both on the excavator's own side of the yard
 # and clear of the north-to-south crawler run.
-const BLOCK_BAY := Vector3(6.5, 0.0, 5.6)
-const BLOCK_DROP := Vector3(3.4, 0.0, 5.6)
+# Moved clear when the dig pad grew to 54 m: the old bay at z 5.6 is inside
+# the hole now, and a wall built on ground that can be excavated from under
+# it is a different feature from the one that was asked for.
+const BLOCK_BAY := Vector3(7.0, 0.0, 13.0)
+const BLOCK_DROP := Vector3(3.6, 0.0, 13.0)
+# The dig pad in plan, for anything that needs to keep off it.
+const PAD_FOOTPRINT := Rect2(-27.0, -47.0, 54.0, 54.0)
 
 const SMOKE_DURATION_S := 21.0
 const CLAY_START_X := 18.0
@@ -213,10 +218,14 @@ func _build_terrain() -> void:
     var floor := StaticBody3D.new()
     floor.name = "SolidGround_140m"
     add_child(floor)
-    # The mutable 18 m pad is centred at (0, -12). Leave its footprint
-    # open: a full yard box here would support machines above every trench.
-    for region in [Rect2(-70, -70, 61, 140), Rect2(9, -70, 61, 140),
-            Rect2(-9, -70, 18, 49), Rect2(-9, -3, 18, 73)]:
+    # The mutable 54 m pad is centred at (0, -20), so it runs x -27..27 and
+    # z -47..7. Leave its footprint open: a full yard box here would support
+    # machines above every trench, however deep it is dug.
+    #
+    # Four slabs around the hole: west of it, east of it, and the strips
+    # beyond its far and near edges.
+    for region in [Rect2(-70, -70, 43, 140), Rect2(27, -70, 43, 140),
+            Rect2(-27, -70, 54, 23), Rect2(-27, 7, 54, 63)]:
         var shape := BoxShape3D.new()
         shape.size = Vector3(region.size.x, 1.0, region.size.y)
         var collider := CollisionShape3D.new()
@@ -255,7 +264,12 @@ func _build_scenery() -> void:
     ramp.rotation.x = deg_to_rad(6.0)
     ramp.position = Vector3(-25.0, 0.60, 20.0)
     M.block(ramp, block.size, Vector3.ZERO, Color("#8c8371"))
+    # Lane markers, skipping any that would now be painted on thin air over
+    # the dig. They are flat strips sitting on the yard at y=0, and the pad
+    # they used to run beside has grown out past them.
     for z in [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0]:
+        if PAD_FOOTPRINT.has_point(Vector2(16.0, z)):
+            continue
         M.block(self, Vector3(0.10, 0.015, 1.2), Vector3(16.0, 0.017, z),
             Color("#d6c4a0"))
 
@@ -326,7 +340,7 @@ func _build_earthworks() -> void:
     for argument in OS.get_cmdline_user_args():
         if argument == "--legacy-soil": earth.material_mechanics = false
     earth.name = "GranularExcavationPad_GravelAndClay"
-    earth.position = Vector3(0, 0, -12)
+    earth.position = Vector3(0, 0, -20)
     add_child(earth)
     if earth.material_mechanics:
         # Mutable soil has its own force/work contact solver. A hard contact
@@ -347,6 +361,12 @@ func _build_earthworks() -> void:
 
 func _make_prop(name: String, kg: float, location: Vector3,
         radius: float, cylinder: bool, tint: Color) -> void:
+    # Seat it on whatever is actually there. The props used to be placed
+    # against a flat yard, and the pad they stand on now has stockpiles, a
+    # bench and a basin in it - the timber log landed a metre inside a bank.
+    if earth != null and earth.has_position(location):
+        var ground: float = earth.surface_height(location)
+        location.y = maxf(location.y, ground + radius + 0.08)
     var body := RigidBody3D.new()
     body.name = name
     body.mass = kg
@@ -381,7 +401,8 @@ func _build_loose_objects() -> void:
     _make_prop("Timber_Log_450kg", 450.0, Vector3(-6, 0.60, -15), 0.57, true, Color("#80603a"))
     _make_prop("Rock_900kg", 900.0, Vector3(7, 0.80, -12), 0.80, false, Color("#747e7d"))
     _make_prop("Crate_650kg", 650.0, Vector3(11, 0.60, -7), 0.57, false, Color("#ad8f65"))
-    _make_prop("Clay_Test_Block_650kg", 650.0, Vector3(27, 0.60, -11), 0.57, false, Color("#ab9073"))
+    # Moved in off x 27, which is now the lip of the dig rather than open yard.
+    _make_prop("Clay_Test_Block_650kg", 650.0, Vector3(31, 0.60, -11), 0.57, false, Color("#ab9073"))
     props.append(digger.test_mass) # Existing 1,500 kg free crate from tested rig
     if not smoke:
         # Keep the direct north-to-south crawler entrance unobstructed.
@@ -896,11 +917,12 @@ func _update_material_mechanics(delta: float) -> void:
     else:
         digger.bucket.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
         digger.bucket.center_of_mass = (bucket_empty_center*bucket_empty_mass+Vector3(0,0.20,-0.40)*payload)/new_mass
-    # Compatibility diagnostic only; new tests assert constituent kg directly.
-    material_diagnostic_clock += delta
-    if material_diagnostic_clock >= 0.5:
-        soil_mass_error_m3 = earth.mass_error_kg()/1700.0
-        material_diagnostic_clock = 0.0
+    # mass_error_kg() walked every column's constituent dictionary - 32,761
+    # of them on this pad - and cost 143 ms in the tick it ran, twice a
+    # second, which made it far and away the largest stall in the game. It
+    # was a compatibility diagnostic that overwrote the volume balance
+    # computed above with the same answer by a slower route, and the tests
+    # that care call it directly. Gone from the frame.
 
 func _finish_smoke() -> void:
     smoke_file.close()

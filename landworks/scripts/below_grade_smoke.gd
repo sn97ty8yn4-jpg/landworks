@@ -19,7 +19,7 @@ func _run() -> void:
     world.add_child(floor_node)
     builder.free()
     var soil: Node3D = EARTH.new()
-    soil.position = Vector3(0, 0, -12)
+    soil.position = Vector3(0, 0, -20)
     world.add_child(soil)
     soil.set_physics_process(false)
     var initial: float = soil.ground_volume_m3()
@@ -38,9 +38,14 @@ func _run() -> void:
     if hit.is_empty() or float(hit.position.y) > -1.45:
         ok = false
         push_error("Below-grade ray found a hidden floor or missing trench: " + str(hit))
-    for point in [Vector2(-9.1,-18),Vector2(-8.9,-18),
-            Vector2(9.1,-18),Vector2(8.9,-18),Vector2(0,-21.1),
-            Vector2(0,-20.9),Vector2(0,-3.1),Vector2(0,-2.9)]:
+    # The pad is 54 m centred at z -20, so its edges are x +/-27 and
+    # z -47 and +7. A pair of rays either side of each one: the yard must
+    # hold up the outside and the pad the inside, with no step between them
+    # for a track to catch on. The sample points sit on the flat apron that
+    # runs round the boundary.
+    for point in [Vector2(-27.1,-14),Vector2(-26.9,-14),
+            Vector2(27.1,-14),Vector2(26.9,-14),Vector2(0,-47.1),
+            Vector2(0,-46.9),Vector2(0,7.1),Vector2(0,6.9)]:
         var seam: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(
             Vector3(point.x,3,point.y),Vector3(point.x,-4,point.y),1))
         if seam.is_empty() or absf(float(seam.position.y)) > 0.04:

@@ -20,17 +20,45 @@ var last_receipt_id := 0
 var rejected_cuts := 0
 var partial_cuts := 0
 
-# 81×81 heightfield / 0.225m cells. Doubles spatial resolution in each axis
-# without changing the physical 18m work area or volume accounting.
-const N := 81
-const CELL := 0.225
-const HALF := 40
+# 181x181 heightfield / 0.30 m cells = a 54 m work area, nine times the
+# ground of the 18 m pad this replaced.
+#
+# The cell is coarser than the 0.225 m it was, which is a deliberate trade:
+# 54 m at the old cell is 58,000 cells against this 32,761, and the saving
+# went into what the soil looks like in the bucket and coming out of it
+# instead of into a finer grid you only notice with your face against a
+# trench wall.
+#
+# None of this is affordable without the incremental slump and the chunked
+# surface rebuild below: as whole-grid sweeps they cost 23 ms and 50 ms a
+# tick at 81x81, which at this size would have been a sixth and a quarter of
+# a second.
+const N := 181
+const CELL := 0.30
+const HALF := 90
 # Recess the unloaded heightmap 3 cm below the flat Jolt yard.
 # Previously the 45mm collision lip at the boundary could arrest rigid
 # box-track edges; the inset permits a level ingress, while real banks still
 # rise naturally above the yard.
 const BASE_HEIGHT := -0.03
-const BEDROCK_HEIGHT := -3.0
+# Ten metres of digging. Depth is nearly free - it is a value per cell, not
+# more cells - and it is well past what the machine reaches from the surface,
+# so getting down there means cutting a ramp or benching in.
+const BEDROCK_HEIGHT := -10.0
+
+# What is under the surface, as depths below grade rather than zones across
+# the pad. Dig down and what comes up in the bucket changes.
+#
+# Each entry is the level its layer reaches DOWN to. The last one runs to
+# bedrock. Rock is the floor of the dig in practice: its cut pressure is far
+# past what an eight-tonne machine develops at the tooth, so the bucket rides
+# on it instead of cutting it, which is what bedrock does on a real site.
+const STRATA := [
+	{"to": -0.35, "kind": "topsoil"},
+	{"to": -3.20, "kind": "clay"},
+	{"to": -6.40, "kind": "gravel"},
+	{"to": -10.0, "kind": "rock"},
+]
 # Smaller sub-litre parcels model aggregate flow more convincingly.
 # Mobile volume is conserved; particles remain non-interacting proxies.
 const MAX_PARTICLES := 800
@@ -44,11 +72,34 @@ const MAX_FACE_DEG := 85.0
 const LEGACY_EDGE_DROP_M := 0.045
 
 const SOIL_TYPES := {
+    "topsoil": {"density": 1350.0, "repose_deg": 33.0,
+        "cut_pressure_pa": 18000.0, "flow_drag": 1.1, "tint": Color("#5d4a2f")},
     "gravel": {"density": 1700.0, "repose_deg": 36.0,
         "cut_pressure_pa": 34000.0, "flow_drag": 1.3, "tint": Color("#a89a79")},
     "clay": {"density": 1850.0, "repose_deg": 48.0,
-        "cut_pressure_pa": 65000.0, "flow_drag": 3.8, "tint": Color("#916047")}
+        "cut_pressure_pa": 65000.0, "flow_drag": 3.8, "tint": Color("#916047")},
+    # Steep, heavy and effectively uncuttable by this machine.
+    "rock": {"density": 2400.0, "repose_deg": 60.0,
+        "cut_pressure_pa": 900000.0, "flow_drag": 9.0, "tint": Color("#6f6a64")}
 }
+# The two the conserved mixture model carries profiles for. Topsoil and rock
+# behave as their own materials for cutting, standing and colour, but their
+# mass is accounted as the nearest of these, because MaterialBatch is built
+# on two measured profiles and inventing numbers for two more would put
+# unverified figures inside the one part of the soil model that is
+# conservation-critical.
+const BANKED_AS := {"topsoil": "gravel", "clay": "clay", "gravel": "gravel",
+    "rock": "gravel"}
+# material_ids holds an index into this. Gravel stays 0 and clay stays 1 so
+# that everything written against the two-material pad still means what it
+# said.
+const KIND_ORDER := ["gravel", "clay", "topsoil", "rock"]
+# How much harder than ordinary ground each layer is to cut. In the mixture
+# model the resistance comes from the conserved batch, which only knows
+# gravel and clay, so the stratum scales it - otherwise rock would bank as
+# gravel and cut like gravel too.
+const CUT_HARDNESS := {"topsoil": 0.55, "clay": 1.0, "gravel": 1.0,
+    "rock": 16.0}
 
 var height_values := PackedFloat32Array()
 # Thickness (m) of disturbed/loose material at the top of each column.
@@ -87,8 +138,11 @@ var _slump_queue := PackedInt32Array()
 var _sweep_cursor := 0
 # Cells tested per pass from the marked set, and from the background sweep.
 # The budget bounds the worst tick; anything left over is simply tested next
-# pass, 0.12 s later.
-const SLUMP_BUDGET := 3000
+# pass, 0.12 s later. Measured on the 54 m pad: 3,000 cost 25 ms in the tick
+# it ran, 1,100 costs about a third of that, and nothing about the ground
+# settling looks different because a cave-in that needs more than one pass
+# was always going to take several.
+const SLUMP_BUDGET := 1100
 const SWEEP_SLICE := 128
 
 # The surface is drawn as a grid of chunks, each its own mesh, and only the
@@ -103,7 +157,7 @@ const SWEEP_SLICE := 128
 const CHUNK := 20
 # Chunks rebuilt per pass. A cave-in can dirty a wide area at once; this
 # bounds the worst tick and the rest follow 0.18 s later.
-const CHUNK_BUDGET := 6
+const CHUNK_BUDGET := 3
 var surface_chunks: Array[MeshInstance3D] = []
 var _chunk_dirty := PackedByteArray()
 var _chunks_across := 0
@@ -112,6 +166,7 @@ var _chunks_across := 0
 # time any part of it changed.
 var _collision_map := PackedFloat32Array()
 var _collision_dirty := true
+var _ground_m3 := 0.0
 var dirty_clock := 0.0
 var slump_clock := 0.0
 var initial_ground_m3 := 0.0
@@ -128,12 +183,13 @@ func _ready() -> void:
     _initialise_data()
     if material_mechanics:
         for id in range(N*N):
-            columns.append(BATCH.bank("clay" if material_ids[id] == 1 else "gravel",
+            columns.append(BATCH.bank(BANKED_AS[KIND_ORDER[material_ids[id]]],
                 maxf(0.0,height_values[id]-BEDROCK_HEIGHT)*CELL*CELL))
         initial_mass = mass_totals()
     _make_collision()
     _make_visuals()
-    initial_ground_m3 = ground_volume_m3()
+    _ground_m3 = measure_ground_volume_m3()
+    initial_ground_m3 = _ground_m3
     for id in range(N * N):
         _collision_map[id] = height_values[id] / CELL
     _collision_dirty = true
@@ -149,7 +205,36 @@ func _world_at(i: int, j: int) -> Vector3:
         (j - HALF) * CELL))
 
 func _soil_type(i: int, j: int) -> String:
-    return "clay" if material_ids[_idx(i, j)] == 1 else "gravel"
+    return KIND_ORDER[material_ids[_idx(i, j)]]
+
+func _kind_index(kind: String) -> int:
+    var at: int = KIND_ORDER.find(kind)
+    return at if at >= 0 else 0
+
+# Which layer the ground is made of at this height.
+func _stratum_at(height: float) -> String:
+    for layer in STRATA:
+        if height > float(layer["to"]):
+            return str(layer["kind"])
+    return str(STRATA[STRATA.size() - 1]["kind"])
+
+# What the top of this column is. Spoil lying on it is whatever was tipped
+# there; undisturbed ground is whatever layer the surface has been cut down
+# to, which is what makes digging deep bring up something different.
+#
+# The conserved batch underneath stays homogeneous - it is built on two
+# measured profiles and does not carry a layer stack - so a column that has
+# been dug out and refilled is spoil, not strata, and reports as such.
+func _surface_kind(id: int) -> String:
+    # Anything standing above original grade is a heap - a stockpile, spoil,
+    # whatever was tipped there - and so is anything with disturbed cover on
+    # it. Both keep the material they are made of. Only ground at or below
+    # grade reports the layer it has been cut down to.
+    if height_values[id] > BASE_HEIGHT + 0.02 or loose_depth[id] > 0.02:
+        if material_mechanics and columns.size() > id                 and columns[id].volume() > 1e-9:
+            return "clay" if columns[id].kind() == "clay" else "gravel"
+        return KIND_ORDER[material_ids[id]]
+    return _stratum_at(height_values[id])
 
 func _initialise_data() -> void:
     height_values.resize(N * N)
@@ -162,18 +247,63 @@ func _initialise_data() -> void:
     _chunk_dirty.resize(_chunks_across * _chunks_across)
     _chunk_dirty.fill(1)
     _collision_map.resize(N * N)
+    # A 54 m site rather than a flat square: the two original banks, two
+    # stockpiles, a bench to cut into and a basin already open below grade.
+    # Nine times the ground of a flat pad would otherwise just be more flat.
+    #
+    # The gravel and clay banks keep their exact positions and heights from
+    # the 18 m pad. They are not decoration: earthworks_smoke and
+    # material_mechanics_smoke cut into them at fixed coordinates and check
+    # measured volumes, forces, half-slices and a two-constituent scoop
+    # against them. Moving them would mean re-grounding those gates to suit a
+    # terrain change, which is the one thing this project does not do.
     for j in range(N):
         for i in range(N):
             var x := (i - HALF) * CELL
             var z := (j - HALF) * CELL
-            # Two distinct banks within one collision-backed work pad.
+            var height := BASE_HEIGHT
+            var heap := -1
             var gravel_d2 := pow((x + 1.8) / 2.55, 2) + pow((z + 1.4) / 2.15, 2)
             var clay_d2 := pow((x - 4.8) / 2.25, 2) + pow((z - 2.9) / 2.3, 2)
             var gravel_h := maxf(0.0, 1.32 * (1.0 - gravel_d2))
             var clay_h := maxf(0.0, 1.45 * (1.0 - clay_d2))
+            if maxf(gravel_h, clay_h) > 0.0:
+                height = BASE_HEIGHT + maxf(gravel_h, clay_h)
+                heap = 1 if clay_h > gravel_h else 0
+            # Two stockpiles down the yard end, to load from.
+            for pile in [[Vector2(-7.5, 15.0), 3.6, 1.45, 0],
+                    [Vector2(8.5, 16.5), 4.2, 1.70, 1]]:
+                var centre: Vector2 = pile[0]
+                var away: float = Vector2(x, z).distance_to(centre) / float(pile[1])
+                var tall: float = float(pile[2]) * maxf(0.0, 1.0 - away * away)
+                if tall > 0.0 and BASE_HEIGHT + tall > height:
+                    height = BASE_HEIGHT + tall
+                    heap = int(pile[3])
+            # A bench along the far side to cut into, raised and then brought
+            # back down before the boundary so the pad never meets the yard
+            # in a cliff.
+            if z < -8.0:
+                var rise: float = clampf((-8.0 - z) / 9.0, 0.0, 1.0)
+                rise = minf(rise, clampf((z + 24.0) / 3.0, 0.0, 1.0))
+                height = maxf(height, BASE_HEIGHT + 2.1 * rise)
+            # A dished area already open below grade, so the layers underneath
+            # are showing from the first frame and there is somewhere to tip.
+            var basin: float = Vector2(x, z).distance_to(Vector2(14.0, -6.0)) / 7.5
+            if basin < 1.0:
+                height = minf(height, BASE_HEIGHT - 1.75 * (1.0 - basin * basin))
+                heap = -1
+            # A flat apron right round the boundary. The pad and the yard meet
+            # there, and a bank running out to the edge would put a step in
+            # the seam for a track to catch on.
+            var margin: float = minf(minf(float(i), float(N - 1 - i)),
+                minf(float(j), float(N - 1 - j))) * CELL
+            if margin < 2.5:
+                height = lerpf(BASE_HEIGHT, height, clampf(margin / 2.5, 0.0, 1.0))
             var id := _idx(i, j)
-            height_values[id] = BASE_HEIGHT + maxf(gravel_h, clay_h)
-            material_ids[id] = 1 if clay_h > gravel_h else 0
+            height_values[id] = height
+            # A heap carries its own material; untouched ground is whatever
+            # layer its surface has reached.
+            material_ids[id] = heap if heap >= 0 else _kind_index(_stratum_at(height))
 
 func _make_collision() -> void:
     var ground := StaticBody3D.new()
@@ -380,7 +510,29 @@ func surface_height(world_pos: Vector3) -> float:
     var coordinates := _index_from_world(world_pos)
     return position.y + height_values[_idx(coordinates.x, coordinates.y)]
 
+# Kept as a running total rather than summed on demand.
+#
+# The sandbox asks for this EVERY TICK to show the conservation figure, which
+# on the 18 m pad was 6,561 additions and on this one is 32,761 - four
+# million a second, for a number that changes only when the ground does.
+# _set_height keeps it current at the one cell that moved.
 func ground_volume_m3() -> float:
+    return _ground_m3
+
+# The one place a cell's height is written. Everything that moves soil goes
+# through here so the running volume, the collision map, the slump's marked
+# set and the surface chunks all stay in step with it; the previous
+# arrangement had five separate assignments and each new one was a chance to
+# forget one of the four.
+func _set_height(id: int, value: float) -> void:
+    _ground_m3 += (maxf(0.0, value - BEDROCK_HEIGHT)
+        - maxf(0.0, height_values[id] - BEDROCK_HEIGHT)) * CELL * CELL
+    height_values[id] = value
+    _touch(id)
+
+# Sums the grid from scratch. Only for setup and for a test that wants to
+# check the running total has not drifted.
+func measure_ground_volume_m3() -> float:
     var volume := 0.0
     for h in height_values:
         # Include the below-grade soil inventory. Clamping at the original
@@ -425,6 +577,9 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
     var pressure_sum := 0.0
     var cut_gravel_m3 := 0.0
     var cut_clay_m3 := 0.0
+    # Volume per layer, so the bucket can show what is actually in it rather
+    # than the nearest of the two the mixture model banks as.
+    var cut_kinds: Dictionary = {}
     var candidate_count := 0
     var entries: Array[Dictionary] = []
     var occupied := 0.0
@@ -456,17 +611,20 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
             entries.append({"id":id,"m3":parcel_volume})
             volume += parcel_volume
             occupied += parcel_volume*swell
-            if material_ids[id] == 1:
+            var cut_kind: String = _soil_type(i, j)
+            if cut_kind == "clay":
                 cut_clay_m3 += parcel_volume
             else:
                 cut_gravel_m3 += parcel_volume
-            var soil: Dictionary = SOIL_TYPES[_soil_type(i, j)]
-            pressure_sum += (columns[id].resistance(tool_width_m,minf(penetrated,0.5)) if material_mechanics else float(soil["cut_pressure_pa"]) * removed * tool_width_m)
+            cut_kinds[cut_kind] = float(cut_kinds.get(cut_kind, 0.0)) + parcel_volume
+            var soil: Dictionary = SOIL_TYPES[cut_kind]
+            var hardness: float = float(CUT_HARDNESS.get(cut_kind, 1.0))
+            pressure_sum += hardness * (columns[id].resistance(tool_width_m,minf(penetrated,0.5)) if material_mechanics else float(soil["cut_pressure_pa"]) * removed * tool_width_m)
             candidate_count += 1
     var force := pressure_sum/maxf(1.0,float(candidate_count)*(1.0 if material_mechanics else 0.25))
     if not material_mechanics: force = minf(22000.0,force)
     return {"volume_m3":volume,"loose_m3":occupied,"force_n":force,
-        "gravel_m3":cut_gravel_m3,"clay_m3":cut_clay_m3,
+        "gravel_m3":cut_gravel_m3,"clay_m3":cut_clay_m3,"kinds":cut_kinds,
         "entries":entries,"revision":terrain_revision,"travel_m":moved}
 
 func commit_cut(proposal: Dictionary, available_force: float, available_work: float,
@@ -502,9 +660,8 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
             (sink if sink != null else bucket_inventory).absorb(extracted)
             _sync_column(id)
         else:
-            height_values[id] -= amount/(CELL*CELL)
+            _set_height(id, height_values[id] - amount / (CELL * CELL))
             loose += amount
-            _touch(id)
         # Cutting removes from the top: any loose cover goes first.
         loose_depth[id] = clampf(loose_depth[id]-amount/(CELL*CELL),0.0,maxf(0.0,height_values[id]-BEDROCK_HEIGHT))
         volume += amount
@@ -520,8 +677,8 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
         "clay_m3":float(proposal["clay_m3"])*fraction}
 
 func _sync_column(id: int) -> void:
-    height_values[id] = BEDROCK_HEIGHT+columns[id].volume()/(CELL*CELL)
-    material_ids[id] = 1 if columns[id].kind() == "clay" else 0
+    _set_height(id, BEDROCK_HEIGHT + columns[id].volume() / (CELL * CELL))
+    material_ids[id] = _kind_index(_surface_kind(id))
     # Every height change in the mechanics path comes through here, which is
     # why this one line is enough to keep the slump's marked set honest.
     _touch(id)
@@ -632,10 +789,9 @@ func _deposit_particle(p: Dictionary) -> void:
             columns[id].absorb(p["batch"])
             _sync_column(id)
         else:
-            height_values[id] += volume / (CELL * CELL)
+            _set_height(id, height_values[id] + volume / (CELL * CELL))
             # Deposited clay must turn the receiving cell into clay.
-            material_ids[id] = 1 if str(p["material"]) == "clay" else 0
-            _touch(id)
+            material_ids[id] = _kind_index(str(p["material"]))
         loose_depth[id] += volume / (CELL * CELL)
         deposited_total_m3 += volume
         terrain_dirty = true
@@ -696,9 +852,10 @@ func _strength(id: int) -> Dictionary:
             "gamma":col.mass()/col.volume()*GRAVITY,
             "repose":deg_to_rad(col.weighted("repose_static_deg"))}
     BATCH.setup()
-    var key := "moist_silty_clay" if material_ids[id] == 1 else "loose_gravel"
+    var kind: String = KIND_ORDER[material_ids[id]]
+    var key := "moist_silty_clay" if BANKED_AS[kind] == "clay" else "loose_gravel"
     var p: Dictionary = BATCH.profiles[key]
-    var soil: Dictionary = SOIL_TYPES["clay" if material_ids[id] == 1 else "gravel"]
+    var soil: Dictionary = SOIL_TYPES[kind]
     return {"c":float(p["effective_cohesion_peak_pa"]),"phi":deg_to_rad(float(p["phi_peak_deg"])),
         "gamma":float(soil["density"])*GRAVITY,"repose":deg_to_rad(float(soil["repose_deg"]))}
 
@@ -871,8 +1028,8 @@ func _slump(dt: float) -> void:
             _sync_column(donor)
             _sync_column(receiver)
         else:
-            height_values[donor] -= move_h
-            height_values[receiver] += move_h
+            _set_height(donor, height_values[donor] - move_h)
+            _set_height(receiver, height_values[receiver] + move_h)
         loose_depth[donor] = maxf(0.0, loose_depth[donor] - from_loose[n])
         loose_depth[receiver] += arrived
         # Both ends have changed height, so both neighbourhoods go back in for
