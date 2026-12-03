@@ -619,11 +619,15 @@ static var _heap_cache: Dictionary = {}
 static var _soil_paint_cache: Dictionary = {}
 
 # Colours match the strata the soil actually came out of.
+# Lighter than the same soil reads on the ground, deliberately. The load sits
+# inside a dark bucket under its own shadow with a toon diffuse ramp on it,
+# and the first attempt used the terrain tints directly - the result was a
+# black panel that read as a hole in the bucket rather than as soil in it.
 const SOIL_TINT := {
-	"topsoil": Color("#4c3d27"),
-	"clay": Color("#6b5636"),
-	"gravel": Color("#7d7566"),
-	"rock": Color("#5f5b56"),
+	"topsoil": Color("#7a6744"),
+	"clay": Color("#99714a"),
+	"gravel": Color("#aca391"),
+	"rock": Color("#8b867f"),
 }
 
 static func _heap_mesh(level: int) -> ArrayMesh:
@@ -645,6 +649,14 @@ static func _heap_mesh(level: int) -> ArrayMesh:
 		for column in range(across):
 			var u: float = float(column) / float(across - 1) - 0.5
 			var v: float = float(row) / float(across - 1) - 0.5
+			# Pull the corners in so the load is an oval sitting in a curved
+			# bucket rather than a rectangle wedged into one. The grid stays
+			# square so the indexing below is unchanged; only the positions
+			# move.
+			var reach: float = sqrt(u * u + v * v) * 2.0
+			if reach > 1.0:
+				u /= reach
+				v /= reach
 			var away: float = minf(1.0, sqrt(u * u + v * v) * 2.0)
 			var lift: float = crown * maxf(0.0, 1.0 - away * away)
 			# Spoil slumps towards the open end of the bucket rather than
@@ -664,9 +676,14 @@ static func _heap_mesh(level: int) -> ArrayMesh:
 	var rim := points.size()
 	for row in range(across):
 		for column in range(across):
-			var edge: bool = row == 0 or column == 0 or row == across - 1 				or column == across - 1
 			var at: Vector3 = points[row * across + column]
-			points.append(Vector3(at.x, floor_y if edge else at.y, at.z))
+			var u: float = float(column) / float(across - 1) - 0.5
+			var v: float = float(row) / float(across - 1) - 0.5
+			# The underside follows the bucket floor, dishing slightly so the
+			# load sits in the bowl instead of on a flat plate.
+			var dish: float = 0.03 * maxf(0.0,
+				1.0 - minf(1.0, sqrt(u * u + v * v) * 2.0))
+			points.append(Vector3(at.x, floor_y - dish, at.z))
 			normals.append(Vector3.DOWN)
 	for row in range(across - 1):
 		for column in range(across - 1):

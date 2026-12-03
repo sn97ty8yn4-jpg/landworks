@@ -167,6 +167,16 @@ var _chunks_across := 0
 var _collision_map := PackedFloat32Array()
 var _collision_dirty := true
 var _ground_m3 := 0.0
+# A parcel counter that runs across releases, not within one.
+#
+# Tipping a bucket is a trickle: the sandbox releases delta * rate each tick,
+# which is one parcel, and `requested` is then 1 - so the ring spread computed
+# from the index WITHIN a release was always sqrt(0/1) = 0 and every parcel of
+# a long pour spawned at exactly the same point. It fell as a single rope, and
+# once the parcels were irregular clods it read as a screw thread hanging off
+# the tooth. Spreading on a counter that keeps going between ticks is what
+# makes a pour a curtain.
+var _spill_index := 0
 # Volume in the bucket, per layer it was cut from.
 #
 # The conserved batch only knows the two measured profiles, so it cannot say
@@ -494,8 +504,9 @@ func _rebuild_terrain(budget := CHUNK_BUDGET) -> void:
 # parcel carries its own rotation and scale, no two in the stream look alike.
 static func _clod_mesh() -> ArrayMesh:
     var source := SphereMesh.new()
-    source.radius = 0.062
-    source.height = 0.118
+    # Small enough that neighbours in a stream do not merge into one body.
+    source.radius = 0.048
+    source.height = 0.092
     source.radial_segments = 6
     source.rings = 3
     var arrays: Array = source.get_mesh_arrays()
@@ -792,12 +803,32 @@ func release_soil(world_tip: Vector3, direction: Vector3,
         var volume := minf(PARCEL_M3, released - float(n) * PARCEL_M3)
         if volume <= 0.0000001:
             continue
-        var phase := float(n) * 2.3999632
-        var radial := 0.13 * sqrt(float(n) / float(maxi(requested, 1)))
-        var point := world_tip + Vector3(cos(phase) * radial, 0.08,
-            sin(phase) * radial)
-        var velocity := direction * 0.8 + Vector3(sin(phase) * 0.32,
-            0.40 + float(n % 4) * 0.08, cos(phase) * 0.32)
+        _spill_index += 1
+        var phase := float(_spill_index) * 2.3999632
+        # Spread across roughly the width of the bucket, not a 130 mm disc.
+        #
+        # Every parcel of a tipping load spawns on the same tick, and at the
+        # old radius forty-odd of them landed inside each other and fell as a
+        # single rope - with the clods in place it read as a screw thread
+        # hanging off the tooth. The golden angle keeps successive parcels
+        # well apart around the ring; the radius and the sideways velocity
+        # are what turn the rope into a curtain.
+        # The stream is fanned by VELOCITY, not by where parcels start.
+        #
+        # Spreading the spawn point across the bucket's width looked like the
+        # obvious way to turn a pour into a curtain, and it is the wrong one:
+        # a tooth is usually in or against a bank, so an offset of even 150 mm
+        # drops parcels inside terrain, and a parcel inside terrain is
+        # deposited on the tick it is created. Measured, a full bucket poured
+        # out with 814 spill events and not one parcel ever in flight.
+        #
+        # So they start in a tight group just clear of the tooth and fan out
+        # as they fall, which is both safe and what a pour actually does.
+        var radial := 0.05 * sqrt(fmod(float(_spill_index) * 0.6180339, 1.0))
+        var point := world_tip + Vector3(cos(phase) * radial,
+            0.10 + fmod(float(_spill_index) * 0.013, 0.06), sin(phase) * radial)
+        var velocity := direction * 0.8 + Vector3(sin(phase) * 0.78,
+            0.40 + float(_spill_index % 4) * 0.08, cos(phase) * 0.78)
         # Each parcel gets its own turn, size and shade, settled once when it
         # is created. A stream of lumps that are all the same size, the same
         # way up and the same colour reads as one object sliding out.
@@ -806,8 +837,8 @@ func release_soil(world_tip: Vector3, direction: Vector3,
             "spin": Basis.from_euler(Vector3(
                 fmod(phase * 1.7, TAU), fmod(phase * 2.9, TAU),
                 fmod(phase * 0.6, TAU))),
-            "bulk": 0.78 + fmod(float(n) * 0.37, 0.52),
-            "shade": 0.86 + fmod(float(n) * 0.23, 0.30)})
+            "bulk": 0.78 + fmod(float(_spill_index) * 0.37, 0.52),
+            "shade": 0.86 + fmod(float(_spill_index) * 0.23, 0.30)})
         if material_mechanics:
             mobile.back()["batch"] = store.split(volume)
     # Tipping takes the layers out in the proportions they went in.

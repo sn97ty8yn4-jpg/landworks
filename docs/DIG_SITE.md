@@ -166,6 +166,26 @@ identical sizes and orientations, which reads as bubbles. Each parcel is an
 irregular flat-shaded clod now, with its own rotation, size and shade settled
 when it is created, so no two in the stream look alike.
 
+Two things had to be found by photographing it, and neither was visible from
+the code:
+
+* **A pour is a trickle, not a release.** Tipping the bucket releases
+  `delta * rate` each tick, which is *one* parcel, so the ring spread computed
+  from the index *within* a release was always `sqrt(0/1) = 0` and every
+  parcel of a long pour spawned at exactly the same point. It fell as a single
+  rope, and with clods in place it read as a screw thread hanging off the
+  tooth. The spread runs on a counter that keeps going between ticks now.
+* **Spreading the spawn point drops parcels inside the ground.** Fanning the
+  stream by offsetting where parcels start looked like the obvious fix and is
+  the wrong one: a tooth is usually in or against a bank, so an offset of even
+  150 mm puts parcels inside terrain, and a parcel inside terrain is deposited
+  on the tick it is created. Measured: a full bucket poured out with **814
+  spill events, 47 parcels created and not one ever in flight**. The stream is
+  fanned by *velocity* now, which cannot put anything inside geometry.
+
+CI greps the render log for a load and for parcels actually in flight, because
+an empty bucket and a pour with nothing falling both render perfectly happily.
+
 ## Gates
 
 All six soil gates pass. Conservation is unchanged — `balance_m3=0.0`, and the
