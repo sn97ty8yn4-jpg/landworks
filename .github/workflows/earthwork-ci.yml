@@ -78,6 +78,13 @@ jobs:
         run: |
           timeout 200s godot --headless --path . --script res://landworks/scripts/block_kit_smoke.gd 2>&1 | tee ci-earthworks/blocks.log
           grep 'BLOCK_KIT PASS' ci-earthworks/blocks.log
+      - name: Test traction after the blocks, and loading the trailer
+        shell: bash
+        run: |
+          timeout 160s godot --headless --path . --script res://landworks/scripts/block_traction_smoke.gd 2>&1 | tee ci-earthworks/traction.log
+          grep 'BLOCK_TRACTION PASS' ci-earthworks/traction.log
+          timeout 200s godot --headless --path . --script res://landworks/scripts/trailer_load_smoke.gd 2>&1 | tee ci-earthworks/trailer.log
+          grep 'TRAILER_LOAD PASS' ci-earthworks/trailer.log
       - name: Test the global machine reset
         shell: bash
         run: |

@@ -658,8 +658,15 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             # ground does not care; a machine or trailer under the track does.
             var support = contact_supports[patch]
             if support is RigidBody3D:
-                support.apply_force(-patch_force,
-                    contact_points[patch] - support.global_position)
+                var body: RigidBody3D = support
+                # A sleeping body ignores applied force, so a track standing
+                # on one would take grip from it and give nothing back - the
+                # reaction would simply vanish. Blocks sleep once they settle,
+                # and a wall is mostly asleep.
+                if body.sleeping and patch_force.length() > 200.0:
+                    body.sleeping = false
+                body.apply_force(-patch_force,
+                    contact_points[patch] - body.global_position)
             # Sideways grip and the slip it is answering, totalled over every
             # patch. Reported because the longitudinal figures alone cannot
             # tell you whether a machine being shoved off line is short of

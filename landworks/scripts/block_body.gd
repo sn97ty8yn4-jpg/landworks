@@ -51,6 +51,16 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	normal_n = lerpf(normal_n, measured_normal, SMOOTHING)
 	peak_shear_n = maxf(peak_shear_n, shear_n)
 
+# Wipes everything measured so far. Used when a block is PLACED: the peak is
+# a watermark that is only read once a block has an interlock, so an unplaced
+# block accumulates one from the moment it is made, and a block that was
+# carried or knocked about would arrive with a stale peak large enough to
+# break its own new joint on the first tick it was checked.
+func forget_load() -> void:
+	shear_n = 0.0
+	normal_n = 0.0
+	peak_shear_n = 0.0
+
 # Reads the peak and resets it, so each caller sees the worst since its own
 # last look rather than the worst ever.
 func take_peak_shear() -> float:

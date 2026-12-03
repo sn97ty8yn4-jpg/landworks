@@ -443,6 +443,16 @@ func _settle_into(block: RigidBody3D, xform: Transform3D) -> void:
 	block.linear_velocity = Vector3.ZERO
 	block.angular_velocity = Vector3.ZERO
 	block.global_transform = xform
+	# Forget whatever load it saw on the way here.
+	#
+	# The peak is a watermark that only gets read once the block HAS an
+	# interlock - an unplaced block is skipped by the break check - so it
+	# accumulates from the moment the block is made. A block that was carried,
+	# dropped or knocked about before being set down arrives with a large
+	# stale peak, and the first tick its new joint is checked that peak breaks
+	# it. Nothing had shown this because the gates place blocks gently.
+	if block.has_method("forget_load"):
+		block.forget_load()
 	_settle[block.get_instance_id()] = SETTLE_TICKS
 
 # Tries to place `block`. Returns true if it was snapped this tick.

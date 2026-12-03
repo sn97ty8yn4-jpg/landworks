@@ -36,11 +36,17 @@ static func stick_x(left: bool) -> float:
     var axis_id := JOY_AXIS_LEFT_X if left else JOY_AXIS_RIGHT_X
     return axis(joy_id(), axis_id)
 
+# Keyboard only, deliberately.
+#
+# This used to read the L and R shoulder buttons directly, behind the pad
+# bindings' back - and those are two of the four controls that drive the
+# tracks. Pressing L to run the left track also slewed the house left, and
+# pressing R did the same to the right, so travelling and slewing fought each
+# other on every press. The pad's swing comes through the "swing" binding on
+# the left stick like every other pad control; nothing in the game should read
+# a raw joypad button except the bindings themselves.
 static func slew() -> float:
-    var id := joy_id()
-    var left := id >= 0 and Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER)
-    var right := id >= 0 and Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER)
-    return float(right or Input.is_key_pressed(KEY_E)) - float(left or Input.is_key_pressed(KEY_Q))
+    return float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
 
 static func switch_machine() -> bool:
     var id := joy_id()

@@ -20,6 +20,21 @@ const DEADZONE := 0.06
 # out of two buttons, which is how the tracks run.
 enum { BIND_AXIS, BIND_BUTTON, BIND_PAIR }
 
+# The two trigger axes, which are ONE-SIDED and must be read as such.
+#
+# A stick rests at 0 and swings to -1 and +1. A trigger does not: Godot
+# normalises most of them to 0..1, but plenty of pads and mappings report a
+# RELEASED trigger at -1. Read as if it were a stick, a released trigger is
+# then a full deflection that never goes away - and ZL and ZR drive the
+# tracks, so the machine sets off on its own and cannot be stopped, because
+# the track brake only engages once the commanded speed is near zero.
+#
+# Clamping to 0..1 reads correctly either way: released is nothing whether it
+# reports 0 or -1. On a pad reporting the full range this gives up the bottom
+# half of the travel, which these triggers do not have - they click rather
+# than squeeze.
+const TRIGGER_AXES := [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]
+
 # Order matters: the setup screen walks this list.
 const ACTIONS := [
 	{"id": "arm", "label": "Arm: push the stick AWAY to send it out", "kind": BIND_AXIS},
@@ -39,9 +54,12 @@ const ACTIONS := [
 	{"id": "reset_machines", "label": "Reset the machines to their start", "kind": BIND_BUTTON},
 ]
 
-# The pad as it is meant to be held. Tracks are four buttons rather than an
-# axis pair because that is how they were asked for: L and R drive each track
-# forward, ZL and ZR reverse the same track.
+# The pad as it is meant to be held.
+#
+# Tracks are the four lower front controls, one per track per direction: ZL
+# and ZR drive each track FORWARD, L and R reverse that same track. The sticks
+# do not touch the tracks at all - they are the two work levers and nothing
+# else.
 static func defaults() -> Dictionary:
 	return {
 		"arm": {"type": BIND_AXIS, "axis": JOY_AXIS_LEFT_Y, "dir": -1.0},
@@ -50,13 +68,10 @@ static func defaults() -> Dictionary:
 		# raises the boom on a real machine, so this one is not inverted.
 		"boom": {"type": BIND_AXIS, "axis": JOY_AXIS_RIGHT_Y, "dir": 1.0},
 		"bucket": {"type": BIND_AXIS, "axis": JOY_AXIS_RIGHT_X, "dir": -1.0},
-		"track_left_fwd": {"type": BIND_BUTTON, "button": JOY_BUTTON_LEFT_SHOULDER},
-		# ZL and ZR come through as trigger AXES rather than buttons, even on a
-		# pad whose triggers only click. Read as axes and treated as pressed
-		# past half travel, which works either way.
-		"track_left_rev": {"type": BIND_AXIS, "axis": JOY_AXIS_TRIGGER_LEFT, "dir": 1.0},
-		"track_right_fwd": {"type": BIND_BUTTON, "button": JOY_BUTTON_RIGHT_SHOULDER},
-		"track_right_rev": {"type": BIND_AXIS, "axis": JOY_AXIS_TRIGGER_RIGHT, "dir": 1.0},
+		"track_left_fwd": {"type": BIND_AXIS, "axis": JOY_AXIS_TRIGGER_LEFT, "dir": 1.0},
+		"track_left_rev": {"type": BIND_BUTTON, "button": JOY_BUTTON_LEFT_SHOULDER},
+		"track_right_fwd": {"type": BIND_AXIS, "axis": JOY_AXIS_TRIGGER_RIGHT, "dir": 1.0},
+		"track_right_rev": {"type": BIND_BUTTON, "button": JOY_BUTTON_RIGHT_SHOULDER},
 		"blade_up": {"type": BIND_BUTTON, "button": JOY_BUTTON_DPAD_UP},
 		"blade_down": {"type": BIND_BUTTON, "button": JOY_BUTTON_DPAD_DOWN},
 		"offset_left": {"type": BIND_BUTTON, "button": JOY_BUTTON_DPAD_LEFT},
@@ -65,8 +80,10 @@ static func defaults() -> Dictionary:
 		# the right-hand button is JOY_BUTTON_B; the setup screen exists for
 		# exactly this kind of disagreement.
 		"couple": {"type": BIND_BUTTON, "button": JOY_BUTTON_B},
-		"swap_machine": {"type": BIND_BUTTON, "button": JOY_BUTTON_START},
-		"reset_machines": {"type": BIND_BUTTON, "button": JOY_BUTTON_BACK},
+		# Plus resets the machines; minus changes which one is in hand. Godot
+		# names these by position, so plus is START and minus is BACK.
+		"reset_machines": {"type": BIND_BUTTON, "button": JOY_BUTTON_START},
+		"swap_machine": {"type": BIND_BUTTON, "button": JOY_BUTTON_BACK},
 	}
 
 var bindings: Dictionary = defaults()
@@ -90,18 +107,26 @@ func value(id: String) -> float:
 	var bind: Dictionary = bindings[id]
 	match int(bind.get("type", BIND_BUTTON)):
 		BIND_AXIS:
-			var raw := Input.get_joy_axis(pad, int(bind["axis"]))
-			if absf(raw) < DEADZONE:
-				return 0.0
-			# Rescale past the deadzone so the first movement off centre is
-			# not a step, which is what makes fine work possible.
-			var scaled := (absf(raw) - DEADZONE) / (1.0 - DEADZONE)
-			return clampf(scaled, 0.0, 1.0) * signf(raw) * float(bind.get("dir", 1.0))
+			return reading(Input.get_joy_axis(pad, int(bind["axis"])), bind)
 		BIND_PAIR:
 			return float(Input.is_joy_button_pressed(pad, int(bind["plus"]))) \
 				- float(Input.is_joy_button_pressed(pad, int(bind["minus"])))
 		_:
 			return float(Input.is_joy_button_pressed(pad, int(bind["button"])))
+
+# What one raw axis reading means for a binding. Pulled out of value() so it
+# can be tested without a pad plugged in: a released trigger reporting -1 has
+# to come out as nothing, and nothing in the suite could ever have shown that,
+# because the pad gate drives a stand-in that replaces this whole function.
+static func reading(raw: float, bind: Dictionary) -> float:
+	if int(bind.get("axis", -1)) in TRIGGER_AXES:
+		raw = clampf(raw, 0.0, 1.0)
+	if absf(raw) < DEADZONE:
+		return 0.0
+	# Rescale past the deadzone so the first movement off centre is not a
+	# step, which is what makes fine work possible.
+	var scaled := (absf(raw) - DEADZONE) / (1.0 - DEADZONE)
+	return clampf(scaled, 0.0, 1.0) * signf(raw) * float(bind.get("dir", 1.0))
 
 func pressed(id: String) -> bool:
 	return value(id) > 0.5

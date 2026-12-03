@@ -19,6 +19,12 @@ const CHASSIS_SIZE := Vector3(1.32, 0.30, 2.05)
 const JOCKEY_FOOT := Vector3(-0.30, 0.0, -1.86)
 const TIP_LIMIT_RAD := 0.785
 const TIP_TORQUE_LIMIT_NM := 26000.0
+# The tailgate: hung from the top of the rear sill so it swings out and down
+# under the load as the bin goes up, and hangs shut against the tray when it
+# is level. A real one is a drop-side on a top hinge, and so is this - it is
+# not scripted open, it is a body on a pin that gravity and the load work.
+const TAILGATE_MASS_KG := 46.0
+const TAILGATE_SWING_RAD := 1.75
 
 @export var payload_kg := 400.0
 @export var empty_mass_kg := 380.0
@@ -31,6 +37,8 @@ var last_contact_count := 0
 var tray: RigidBody3D
 var tray_joint: HingeJoint3D
 var tip_target := 0.0
+var tailgate: RigidBody3D
+var tailgate_joint: HingeJoint3D
 # Set by the sandbox each tick. An uncoupled single-axle trailer rests on its
 # jockey stand; without it the drawbar simply noses into the ground.
 var hitched := true
@@ -90,8 +98,9 @@ func build_tray(container: Node) -> void:
 	container.add_child(tray)
 	tray.global_transform = Transform3D(global_transform.basis, to_global(TRAY_PIN))
 	# An open-topped body, not a solid block: a solid tray cannot be loaded,
-	# which is why blocks would not go in and spoil had nowhere to sit. Floor
-	# plus four sides, hung forward of the rear hinge pin.
+	# which is why blocks would not go in and spoil had nowhere to sit. Floor,
+	# two sides and the headboard; the fourth wall is the TAILGATE and is a
+	# body of its own, built below.
 	var mid := -TRAY_SIZE.z * 0.5
 	var wall := 0.05
 	var side_h := 0.34
@@ -102,9 +111,7 @@ func build_tray(container: Node) -> void:
 			{"size": Vector3(wall, side_h, TRAY_SIZE.z),
 				"at": Vector3(-TRAY_SIZE.x * 0.5 + wall * 0.5, 0.20, mid)},
 			{"size": Vector3(TRAY_SIZE.x, side_h, wall),
-				"at": Vector3(0, 0.20, mid - TRAY_SIZE.z * 0.5 + wall * 0.5)},
-			{"size": Vector3(TRAY_SIZE.x, side_h, wall),
-				"at": Vector3(0, 0.20, mid + TRAY_SIZE.z * 0.5 - wall * 0.5)}]:
+				"at": Vector3(0, 0.20, mid - TRAY_SIZE.z * 0.5 + wall * 0.5)}]:
 		var panel := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		box.size = Vector3(part["size"])
@@ -112,6 +119,7 @@ func build_tray(container: Node) -> void:
 		panel.position = Vector3(part["at"])
 		tray.add_child(panel)
 		M.block(tray, box.size, panel.position, Color("#1f7f82"))
+	_build_tailgate(container, mid, wall, side_h)
 	tray_joint = HingeJoint3D.new()
 	tray_joint.name = "TrayTipPin"
 	container.add_child(tray_joint)
@@ -129,6 +137,70 @@ func build_tray(container: Node) -> void:
 	tray_joint.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
 	tray_joint.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE,
 		TIP_TORQUE_LIMIT_NM / float(Engine.physics_ticks_per_second))
+
+# The tailgate, hinged along the top of the rear sill.
+#
+# The discharge code has always described spoil leaving "over the tailgate".
+# There was no tailgate: the rear of the tray was a fixed wall like the other
+# three, so tipping the bin pressed the load against a wall and the only thing
+# that moved it was the discharge routine lifting it out by hand.
+func _build_tailgate(container: Node, mid: float, wall: float,
+		side_h: float) -> void:
+	# The sill the load leaves over is the end nearest the tip pin: the tray
+	# swings about that pin, so that end stays put while the front rises.
+	var sill_z: float = mid + TRAY_SIZE.z * 0.5 - wall * 0.5
+	var hinge_y: float = 0.20 + side_h * 0.5
+	tailgate = RigidBody3D.new()
+	tailgate.name = "TrayTailgate"
+	tailgate.mass = TAILGATE_MASS_KG
+	tailgate.can_sleep = false
+	tailgate.continuous_cd = true
+	tailgate.linear_damp = 0.05
+	tailgate.angular_damp = 0.55
+	tailgate.collision_layer = 1
+	tailgate.collision_mask = 3
+	container.add_child(tailgate)
+	tailgate.global_transform = Transform3D(tray.global_transform.basis,
+		tray.to_global(Vector3(0.0, hinge_y - side_h * 0.5, sill_z)))
+	var panel := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	# Narrower than the tray by both side walls, so it swings in the opening
+	# instead of binding on them. The joint excludes the tray it hangs from,
+	# but the sides are part of that same body and a full-width gate still
+	# has nowhere to go.
+	box.size = Vector3(TRAY_SIZE.x - wall * 2.0 - 0.02, side_h, wall)
+	panel.shape = box
+	tailgate.add_child(panel)
+	M.block(tailgate, box.size, Vector3.ZERO, Color("#1f7f82"))
+
+	tailgate_joint = HingeJoint3D.new()
+	tailgate_joint.name = "TailgatePin"
+	container.add_child(tailgate_joint)
+	# A HingeJoint3D turns about its own local Z, so the pin is laid along the
+	# tray's x the same way the tip pin is.
+	tailgate_joint.global_transform = Transform3D(
+		Basis(Quaternion(Vector3.BACK, tray.global_transform.basis.x.normalized())),
+		tray.to_global(Vector3(0.0, hinge_y, sill_z)))
+	tailgate_joint.node_a = tailgate_joint.get_path_to(tray)
+	tailgate_joint.node_b = tailgate_joint.get_path_to(tailgate)
+	tailgate_joint.exclude_nodes_from_collision = true
+	tailgate_joint.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
+	# Shut is zero. It may swing OUT, away from the load, and not inward -
+	# otherwise the load would push it into the tray and ride over it.
+	# Which sign swings it outward is settled by the gate rather than by
+	# reasoning about the pin, because getting it backwards gives a tailgate
+	# that opens into the load and looks almost right.
+	tailgate_joint.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, 0.0)
+	tailgate_joint.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, TAILGATE_SWING_RAD)
+
+# How far the tailgate has swung off shut, in radians. Zero is closed.
+func tailgate_open_rad() -> float:
+	if not is_instance_valid(tailgate) or not is_instance_valid(tray):
+		return 0.0
+	var hung: Vector3 = -tailgate.global_transform.basis.y
+	var shut: Vector3 = -tray.global_transform.basis.y
+	var axis: Vector3 = tray.global_transform.basis.x.normalized()
+	return absf(atan2(shut.cross(hung).dot(axis), shut.dot(hung)))
 
 func tip_angle_rad() -> float:
 	if not is_instance_valid(tray):

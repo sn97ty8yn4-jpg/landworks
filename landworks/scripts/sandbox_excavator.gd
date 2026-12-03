@@ -282,16 +282,27 @@ func _physics_process(delta: float) -> void:
             if Input.is_key_pressed(KEY_S):
                 left_lever = 0.0
                 right_lever = 0.0
-            # One pad button per track per direction, which is how it was
-            # asked for: the shoulders drive each track forward and the
-            # triggers reverse that same track. Added to the arrow levers so
-            # either works, and so both tracks can run at once.
+            # One pad control per track per direction: ZL and ZR drive each
+            # track forward, L and R reverse that same track. Added to the
+            # arrow levers so either works, and so both tracks can run at
+            # once.
             left_lever += pad_value("track_left_fwd") - pad_value("track_left_rev")
             right_lever += pad_value("track_right_fwd") - pad_value("track_right_rev")
             left_lever = clampf(left_lever, -1.0, 1.0)
             right_lever = clampf(right_lever, -1.0, 1.0)
-            travel = (left_lever + right_lever) * 0.5 - INPUTS.stick_y(true)
-            turn = (right_lever - left_lever) * 0.5 + INPUTS.stick_x(true)
+            # The tracks come from the two levers and NOTHING ELSE.
+            #
+            # These two lines used to add the left stick's raw axes on top:
+            # stick_y drove both tracks and stick_x turned them. That same
+            # stick is bound to the arm and to the swing, so one stick was
+            # working three services at once - and INPUTS.stick_y has a flat
+            # 0.12 deadzone and no rescale, so a stick resting anywhere past
+            # it drives the machine permanently. The track brake only engages
+            # once the commanded speed is near zero, so a machine set off this
+            # way cannot be stopped: it slides until the stick is centred,
+            # which it never quite is.
+            travel = (left_lever + right_lever) * 0.5
+            turn = (right_lever - left_lever) * 0.5
         travel = clampf(travel, -1.0, 1.0)
         turn = clampf(turn, -1.0, 1.0)
     # Ranges are the rigged model's own rig limits. The command rates are

@@ -44,6 +44,7 @@ this table is copied from it.
 | Put out another site block | J |
 | Clear the block bay | U |
 | Dump soil / tip the trailer | R / N, B |
+| Tailgate | drops itself as the bin goes up |
 | Drop or re-couple the hitch | H |
 | Reset all machines | F8 |
 | Swap ISO to SAE pattern | F6 |
@@ -57,13 +58,18 @@ The excavator ships on the **ISO** pattern.
 | --- | --- |
 | Arm out and in, slew | Left stick |
 | Boom (pull back raises), bucket (push left curls) | Right stick |
-| Each track forward | L / R |
-| That same track in reverse | ZL / ZR |
+| Each track forward | ZL / ZR |
+| That same track in reverse | L / R |
 | Blade, or tip the trailer on the tractor | D-pad up / down |
 | Boom offset | D-pad left / right |
 | Strap on the digger, hitch on the tractor | A |
-| Change machine / reset | Plus / Minus |
+| Reset the machines | Plus |
+| Change machine | Minus |
 | Re-bind any of it | F7 |
+
+The tracks are on those four lower front controls and nowhere else. The
+sticks are the two work levers: left is arm and slew, right is boom and
+bucket. Neither stick drives the machine.
 
 Soil tips out when you turn the bucket over — there is no dump button on
 the pad.

@@ -45,6 +45,91 @@ func _run() -> void:
 			"No default binding for %s" % str(action["id"]))
 	print("PAD_DEFAULTS actions=", PAD.ACTIONS.size(), " bound=", shipped.size())
 
+	# 1b. How a RAW axis reading is interpreted.
+	#
+	# Everything below drives a stand-in that replaces the bindings object
+	# wholesale, which is the right way to test which service a control
+	# works - and it means the code that turns a raw axis into a number was
+	# never covered by anything at all. A released trigger reports -1 on
+	# plenty of pads, and read as a stick that is a full deflection which
+	# never goes away. ZL and ZR drive the tracks, so that is a machine
+	# setting off on its own that cannot be stopped: the track brake only
+	# engages once the commanded speed is near zero.
+	for axis in PAD.TRIGGER_AXES:
+		var bind := {"type": PAD.BIND_AXIS, "axis": axis, "dir": 1.0}
+		check(PAD.reading(-1.0, bind) == 0.0,
+			"A trigger resting at -1 reads %.2f, which is a track stuck on"
+			% PAD.reading(-1.0, bind))
+		check(PAD.reading(0.0, bind) == 0.0,
+			"A trigger resting at 0 is not nothing")
+		check(PAD.reading(1.0, bind) > 0.9,
+			"A fully pressed trigger reads only %.2f" % PAD.reading(1.0, bind))
+	# A stick must keep both directions.
+	var stick := {"type": PAD.BIND_AXIS, "axis": JOY_AXIS_LEFT_Y, "dir": 1.0}
+	check(PAD.reading(-1.0, stick) < -0.9 and PAD.reading(1.0, stick) > 0.9,
+		"Clamping the triggers has cost a stick one of its directions")
+	print("PAD_AXIS trigger_at_rest=", PAD.reading(-1.0,
+		{"type": PAD.BIND_AXIS, "axis": JOY_AXIS_TRIGGER_LEFT, "dir": 1.0}),
+		" stick_back=", PAD.reading(-1.0, stick))
+
+	# 1c. The tracks are on the four lower front controls, and the sticks are
+	# nowhere near them. A stick axis shared with a track is how travelling
+	# and slewing end up fighting each other.
+	var track_axes := {}
+	for id in ["track_left_fwd", "track_left_rev", "track_right_fwd",
+			"track_right_rev"]:
+		var bind: Dictionary = shipped[id]
+		if int(bind.get("type", -1)) == PAD.BIND_AXIS:
+			check(int(bind["axis"]) in PAD.TRIGGER_AXES,
+				"%s is on a stick axis, not a trigger" % id)
+		track_axes[id] = bind
+	for id in ["arm", "swing", "boom", "bucket"]:
+		var lever: Dictionary = shipped[id]
+		for track_id in track_axes:
+			var t: Dictionary = track_axes[track_id]
+			check(not (t.get("axis", -1) == lever.get("axis", -2)),
+				"%s and %s share an axis" % [id, track_id])
+	check(int(shipped["track_left_fwd"]["axis"]) == JOY_AXIS_TRIGGER_LEFT
+		and int(shipped["track_right_fwd"]["axis"]) == JOY_AXIS_TRIGGER_RIGHT,
+		"Forward is not on ZL and ZR")
+	check(int(shipped["track_left_rev"]["button"]) == JOY_BUTTON_LEFT_SHOULDER
+		and int(shipped["track_right_rev"]["button"]) == JOY_BUTTON_RIGHT_SHOULDER,
+		"Reverse is not on L and R")
+	check(int(shipped["reset_machines"]["button"]) == JOY_BUTTON_START,
+		"Reset is not on the plus button")
+
+	# 1d. Nothing in the playable sandbox may read the pad directly.
+	#
+	# Every pad control is supposed to come through the bindings, so that one
+	# control works one service and the setup screen can rebind it. That rule
+	# was broken in three separate places at once, and the result was a
+	# machine that could not be driven: the left stick drove the tracks
+	# through a raw axis read while the same stick was bound to the arm and
+	# the swing; L and R slewed the house through a raw button read while
+	# they were also bound to the tracks; and a second raw button worked the
+	# strap. None of it was visible to the checks below, because they drive
+	# a stand-in that replaces the bindings object - a raw read goes round
+	# the stand-in by definition. So this reads the source.
+	for path in ["res://landworks/scripts/sandbox_excavator.gd",
+			"res://landworks/scripts/sandbox_world.gd"]:
+		var text := FileAccess.get_file_as_string(path)
+		check(text != "", "Could not read %s" % path)
+		for forbidden in ["get_joy_axis", "is_joy_button_pressed",
+			"stick_x(", "stick_y("]:
+			# A mention inside a comment is a record of the fault, not the
+			# fault. Only code counts, so lines starting with # are dropped
+			# before looking.
+			var in_code := false
+			for line in text.split("
+"):
+				var bare := String(line).strip_edges()
+				if not bare.begins_with("#") and bare.contains(forbidden):
+					in_code = true
+			check(not in_code,
+				"%s reads the pad directly with %s" % [path.get_file(),
+				forbidden])
+	print("PAD_ROUTING every sandbox control goes through the bindings")
+
 	# 2. Each stick must work the service it was asked to, the way it was
 	# asked to. Held one at a time, so a crossed binding cannot hide.
 	var fake := FakePad.new()

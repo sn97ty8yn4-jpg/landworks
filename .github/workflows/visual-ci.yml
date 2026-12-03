@@ -15,7 +15,7 @@ permissions:
 jobs:
   visuals:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,6 +102,23 @@ jobs:
           # frame with nothing falling in it.
           grep -E 'SOIL_DETAIL load_m3=0\.[0-9]' ci-visuals/soil.log
           grep -E 'SOIL_DETAIL parcels_in_flight=[1-9]' ci-visuals/soil.log
+      - name: Render the trailer tailgate
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -o pipefail
+          timeout 180s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/trailer_gate_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/tailgate.log
+          grep 'RENDERED_FRAME_OK' ci-visuals/tailgate.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Invalid type in function' ci-visuals/tailgate.log; then
+            echo "::error::Tailgate render contains GDScript runtime errors"
+            exit 1
+          fi
+          # A gate hung backwards, binding on the side walls, or sunk into the
+          # tray floor all render a perfectly good picture. These two numbers
+          # are what make the frames worth keeping.
+          grep -E 'TRAILER_FRAME shut_deg=[0-9]\.' ci-visuals/tailgate.log
+          grep -E 'TRAILER_FRAME open_deg=(3[0-9]|[4-9][0-9])\.' ci-visuals/tailgate.log
       - name: Check every rendered frame
         shell: bash
         run: |
@@ -117,7 +134,8 @@ jobs:
                        'landworks_cab.png','landworks_cab_controls.png',
                        'landworks_blocks.png','landworks_blocks_detail.png',
                        'landworks_controls.png','landworks_site.png',
-                       'landworks_bucket_load.png','landworks_discharge.png']:
+                       'landworks_bucket_load.png','landworks_discharge.png',
+                       'landworks_tailgate_shut.png','landworks_tailgate_open.png']:
               f=Path('ci-visuals')/name
               b=f.read_bytes()
               assert b[:8] == b'\x89PNG\r\n\x1a\n'

@@ -297,7 +297,7 @@ func _build_machines() -> void:
     # a firmer grip on a one-way contact only drags harder. The loose props
     # were always built with mask 3 and behave correctly: a 450 kg crate
     # thrown at the same speed moves the machine 0.00 m.
-    for body in [tractor, trailer, trailer.tray]:
+    for body in [tractor, trailer, trailer.tray, trailer.tailgate]:
         if is_instance_valid(body):
             body.collision_layer = 1
             body.collision_mask = 3
@@ -358,6 +358,11 @@ func _build_earthworks() -> void:
         # grind on the tractor's rear is another way the pair locks up.
         trailer.tray.add_collision_exception_with(tractor)
         trailer.tray.add_collision_exception_with(trailer)
+        # The tailgate hangs off the back of the tray and would otherwise
+        # grind on the drawbar and the tractor in the same way.
+        if is_instance_valid(trailer.tailgate):
+            trailer.tailgate.add_collision_exception_with(tractor)
+            trailer.tailgate.add_collision_exception_with(trailer)
 
 func _make_prop(name: String, kg: float, location: Vector3,
         radius: float, cylinder: bool, tint: Color) -> void:
@@ -593,17 +598,19 @@ func _build_ui() -> void:
     instructions.text += "\nJ — put out another site block      U — clear the block bay"
     instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
     instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
-    instructions.text += "\nR — dump soil      N/B — tip trailer      F12 — old yard"
+    instructions.text += "\nR — dump soil      N/B — tip the trailer; the tailgate drops itself"
+    instructions.text += "\nF12 — old yard"
     instructions.text += "\nF8 — reset all machines to start (the ground stays as dug)"
     instructions.text += "\nH — drop the hitch; reverse the ball under the ring to re-couple"
     instructions.text += "\nV — cab/follow   Arrows / right-drag — look   Home — centre"
     instructions.text += "\nController (PowerA for Switch 2):"
     instructions.text += "\n   Left stick: arm out/in, slew      Right stick: pull back raises boom,"
     instructions.text += "\n      push left curls the bucket"
-    instructions.text += "\n   L / R: each track forward         ZL / ZR: that same track in reverse"
+    instructions.text += "\n   ZL / ZR: each track forward       L / R: that same track in reverse"
+    instructions.text += "\n      the sticks do not drive the tracks — only these four do"
     instructions.text += "\n   D-pad up/down: blade (tractor: tip the tray)   left/right: boom offset"
     instructions.text += "\n   A: strap on the digger, hitch on the tractor"
-    instructions.text += "\n   Plus: change machine      Minus: reset      F7: set the pad up"
+    instructions.text += "\n   Plus: reset the machines   Minus: change machine   F7: set the pad up"
     instructions.text += "\n   Soil tips out when you turn the bucket over — there is no dump button"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
@@ -710,7 +717,18 @@ func _physics_process(delta: float) -> void:
         if not is_instance_valid(item):
             continue
         var p: Dictionary = _current_surface(item.global_position.x)
-        if prop_surfaces.get(item.get_instance_id(), "") != str(p["name"]):
+        # A block keeps the friction it was cast with.
+        #
+        # This loop gives every loose prop the friction of the ground it is
+        # standing on, which is right for a log or a crate lying on soil. A
+        # concrete block is not that: it mostly sits on another block, and
+        # what matters is concrete on concrete. Handing it the ground's
+        # object_mu dropped it from the 0.74 it is built with to 0.43 on
+        # hardpack - so a wall crept, and a machine that drove onto a block
+        # found itself on something far more slippery than the track model
+        # thought it was standing on.
+        var is_block: bool = block_yard != null and block_yard.is_block(item)
+        if not is_block                 and prop_surfaces.get(item.get_instance_id(), "") != str(p["name"]):
             var phys := PhysicsMaterial.new()
             phys.friction = float(p["object_mu"])
             item.physics_material_override = phys
@@ -958,7 +976,10 @@ func _process(delta: float) -> void:
             show_help = not show_help
             help_panel.visible = show_help
         help_down = help_pressed
-        var toggle := CI.switch_machine() or pad.pressed("swap_machine")
+        # Tab on the keyboard, and whatever "swap_machine" is bound to on the
+        # pad. CI.switch_machine() also reads a raw joypad button, so it is
+        # asked only for the key.
+        var toggle := Input.is_key_pressed(KEY_TAB) or pad.pressed("swap_machine")
         if toggle and not toggle_down:
             _select_machine(1 - active_machine)
         toggle_down = toggle
@@ -992,9 +1013,12 @@ func _process(delta: float) -> void:
         # strap on the excavator and the hitch on the tractor, so there is
         # nothing to remember when swapping between them.
         var couple_pad := pad.pressed("couple")
+        # Only the keyboard and the bound control. A second raw joypad button
+        # read here meant one more pad control doing something nobody had
+        # bound it to, which is the same fault that had L and R slewing the
+        # house while they drove the tracks.
         var hook_pressed := active_machine == 1 and (
-            Input.is_key_pressed(KEY_G) or couple_pad or
-            (joy >= 0 and Input.is_joy_button_pressed(joy, JOY_BUTTON_X)))
+            Input.is_key_pressed(KEY_G) or couple_pad)
         if hook_pressed and not hook_down:
             hook_status = digger.toggle_hook(props)
         hook_down = hook_pressed
@@ -1143,7 +1167,8 @@ func _update_hitch() -> void:
 
 func _resettable_bodies() -> Array[RigidBody3D]:
     var bodies: Array[RigidBody3D] = []
-    for body in [tractor, trailer, trailer.tray, digger.undercarriage,
+    for body in [tractor, trailer, trailer.tray, trailer.tailgate,
+            digger.undercarriage,
             digger.upper, digger.king_post, digger.boom, digger.stick,
             digger.bucket, digger.dozer_blade]:
         if is_instance_valid(body):

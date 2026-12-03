@@ -820,6 +820,14 @@ func finish_farm_machines(farm_tractor: Node3D, farm_trailer: Node3D) -> int:
 		var tray: Node3D = farm_trailer.get("tray")
 		if tray != null:
 			jobs.append([tray, 0.52])
+		# The tailgate is a body of its own hung off the tray, not a child of
+		# it, so the pass walking the trailer's tree never reaches it. Left
+		# out it is the one clean teal panel on a weathered trailer, which is
+		# exactly where the eye goes. Dirtier than the tray, because it is the
+		# end everything is tipped over.
+		var gate: Node3D = farm_trailer.get("tailgate")
+		if gate != null:
+			jobs.append([gate, 0.60])
 	for job in jobs:
 		var body: Node3D = job[0]
 		if is_instance_valid(body):

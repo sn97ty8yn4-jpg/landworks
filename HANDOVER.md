@@ -89,6 +89,27 @@ relative to each other, so a single green case proves less than it looks. `tools
 does both, but note it must be launched from `cmd`, not from a PowerShell
 wrapper, which mangles it.
 
+### A standing rule about pad controls
+
+**Every pad control goes through `pad_bindings.gd`.** Nothing else may read a
+joypad button or axis directly.
+
+This was broken in three places at once and the machine became undriveable:
+the left stick drove the tracks through a raw axis read while the same stick
+was bound to the arm and the swing; L and R slewed the house through a raw
+button read while they were also bound to the tracks; and a second raw button
+worked the strap. None of it was visible to the pad gate, which drives a
+stand-in that replaces the bindings object — a raw read goes round the
+stand-in by definition. `pad_mapping_smoke.gd` now reads the source of
+`sandbox_excavator.gd` and `sandbox_world.gd` and fails on
+`get_joy_axis`, `is_joy_button_pressed`, `stick_x(` or `stick_y(`.
+
+It also checks how a raw axis is interpreted, which nothing covered: a
+released trigger reports **-1** on plenty of pads, and read as if it were a
+stick that is a full deflection which never goes away. ZL and ZR drive the
+tracks, so that is a machine that sets off on its own and cannot be stopped —
+the track brake only engages once the commanded speed is near zero.
+
 ### A standing rule about these gates
 
 The thresholds were set from measurements, and several of them have caught
@@ -188,3 +209,10 @@ Honest list of what is unfinished or unexplained.
     correctly excluded; four anonymous meshes are not yet traced.
 11. **`MAX_PARTICLES` is still 800** across nine times the ground, so a large
     discharge on one side of the site competes with one on the other.
+12. **The trailer load cycle is not driven end to end.** `trailer_load_smoke`
+    checks that the tray catches a tipped load, that the tailgate hangs shut,
+    opens on tip and reshuts, and that the tray rim is 2 m inside the
+    machine's reach. It does not drive the excavator up to the trailer and
+    load it: parking a machine beside a towed trailer in a script and keeping
+    it there is its own piece of work, and an attempt measured the machine
+    nine metres from where it had been put.
