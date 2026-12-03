@@ -49,13 +49,23 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+      # Every render below gets 300s.
+      #
+      # They were set at 120-200s when the world was an 18 m pad. It is 54 m
+      # now, nine times the ground, drawn as 81 chunk meshes, and under Mesa's
+      # software renderer these steps measured 99s, 72s, 88s and 105s against
+      # those limits. The first one then took 120s on the next commit and the
+      # job died - on a commit that changed one Python test file and nothing
+      # the renderer touches. Nothing about what they ASSERT is relaxed; the
+      # greps and the frame checks are unchanged. This is wall clock for a
+      # software rasteriser, and it had run out of headroom.
       - name: Render real Godot visual previews
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
-          timeout 120s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/visual_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/render.log
+          timeout 300s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/visual_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/render.log
           grep 'RENDERED_FRAME_OK' ci-visuals/render.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Invalid type in function' ci-visuals/render.log; then
             echo "::error::Visual render contains GDScript runtime errors"
@@ -67,7 +77,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
-          timeout 150s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/block_bay_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/blocks.log
+          timeout 300s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/block_bay_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/blocks.log
           grep 'RENDERED_FRAME_OK' ci-visuals/blocks.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Invalid type in function' ci-visuals/blocks.log; then
             echo "::error::Block bay render contains GDScript runtime errors"
@@ -89,7 +99,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
-          timeout 200s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/soil_detail_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/soil.log
+          timeout 300s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/soil_detail_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/soil.log
           grep 'RENDERED_FRAME_OK' ci-visuals/soil.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Invalid type in function' ci-visuals/soil.log; then
             echo "::error::Soil detail render contains GDScript runtime errors"
@@ -108,7 +118,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
-          timeout 180s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/trailer_gate_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/tailgate.log
+          timeout 300s xvfb-run -a godot --path . --rendering-method gl_compatibility --script res://landworks/scripts/trailer_gate_snapshot.gd -- --preview-dir="$GITHUB_WORKSPACE/ci-visuals" 2>&1 | tee ci-visuals/tailgate.log
           grep 'RENDERED_FRAME_OK' ci-visuals/tailgate.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Invalid type in function' ci-visuals/tailgate.log; then
             echo "::error::Tailgate render contains GDScript runtime errors"
