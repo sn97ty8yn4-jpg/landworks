@@ -97,7 +97,7 @@ jobs:
                        'landworks_tractor_detail.png','landworks_excavator_detail.png',
                        'landworks_cab.png','landworks_cab_controls.png',
                        'landworks_blocks.png','landworks_blocks_detail.png',
-                       'landworks_controls.png']:
+                       'landworks_controls.png','landworks_site.png']:
               f=Path('ci-visuals')/name
               b=f.read_bytes()
               assert b[:8] == b'\x89PNG\r\n\x1a\n'

@@ -26,16 +26,27 @@ check this for every entry.
 
 | Block | Studs | Size (m) | Mass |
 | --- | --- | --- | --- |
-| `Block_Full` | 4 × 2, two courses | 1.60 × 0.80 × 0.80 | 819 kg |
-| `Block_Half` | 2 × 2, two courses | 0.80 × 0.80 × 0.80 | 410 kg |
-| `Block_Low`  | 4 × 2, one course  | 1.60 × 0.40 × 0.80 | 410 kg |
-| `Block_Cube` | 2 × 2, one course  | 0.80 × 0.40 × 0.80 | 205 kg |
+| `Block_Full` | 4 × 2, two courses | 1.60 × 0.80 × 0.80 | 973 kg |
+| `Block_Half` | 2 × 2, two courses | 0.80 × 0.80 × 0.80 | 486 kg |
+| `Block_Low`  | 4 × 2, one course  | 1.60 × 0.40 × 0.80 | 486 kg |
+| `Block_Cube` | 2 × 2, one course  | 0.80 × 0.40 × 0.80 | 243 kg |
 
-Density is **800 kg/m³**, a hollow-core block rather than solid concrete.
+Density is **950 kg/m³**, a hollow-core block rather than solid concrete.
 Solid would put the largest block near 2.5 tonnes, well past what this machine
 lifts at any useful reach, and a block the machine cannot pick up is not a
-block anything can be built with. The gates refuse any entry over 1,000 kg,
-which is where the field cases put this machine's lift.
+block anything can be built with.
+
+The figure puts the largest block just under **1,000 kg**, which is the
+heaviest load the field battery gates this machine to lift (`lift_1000`, which
+passes). It is **not** a measured lift limit.
+`landworks/scripts/block_lift_calibration.gd` was written to find one and
+could not: the strap is a rigid pin, so a hooked load pendulums on it rather
+than hanging, and the reported rise comes out non-monotonic in mass
+(1,600 kg rose further than 800 kg). Hooking a block resting on the ground is
+worse still — `coupler.gd` records that a pin to a grounded body locks the
+boom through the ground, and nothing moved at any mass. The probe stays in the
+repo with those findings. Until the strap grows some slack, the gated case is
+the only calibrated fact available, and the catalogue is grounded on it.
 
 ## Playing with them
 
@@ -104,12 +115,34 @@ friction alone, so a wall can always be pushed off its own base.
 Godot exposes no constraint force to read, so each rule measures something
 real instead of guessing:
 
+A joint is rated at **3,800 N of shear**, and it fails when the load actually
+measured on it passes that.
+
+`block_body.gd` sums Jolt's own contact impulses over the physics step, which
+is what a force is, and keeps the horizontal part — a stud in a socket resists
+sideways load and little else. The readings are smoothed over about 50 ms,
+because a single step's impulse is extremely noisy and a joint that let go on
+one noisy step would fail at random. The load is divided between the joints on
+a block, so a block bridging two below it puts about half through each.
+
 | Rule | Trigger | What it is |
 | --- | --- | --- |
-| Lean | 13° off world up | The assembly is going over |
-| Flex | 55 mm or 7° past the pose the joint was made at | A proxy for how hard the joint is being worked |
-| Shock | 3.2 m/s of velocity change in one tick | A blow. Free fall is 0.08 m/s a tick at 120 Hz |
+| **Shear** | 3,800 N measured per joint | The load the stud is actually carrying |
+| Lean | 13° off world up | Backstop only — a wall going over slowly never develops much shear, and without this would land as one casting |
 | Lifted | The strap takes hold of it | Cutting a block out of a wall, counted separately from a failure |
+
+The rating was calibrated by **measuring what a joint carries** in the two
+topple gates, not by picking a number:
+
+| Case | Measured per joint | Must |
+| --- | --- | --- |
+| 2,000 N push | 2,750 N | hold |
+| 3,100 N push | 5,057 N | break |
+
+The first attempt set it at 11,000 N, which nothing ever reached — so the
+force rule never fired and the lean backstop quietly did all the work while
+every gate still passed. A gate now asserts that at least one joint in the
+topple breaks on measured force, so that cannot happen again unnoticed.
 
 Joints are not tested for 32 ticks after they are made: the snap teleports the
 block and zeroes its velocity, and the solver takes a few steps to settle.
@@ -121,23 +154,41 @@ the interlocked one and hit both the same. A number saying the interlocked
 column survived is worth nothing on its own, because a column that was never
 going to fall survives too.
 
-Four `Block_Cube`, 820 kg, 0.80 m wide, 1.60 m tall:
+Four `Block_Cube`, 973 kg, 0.80 m wide, 1.60 m tall:
 
-* tipping it about its base edge needs 820 × 9.81 × 0.40 / 1.60 = **2,011 N**
+* tipping it about its base edge needs 973 × 9.81 × 0.40 / 1.60 = **2,387 N**
   at the top;
-* sliding the top block off a **loose** stack needs 0.74 × 205 × 9.81 =
-  **1,488 N**.
+* sliding the top block off a **loose** stack needs 0.74 × 243 × 9.81 =
+  **1,764 N**.
 
 | Push at the top | Interlocked | Loose control |
 | --- | --- | --- |
-| 1,700 N (between the two figures) | moved **11 mm**, all 3 joints intact | scattered **1.99 m**, lost its top block |
-| 2,600 N (past the tipping moment) | went over, **3 joints broken**, top down from 1.40 m to 1.00 m, blocks **3.98 m** apart | — |
+| 2,000 N (between the two figures) | moved **11 mm**, all 3 joints intact | scattered **1.80 m**, lost its top block |
+| 3,100 N (past the tipping moment) | went over, **4 joints broken** at 5,057 N, top down from 1.40 m to 1.00 m, blocks **4.08 m** apart | — |
 
 A collapse does not have to take the whole column. At 2,600 N the top courses
 shear away, which relieves the moment on the ones below, and the stub settles
 back upright — which is how a real block wall sheds its top courses first.
 Blocks that then land square on something level re-interlock, by the same rule
 that placed them originally.
+
+## A full bay
+
+The cap is **120 blocks**, and three things had to change for that to be more
+than a number:
+
+* **Placement is indexed.** The search is every free block against every
+  other, which at 28 was nothing and at 120 is fourteen thousand lattice tests
+  a sweep. Blocks are bucketed on a 2 m grid and a candidate only looks at the
+  nine buckets around it. The index is rebuilt whole each tick — 120 inserts
+  is far less work than the search it replaces, and an index that is rebuilt
+  cannot go stale.
+* **Settled blocks sleep.** A finished wall is most of what is in the bay and
+  it is not doing anything. The yard wakes a block when it snaps or cuts an
+  interlock, since a sleeping body does not necessarily notice its transform
+  being written.
+* **Measured:** 120 blocks, a twelve-course staggered wall, **114
+  interlocks**, **all 120 asleep** once settled, none broken, none adrift.
 
 ## In the sandbox
 
@@ -208,9 +259,9 @@ count, so the render cannot pass on a row of blocks lying there unjoined.
 * **Blocks cannot be joined side by side.** Only vertically adjacent blocks
   interlock, which is right for real blocks, but it means a single course laid
   on the ground is just a row of loose boxes until something is laid across it.
-* **`MAX_BLOCKS` is 28.** Blocks are `can_sleep = false` to match the other
-  loose props, so a large yard is a fixed per-tick cost. Letting them sleep
-  would want checking against Jolt's behaviour around joints.
+* **The strap cannot measure a lift limit** (see the catalogue section). A
+  sling with slack, rather than a rigid pin, would make the question
+  answerable and the density measurable rather than inferred.
 * **The clearance test uses world AABBs**, which are inflated for a block
   sitting at a yaw that is not a multiple of 90°. It can refuse a legitimate
   placement beside a block left at an angle.

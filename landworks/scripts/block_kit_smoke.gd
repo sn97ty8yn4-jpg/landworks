@@ -268,15 +268,16 @@ func _run() -> void:
 		" locked_top_m=", _tallest(locked), " loose_top_m=", _tallest(loose))
 
 	# The two forces below are worked out from the column, not picked to make
-	# the gate pass. Four cubes is 820 kg, 0.80 m wide and 1.60 m tall, so:
+	# the gate pass. Four cubes at 243 kg is 973 kg, 0.80 m wide and 1.60 m
+	# tall, so:
 	#   tipping the whole column about its base edge needs
-	#     820 * 9.81 * 0.40 / 1.60 = 2,011 N at the top;
+	#     973 * 9.81 * 0.40 / 1.60 = 2,387 N at the top;
 	#   sliding the top block off a LOOSE stack needs
-	#     0.74 * 205 * 9.81 = 1,488 N.
-	# So a push between those two figures separates the two cases exactly: the
-	# loose column loses its top block and the interlocked one must not move,
+	#     0.74 * 243 * 9.81 = 1,764 N.
+	# A push between those two figures separates the cases exactly: the loose
+	# column loses its top block and the interlocked one must not move,
 	# because an interlocked block cannot slide off on its own.
-	var hold := Vector3(0.0, 0.0, 1700.0)
+	var hold := Vector3(0.0, 0.0, 2000.0)
 	await _push(yard, [locked[3]], hold, 120)
 	await _push(yard, [loose[3]], hold, 120)
 	await _step(yard, 180)
@@ -290,6 +291,7 @@ func _run() -> void:
 	check(locked_spread < loose_spread * 0.5,
 		"The interlocked column moved as far as the loose one: %.3f vs %.3f"
 			% [locked_spread, loose_spread])
+	print("BLOCK_LOAD after_hold peak_joint_N=", yard.peak_load_n)
 	print("BLOCK_SHOVE force_N=", hold.z,
 		" locked_spread_m=", locked_spread, " loose_spread_m=", loose_spread,
 		" locked_top_m=", _tallest(locked), " loose_top_m=", _tallest(loose),
@@ -298,7 +300,8 @@ func _run() -> void:
 	# ----------------------------------- topple: it still goes over ---
 	# Past the tipping moment. It must go over, and it must come APART on the
 	# way down rather than landing as one casting.
-	var shove := Vector3(0.0, 0.0, 2600.0)
+	var shove := Vector3(0.0, 0.0, 3100.0)
+	yard.peak_load_n = 0.0
 	var locks_before: int = yard.lock_count()
 	var broken_before_topple: int = yard.broken
 	await _push(yard, [locked[3]], shove, 150)
@@ -323,10 +326,23 @@ func _run() -> void:
 	check(yard.broken - broken_before_topple >= 2,
 		"A topple broke only %d joints"
 			% (yard.broken - broken_before_topple))
+	# At least one joint must have gone on MEASURED LOAD and not on the lean
+	# backstop. Without this the rating could drift up to a figure nothing
+	# ever reaches, the gates would all still pass, and the interlock would
+	# quietly be a lean rule again - which is exactly what happened at the
+	# first attempt.
+	check(yard.last_break_n > 0.0,
+		"Nothing broke on measured force: the whole topple came off the lean"
+			+ " backstop, so the %.0f N rating is doing nothing"
+			% yard.SHEAR_RATING_N)
+	check(yard.last_break_n >= yard.SHEAR_RATING_N,
+		"A joint broke below its own rating")
 	check(_tallest(locked) < cube.y * 2.5,
 		"The column did not come down: top still at %.2f m" % _tallest(locked))
 	check(_spread(locked, locked_at) > cube.x,
 		"The blocks landed in a heap rather than coming apart")
+	print("BLOCK_LOAD after_topple peak_joint_N=", yard.peak_load_n,
+		" broke_at_N=", yard.last_break_n)
 	print("BLOCK_TOPPLE force_N=", shove.z, " interlocks=", yard.lock_count(),
 		" broken=", yard.broken, " top_m=", _tallest(locked),
 		" spread_m=", _spread(locked, locked_at), " still_upright=", standing)
@@ -416,6 +432,54 @@ func _run() -> void:
 	check(adrift == 0, "%d blocks fell out of the world after a reset" % adrift)
 	print("BLOCK_RESET locks_before=", locks_at_reset,
 		" locks_after_settle=", bay.lock_count(), " adrift=", adrift)
+	print(bay.report())
+
+	# ------------------------------------------------ a full bay ---
+	# The cap went from 28 to 120, and three things had to change for that to
+	# be more than a number: placement stopped scanning every block against
+	# every other, settled blocks sleep, and the interlock bookkeeping has to
+	# hold up. Fill the bay and check all three.
+	var wall_at: Vector3 = world.BLOCK_BAY + Vector3(0.0, 0.0, 4.0)
+	var course_size: Vector3 = KIT.size_of("Block_Low")
+	var want: int = bay.MAX_BLOCKS - bay.blocks.size()
+	var laid := 0
+	for course in range(12):
+		for along in range(12):
+			if laid >= want:
+				break
+			var stagger: float = course_size.x * 0.5 * float(course % 2)
+			var made: RigidBody3D = bay.add_block("Block_Low", wall_at
+				+ Vector3(course_size.x * float(along) - 5.0 + stagger,
+					course_size.y * (0.5 + float(course)) + 0.02, 0.0))
+			if made == null:
+				break
+			world.props.append(made)
+			laid += 1
+	await _step(null, 600)
+	var asleep := 0
+	for block in bay.blocks:
+		if is_instance_valid(block) and block.sleeping:
+			asleep += 1
+	check(bay.blocks.size() >= 100,
+		"The bay holds only %d blocks" % bay.blocks.size())
+	check(bay.blocks.size() <= bay.MAX_BLOCKS,
+		"The bay went past its own cap: %d" % bay.blocks.size())
+	check(bay.lock_count() >= 40,
+		"A six-course wall of %d blocks made only %d interlocks"
+			% [laid, bay.lock_count()])
+	# Most of a settled wall must be asleep, or the cap is a number the frame
+	# budget cannot actually afford.
+	check(asleep >= bay.blocks.size() / 2,
+		"Only %d of %d settled blocks are asleep"
+			% [asleep, bay.blocks.size()])
+	var fell := 0
+	for block in bay.blocks:
+		if is_instance_valid(block) and block.global_position.y < -1.0:
+			fell += 1
+	check(fell == 0, "%d blocks fell out of the world" % fell)
+	print("BLOCK_SCALE laid=", laid, " blocks=", bay.blocks.size(),
+		" interlocks=", bay.lock_count(), " asleep=", asleep,
+		" cap=", bay.MAX_BLOCKS)
 	print(bay.report())
 
 	for failure in failures: push_error(failure)

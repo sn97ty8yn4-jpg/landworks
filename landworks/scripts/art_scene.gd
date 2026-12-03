@@ -4,7 +4,15 @@
 extends Node3D
 
 const M = preload("res://landworks/scripts/mesh_factory.gd")
-const WORK_Z := -12.0
+const WORK_Z := -20.0
+# The dig pad in plan. Nothing decorative may be scattered inside it: the
+# ground there can be excavated ten metres down, and a tuft of grass or a
+# pebble left behind hangs in mid air over the hole.
+const PAD_MIN := Vector2(-27.0, -47.0)
+const PAD_MAX := Vector2(27.0, 7.0)
+
+static func _on_pad(x: float, z: float, margin := 0.0) -> bool:
+    return x > PAD_MIN.x - margin and x < PAD_MAX.x + margin         and z > PAD_MIN.y - margin and z < PAD_MAX.y + margin
 const BACKDROP = preload("res://landworks/scripts/landscape_backdrop.gd")
 
 var rng := RandomNumberGenerator.new()
@@ -112,7 +120,7 @@ func _painted_ground() -> void:
             var x1 := x0 + 140.0 / 48.0
             var z1 := z0 + 140.0 / 48.0
             var center := Vector2((x0+x1)*0.5, (z0+z1)*0.5)
-            var is_work := center.x > -10.0 and center.x < 10.0                 and center.y > -23.0 and center.y < -1.6
+            var is_work := center.x > -28.0 and center.x < 28.0                 and center.y > -48.0 and center.y < 8.0
             var is_road := absf(center.x - 0.2) < 5.8                 and center.y > -12.0 and center.y < 34.0
             var is_clay := center.x > 17.0 and center.x < 55.0                 and absf(center.y) < 35.0
             var c: Color = _p("earth").albedo_color if is_road or is_work else                 (_p("clay").albedo_color if is_clay else _p("grass").albedo_color)
@@ -153,7 +161,7 @@ void fragment() {
     vec2 uv = painted_world.xz;
     // Match the collision opening exactly; painted grass must not cover
     // the mutable surface or hide a trench below the original yard level.
-    if (abs(uv.x) < 9.0 && uv.y > -21.0 && uv.y < -3.0) {
+    if (abs(uv.x) < 27.0 && uv.y > -47.0 && uv.y < 7.0) {
         discard;
     }
     float wash = sin(uv.x*0.31+cos(uv.y*0.22))*cos(uv.y*0.21);
@@ -396,7 +404,7 @@ void fragment() {
     for i in range(1800):
         var x := rng.randf_range(-64.0,64.0)
         var z := rng.randf_range(-63.0,63.0)
-        if (absf(x) < 13.0 and z < -0.8 and z > -23.5) or            (absf(x) < 5.0 and z > -7.0 and z < 32.0):
+        if _on_pad(x, z, 0.6) or (absf(x) < 5.0 and z > -7.0 and z < 32.0):
             continue
         grass_positions.append(Vector3(x,0.014,z))
     grass_group = _make_instanced(blades,[
@@ -416,7 +424,7 @@ void fragment() {
     for i in range(180):
         var x := rng.randf_range(-57.0,57.0)
         var z := rng.randf_range(-58.0,58.0)
-        if (absf(x) < 14.0 and z < 4.0 and z > -25.0):
+        if _on_pad(x, z, 0.6):
             continue
         flower_positions.append(Vector3(x,0.31,z))
     flowers_group = _make_instanced(petal,[
@@ -437,7 +445,7 @@ void fragment() {
         var z := rng.randf_range(-29.0,18.0)
         if absf(x)<4.0 and z > -6.0 and z < 9.0:
             continue
-        if absf(x)<9.2 and z > -21.0 and z < -2.7:
+        if _on_pad(x, z, 0.3):
             continue
         pebbles.append(Vector3(x,0.025,z))
     pebble_group = _make_instanced(stone,[

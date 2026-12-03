@@ -51,7 +51,12 @@ The pieces worth knowing about first:
 - `machine_finish.gd` — the weathering pass (mottle, mud, worn steel).
 - `machine_plumbing.gd`, `machine_bodywork.gd` — geometry added on top of
   the model: hose runs, counterweight shoulder.
-- `block_kit.gd`, `block_yard.gd` — the interlocking site blocks: the
+- `earthworks.gd` — the 54 m dig site: conserved heightfield, strata by
+  depth, incremental slope failure, chunked surface. `docs/DIG_SITE.md`.
+- `frame_probe.gd`, `frame_profile.gd` — where a frame actually goes, in the
+  real renderer with the machine digging. Run it before and after anything
+  that touches the soil or the block count.
+- `block_kit.gd`, `block_yard.gd`, `block_body.gd` — the interlocking site blocks: the
   catalogue and geometry, then placement and the interlocks. Written up in
   `docs/INTERLOCKING_BLOCKS.md`, including the figures the topple gates are
   derived from.
@@ -135,8 +140,15 @@ Two further lessons the code carries, both learned the hard way:
 
 Honest list of what is unfinished or unexplained.
 
-1. **Frame pacing.** 55 fps with a p95 of 31.9 ms. Cause not identified.
-   Nothing has been done about it.
+1. **Frame pacing — found and fixed.** The cause was two whole-grid sweeps
+   in the soil: the slope-failure pass cost 23 ms at p95 and the terrain mesh
+   rebuild 50 ms, each in the single tick it ran. Both are incremental now,
+   and two more whole-grid costs found while scaling the pad up (a mass
+   diagnostic at 143 ms, and the ground volume summed every tick) are gone.
+   Physics mean went 38.6 to 20.8 ms. What remains is a ~25 ms tail on
+   chunk-mesh and heightfield upload, which sits inside the engine call and
+   did not move when the work budgets were halved. `docs/DIG_SITE.md` has the
+   measurements and `frame_profile.gd` reproduces them.
 2. **Engine vent.** An added louvre block was built and then **removed**:
    the only face on that flank flat enough to mount one is the face
    carrying the Kubota decal, which is not where a vent belongs. Placing
@@ -160,10 +172,19 @@ Honest list of what is unfinished or unexplained.
 7. **Not OEM-validated.** Torque, flow and mass figures are engineering
    assumptions for a machine of this class, labelled as such in the code.
    The gate thresholds are provisional, not manufacturer data.
-8. **Interlocking blocks: four known limits.** Only vertically adjacent
-   blocks join, so a single course on the ground is a row of loose boxes
-   until something is laid across it; the bay is capped at 28 blocks because
-   they never sleep; the clearance test uses world AABBs and can refuse a
+8. **Interlocking blocks.** Only vertically adjacent blocks join, so a
+   single course on the ground is a row of loose boxes until something is
+   laid across it; the clearance test uses world AABBs and can refuse a
    placement beside a block left at an odd angle; and nothing bonds a block
-   to the terrain, so a wall on a slope is held by friction alone at the
-   bottom course. All four are written up in `docs/INTERLOCKING_BLOCKS.md`.
+   to the terrain. See `docs/INTERLOCKING_BLOCKS.md`.
+9. **The strap cannot measure a lift limit.** It is a rigid pin, so a hooked
+   load pendulums rather than hanging, and a load resting on the ground locks
+   the boom through the ground. `block_lift_calibration.gd` records both dead
+   ends. The block catalogue's density is therefore grounded on the gated
+   `lift_1000` case rather than on a measured limit. A sling with slack would
+   make it answerable.
+10. **A few decorative meshes still stand inside the dig footprint** and
+    would hang over a deep trench. The grass, flower and pebble scatters are
+    correctly excluded; four anonymous meshes are not yet traced.
+11. **`MAX_PARTICLES` is still 800** across nine times the ground, so a large
+    discharge on one side of the site competes with one on the other.

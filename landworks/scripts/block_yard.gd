@@ -65,22 +65,51 @@ const PLAY_SHIFT := 0.010
 const PLAY_TWIST := deg_to_rad(2.5)
 
 # --- What breaks it ---
-# Lean, measured off world up. A wall going over passes this and disassembles
-# on the way down.
+# The rating of one interlock, in newtons of horizontal load.
+#
+# This is the number the whole feature turns on, and it is a FORCE, measured
+# where the block meets the world rather than inferred from how far it has
+# moved. block_body.gd sums Jolt's contact impulses over the step, which is
+# what a force is, and the yard compares the horizontal part of it against
+# this. A stud in a socket resists sideways load and little else, so shear is
+# the right thing to rate it by.
+#
+# Calibrated against the two topple gates by MEASURING what a joint actually
+# carries in each, rather than by picking a number that looked about right.
+# The measured per-joint load is larger than the push applied at the top of
+# the column, because it includes the weight coming through the contact.
+#
+#   1,700 N push, which the wall must carry:   2,669 N per joint
+#   2,600 N push, which must put it over:      5,050 N per joint
+#
+# So the rating sits between them, with roughly a third of margin either way.
+# The first attempt at 11,000 N was never reached by anything, which meant
+# the force rule never fired and the lean backstop was quietly doing all the
+# work - the gates passed and the feature did not exist.
+const SHEAR_RATING_N := 3800.0
+# A joint shares the load with any other joint on the same block - a block in
+# a running bond bridges two below it and each carries about half - so the
+# rating is per joint and the measured load is divided between them.
+#
+# Lean is kept as well, and only as a backstop. A wall that goes over slowly
+# enough never develops much shear, and would otherwise land as one casting.
 const BREAK_TILT := deg_to_rad(13.0)
-# Forced past its play by this much and the stud has sheared.
-const BREAK_SHIFT := 0.055
-const BREAK_TWIST := deg_to_rad(7.0)
-# Change in velocity within one tick. At 120 Hz, free fall is 0.08 m/s a tick,
-# so this is a blow and not gravity.
-const BREAK_SHOCK := 3.20
 # Ticks of quiet after a block is snapped before any break rule is tested. The
 # snap teleports the block and zeroes its velocity, and the solver then takes a
 # few steps to settle the new joint; testing during that would break every
 # joint on the tick it was made.
 const SETTLE_TICKS := 32
 
-const MAX_BLOCKS := 28
+const MAX_BLOCKS := 120
+
+# Placement looks only at blocks in the neighbouring buckets of a coarse grid
+# rather than at every block in the bay.
+#
+# The search is every free block against every other, which at 28 blocks was
+# nothing and at 120 is fourteen thousand lattice tests a sweep. A block can
+# only stack on one it is touching, so a bucket a little wider than the
+# longest block is all the reach the search needs.
+const BUCKET_M := 2.0
 
 # Placement is looked for every Nth tick per block rather than every tick.
 #
@@ -104,12 +133,45 @@ var placed := 0
 var broken := 0
 var cut := 0
 var snapped_to_ground := 0
+# The largest per-joint load that actually broke something, for reporting.
+var last_break_n := 0.0
+# The largest per-joint load seen on any interlock, broken or not. This is
+# what the rating has to be set against.
+var peak_load_n := 0.0
 var series_index := 0
 
-var _velocity: Dictionary = {}
 var _settle: Dictionary = {}
 var _held: RigidBody3D = null
 var _tick := 0
+var _buckets: Dictionary = {}
+
+func _bucket_of(at: Vector3) -> Vector2i:
+	return Vector2i(int(floor(at.x / BUCKET_M)), int(floor(at.z / BUCKET_M)))
+
+# Rebuilt whole each tick rather than maintained as blocks move. 120 inserts
+# is far less work than the fourteen thousand lattice tests the unindexed
+# search would do, and an index that is rebuilt cannot go stale.
+func _rebuild_index() -> void:
+	_buckets.clear()
+	for block in blocks:
+		if not is_instance_valid(block):
+			continue
+		var key := _bucket_of(block.global_position)
+		if not _buckets.has(key):
+			_buckets[key] = []
+		_buckets[key].append(block)
+
+# Everything in the nine buckets around a point. A block can only stack on
+# one it is touching, so this is all the reach placement needs.
+func _near(at: Vector3) -> Array:
+	var found: Array = []
+	var home := _bucket_of(at)
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var key := Vector2i(home.x + dx, home.y + dz)
+			if _buckets.has(key):
+				found.append_array(_buckets[key])
+	return found
 
 # ---------------------------------------------------------------- geometry ---
 
@@ -142,7 +204,6 @@ func add_block(kind: String, at: Vector3, yaw := 0.0) -> RigidBody3D:
 	add_child(body)
 	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), at)
 	blocks.append(body)
-	_velocity[body.get_instance_id()] = Vector3.ZERO
 	return body
 
 # Walks the catalogue, so one key puts out a varied set rather than a pile of
@@ -205,7 +266,6 @@ func _weld(lower: RigidBody3D, upper: RigidBody3D) -> void:
 		"a": lower,
 		"b": upper,
 		"joint": joint,
-		"rest": lower.global_transform.affine_inverse() * upper.global_transform,
 	})
 
 # Frees every joint touching `body`. Returns how many went. `failure` says
@@ -226,6 +286,9 @@ func release(body: RigidBody3D, failure := true) -> int:
 		broken += gone
 	else:
 		cut += gone
+	# Losing its support is news to a sleeping block.
+	if gone > 0 and is_instance_valid(body):
+		body.sleeping = false
 	return gone
 
 # Used by the yard reset. Always a deliberate cut: the bodies are about to be
@@ -251,7 +314,7 @@ func _supports_under(block: RigidBody3D, xform: Transform3D,
 		size: Vector3) -> Array[RigidBody3D]:
 	var found: Array[RigidBody3D] = []
 	var bottom: float = xform.origin.y - size.y * 0.5
-	for other in blocks:
+	for other in _near(xform.origin):
 		if other == block or not is_instance_valid(other):
 			continue
 		var other_size := _size_of(other)
@@ -279,11 +342,12 @@ func _bearing(a_xform: Transform3D, a_size: Vector3,
 func _obstructed(block: RigidBody3D, xform: Transform3D, size: Vector3,
 		allowed: Array) -> bool:
 	var h := _half_extent(xform, size)
-	for other in blocks:
+	for other in _near(xform.origin):
 		if other == block or not is_instance_valid(other) or other in allowed:
 			continue
-		var oh := _half_extent(other.global_transform, _size_of(other))
-		var gap := xform.origin - other.global_position
+		var neighbour: RigidBody3D = other
+		var oh := _half_extent(neighbour.global_transform, _size_of(neighbour))
+		var gap: Vector3 = xform.origin - neighbour.global_position
 		# A 25 mm slack so two blocks resting face to face do not read as
 		# overlapping each other.
 		if absf(gap.x) < h.x + oh.x - 0.025 \
@@ -372,10 +436,13 @@ func _ground_square(block: RigidBody3D) -> bool:
 	return true
 
 func _settle_into(block: RigidBody3D, xform: Transform3D) -> void:
+	# Blocks sleep when they settle, and a sleeping body does not necessarily
+	# notice its transform being written. Wake it, place it, and let it go
+	# back to sleep on its own.
+	block.sleeping = false
 	block.linear_velocity = Vector3.ZERO
 	block.angular_velocity = Vector3.ZERO
 	block.global_transform = xform
-	_velocity[block.get_instance_id()] = Vector3.ZERO
 	_settle[block.get_instance_id()] = SETTLE_TICKS
 
 # Tries to place `block`. Returns true if it was snapped this tick.
@@ -389,7 +456,7 @@ func _try_place(block: RigidBody3D) -> bool:
 
 	var best: Dictionary = {}
 	var best_support: RigidBody3D = null
-	for other in blocks:
+	for other in _near(block.global_position):
 		if other == block or other == _held or not is_instance_valid(other):
 			continue
 		if not _at_rest(other):
@@ -431,6 +498,7 @@ func step(_delta: float, held: RigidBody3D = null) -> void:
 
 	_tick += 1
 	_prune()
+	_rebuild_index()
 	_check_breaks()
 	# Staggered by the block's own id, so the work spreads across ticks
 	# instead of every block being searched on the same one.
@@ -441,7 +509,6 @@ func step(_delta: float, held: RigidBody3D = null) -> void:
 	for block in blocks:
 		if is_instance_valid(block):
 			var id := block.get_instance_id()
-			_velocity[id] = block.linear_velocity
 			if _settle.get(id, 0) > 0:
 				_settle[id] = int(_settle[id]) - 1
 
@@ -458,42 +525,44 @@ func _prune() -> void:
 			live.append(block)
 	blocks = live
 
+# The interlock fails on MEASURED LOAD.
+#
+# Each block reports the horizontal force it is carrying, summed by
+# block_body.gd from Jolt's own contact impulses over the step, which is what
+# a force is. That load is shared between the joints on the block - a block
+# bridging two below it puts about half through each - and a joint carrying
+# more than its rating lets go.
+#
+# This replaced three proxies: how far the block had leaned, how far its
+# joint had been pushed past the pose it was made at, and how sharply its
+# velocity changed. They worked, but none of them was a force, so the
+# strength of an interlock could not be stated in newtons or compared with
+# anything. Lean is kept as a backstop and nothing else: a wall that goes
+# over slowly never develops much shear, and without it would land as one
+# casting instead of coming apart.
 func _check_breaks() -> void:
 	var doomed: Array[RigidBody3D] = []
+	var overloaded: Array[RigidBody3D] = []
 	for block in blocks:
 		var id := block.get_instance_id()
-		if _settle.get(id, 0) > 0 or locks_on(block) == 0:
+		var holding := locks_on(block)
+		if _settle.get(id, 0) > 0 or holding == 0:
 			continue
 		if _tilt_of(block) > BREAK_TILT:
 			doomed.append(block)
 			continue
-		var change: float = (block.linear_velocity
-			- Vector3(_velocity.get(id, block.linear_velocity))).length()
-		if change > BREAK_SHOCK:
-			doomed.append(block)
+		# Peak since the last look, not the instantaneous value: a bucket
+		# catching a wall is over in a few steps, and the yard must not be
+		# able to look either side of it.
+		var carried: float = block.take_peak_shear() / float(holding)
+		peak_load_n = maxf(peak_load_n, carried)
+		if carried > SHEAR_RATING_N:
+			overloaded.append(block)
+			last_break_n = maxf(last_break_n, carried)
 	for block in doomed:
 		release(block)
-
-	# Joints forced past their own play. Checked after the per-block rules so a
-	# pair already condemned above is not counted twice.
-	var sheared: Array = []
-	for entry in locks:
-		var lower: RigidBody3D = entry["a"]
-		var upper: RigidBody3D = entry["b"]
-		if _settle.get(upper.get_instance_id(), 0) > 0:
-			continue
-		var now: Transform3D = lower.global_transform.affine_inverse() * upper.global_transform
-		var rest: Transform3D = entry["rest"]
-		var shift: float = (now.origin - rest.origin).length()
-		var twist: float = now.basis.get_rotation_quaternion().angle_to(
-			rest.basis.get_rotation_quaternion())
-		if shift > BREAK_SHIFT or twist > BREAK_TWIST:
-			sheared.append(entry)
-	for entry in sheared:
-		if is_instance_valid(entry["joint"]):
-			entry["joint"].queue_free()
-		locks.erase(entry)
-		broken += 1
+	for block in overloaded:
+		release(block)
 
 # ------------------------------------------------------------------ report ---
 
@@ -501,9 +570,10 @@ func next_kind() -> String:
 	return KIT.SERIES[series_index % KIT.SERIES.size()]
 
 func report() -> String:
-	return ("BLOCK_YARD blocks=%d interlocks=%d placed=%d broken=%d cut=%d"
-		+ " ground_squared=%d") % [blocks.size(), locks.size(), placed,
-		broken, cut, snapped_to_ground]
+	return ("BLOCK_YARD blocks=%d/%d interlocks=%d placed=%d broken=%d cut=%d"
+		+ " ground_squared=%d rating_N=%.0f worst_break_N=%.0f") % [
+		blocks.size(), MAX_BLOCKS, locks.size(), placed, broken, cut,
+		snapped_to_ground, SHEAR_RATING_N, last_break_n]
 
 func status() -> String:
 	return "blocks %d  locked %d  next %s" % [

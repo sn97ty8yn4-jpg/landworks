@@ -167,6 +167,13 @@ var _chunks_across := 0
 var _collision_map := PackedFloat32Array()
 var _collision_dirty := true
 var _ground_m3 := 0.0
+# Volume in the bucket, per layer it was cut from.
+#
+# The conserved batch only knows the two measured profiles, so it cannot say
+# whether a load is topsoil or rock. This keeps the layer breakdown alongside
+# it purely so the load can be SHOWN correctly - it is display bookkeeping
+# and nothing reads it for mass.
+var bucket_kinds: Dictionary = {}
 var dirty_clock := 0.0
 var slump_clock := 0.0
 var initial_ground_m3 := 0.0
@@ -383,17 +390,13 @@ void fragment() {
     mm.use_colors = true
     mm.instance_count = MAX_PARTICLES
     mm.visible_instance_count = 0
-    var sphere := SphereMesh.new()
-    sphere.radius = 0.059
-    sphere.height = 0.118
-    sphere.radial_segments = 7
-    sphere.rings = 3
-    mm.mesh = sphere
-    granular.multimesh = mm
+    var clod := _clod_mesh()
     var pmat := StandardMaterial3D.new()
     pmat.vertex_color_use_as_albedo = true
     pmat.roughness = 1.0
-    sphere.material = pmat
+    clod.surface_set_material(0, pmat)
+    mm.mesh = clod
+    granular.multimesh = mm
 
 # The colour of one cell: soil type, how steep it is, and a little variation
 # so a flat bank is not one flat tone. Pulled out of the rebuild loop so the
@@ -482,6 +485,51 @@ func _rebuild_terrain(budget := CHUNK_BUDGET) -> void:
     # them up instead of the surface staying stale until something else moves.
     terrain_dirty = remaining
 
+# A clod, not a ball bearing.
+#
+# Discharge was a stream of identical smooth spheres at identical sizes and
+# orientations, which reads as bubbles rather than as soil coming out of a
+# bucket. This is a low sphere with its vertices pushed about and flat
+# normals, so each face catches the light separately - and because every
+# parcel carries its own rotation and scale, no two in the stream look alike.
+static func _clod_mesh() -> ArrayMesh:
+    var source := SphereMesh.new()
+    source.radius = 0.062
+    source.height = 0.118
+    source.radial_segments = 6
+    source.rings = 3
+    var arrays: Array = source.get_mesh_arrays()
+    var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+    var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+    # Deterministic: the same lump every run, so a rendered frame can be
+    # compared with the one before it.
+    var jitter := RandomNumberGenerator.new()
+    jitter.seed = 0x5010
+    var pushed := PackedVector3Array()
+    pushed.resize(points.size())
+    for i in range(points.size()):
+        pushed[i] = points[i] * jitter.randf_range(0.74, 1.22)
+    var verts := PackedVector3Array()
+    var normals := PackedVector3Array()
+    for t in range(0, indices.size(), 3):
+        var a: Vector3 = pushed[indices[t]]
+        var b: Vector3 = pushed[indices[t + 1]]
+        var c: Vector3 = pushed[indices[t + 2]]
+        var face: Vector3 = (b - a).cross(c - a)
+        if face.length_squared() < 1e-12:
+            continue
+        face = face.normalized()
+        for point in [a, b, c]:
+            verts.append(point)
+            normals.append(face)
+    var built: Array = []
+    built.resize(Mesh.ARRAY_MAX)
+    built[Mesh.ARRAY_VERTEX] = verts
+    built[Mesh.ARRAY_NORMAL] = normals
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built)
+    return mesh
+
 func _rebuild_particles() -> void:
     var mm := granular.multimesh
     mm.visible_instance_count = mobile.size()
@@ -490,11 +538,27 @@ func _rebuild_particles() -> void:
         var global_point: Vector3 = particle["pos"]
         var point := to_local(global_point)
         var ratio: float = clampf(float(particle["m3"]) / PARCEL_M3,0.15,1.0)
-        var size: float = pow(ratio,1.0/3.0)
-        var factor := Vector3.ONE * size
-        mm.set_instance_transform(i,Transform3D(Basis().scaled(factor),point))
-        mm.set_instance_color(i,SOIL_TYPES[str(particle["material"])]["tint"])
+        var size: float = pow(ratio,1.0/3.0) * float(particle.get("bulk",1.0))
+        var turn: Basis = particle.get("spin", Basis())
+        mm.set_instance_transform(i,
+            Transform3D(turn.scaled(Vector3.ONE * size), point))
+        var tint: Color = SOIL_TYPES[str(particle["material"])]["tint"]
+        var shade: float = float(particle.get("shade", 1.0))
+        mm.set_instance_color(i, Color(tint.r * shade, tint.g * shade,
+            tint.b * shade))
     mobile_dirty = false
+
+# Which layer the load in the bucket should be DRAWN as: the one there is
+# most of. Falls back to what the conserved batch says when nothing has been
+# cut, which is the case for soil tipped in from somewhere else.
+func bucket_display_kind() -> String:
+    var best := ""
+    var most := 0.0
+    for kind in bucket_kinds:
+        if float(bucket_kinds[kind]) > most:
+            most = float(bucket_kinds[kind])
+            best = str(kind)
+    return best if best != "" else bucket_inventory.kind()
 
 func has_position(world_pos: Vector3) -> bool:
     var p := to_local(world_pos)
@@ -670,6 +734,9 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
         extracted_total_m3 += volume
         cut_events += 1
         terrain_revision += 1
+        if sink == null:
+            for kind in proposal.get("kinds", {}):
+                bucket_kinds[kind] = float(bucket_kinds.get(kind, 0.0))                     + float(proposal["kinds"][kind]) * fraction
     return {"volume_m3": volume, "loose_m3":loose,"force_n": force*fraction,
         "fraction":fraction,
         "work_j":force*float(proposal["travel_m"])*fraction,
@@ -731,10 +798,27 @@ func release_soil(world_tip: Vector3, direction: Vector3,
             sin(phase) * radial)
         var velocity := direction * 0.8 + Vector3(sin(phase) * 0.32,
             0.40 + float(n % 4) * 0.08, cos(phase) * 0.32)
+        # Each parcel gets its own turn, size and shade, settled once when it
+        # is created. A stream of lumps that are all the same size, the same
+        # way up and the same colour reads as one object sliding out.
         mobile.append({"pos": point, "vel": velocity, "m3": volume,
-            "material": kind, "age": 0.0, "bounces": 0})
+            "material": kind, "age": 0.0, "bounces": 0,
+            "spin": Basis.from_euler(Vector3(
+                fmod(phase * 1.7, TAU), fmod(phase * 2.9, TAU),
+                fmod(phase * 0.6, TAU))),
+            "bulk": 0.78 + fmod(float(n) * 0.37, 0.52),
+            "shade": 0.86 + fmod(float(n) * 0.23, 0.30)})
         if material_mechanics:
             mobile.back()["batch"] = store.split(volume)
+    # Tipping takes the layers out in the proportions they went in.
+    if source == null and not bucket_kinds.is_empty():
+        var left: float = maxf(0.0, bucket_inventory.volume())
+        var was: float = left + released
+        var keep: float = 0.0 if was <= 1e-9 else clampf(left / was, 0.0, 1.0)
+        for layer in bucket_kinds.keys():
+            bucket_kinds[layer] = float(bucket_kinds[layer]) * keep
+            if float(bucket_kinds[layer]) < 1e-7:
+                bucket_kinds.erase(layer)
     peak_particles = maxi(peak_particles, mobile.size())
     spill_events += 1
     mobile_dirty = true

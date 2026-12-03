@@ -784,9 +784,7 @@ func _update_earthworks(delta: float) -> void:
             maximum_excavated_m3 += cut_volume
             # Choose material from the actual excavated cells, not just
             # a guessed world-X dividing line.
-            soil_bucket_material = ("clay" if (
-                float(result.get("clay_m3",0.0)) >
-                float(result.get("gravel_m3",0.0))) else "gravel")
+            soil_bucket_material = earth.bucket_display_kind()
             var reaction_n: float = result["force_n"]
             # Push back on the REAL Jolt bucket at the tooth edge; this force
             # can oppose the cylinder motor, react through arm pins and tip
@@ -887,7 +885,10 @@ func _update_material_mechanics(delta: float) -> void:
             var reaction := resistance if budget_force <= 0.0 else minf(resistance,budget_force)
             digger.bucket.apply_force(-direction*reaction,arm)
     previous_bucket_lip = lip
-    soil_bucket_material = earth.bucket_inventory.kind()
+    # Which layer it actually came out of, not the nearer of the two the
+    # conserved mixture banks as. Dig through topsoil into clay and the load
+    # in the bucket changes colour with it.
+    soil_bucket_material = earth.bucket_display_kind()
     var manual_dump := spoil_dump_request or (not smoke and active_machine==1 and Input.is_key_pressed(KEY_R))
     var opening: Vector3 = -digger.bucket.global_basis.y.normalized()
     var gravity_release := maxf(0.0,opening.dot(Vector3.DOWN)-0.12)

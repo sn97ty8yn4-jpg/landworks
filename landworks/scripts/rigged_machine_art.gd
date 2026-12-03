@@ -602,10 +602,122 @@ func attach_excavator(machine: Node3D) -> void:
 
 # Carried soil drawn inside the bucket shell. The volume comes from the soil
 # solver's own inventory; this only draws it.
+# What is in the bucket.
+#
+# This was a flat-coloured box that changed height with the load. A box is
+# what a bucket of soil is not: it heaps above the rim when it is full, it
+# slumps towards the tooth, and it is not one tone. The coarser 0.30 m
+# terrain cell paid for this.
+#
+# The mesh is a heaped surface over the bucket floor, cached per fill step,
+# and the material carries a triplanar grain the way every other surface in
+# this project has to - the renderer has no ambient occlusion or reflections,
+# so variation lives in albedo or it does not exist.
+const FILL_STEPS := 24
+const FILL_SPAN := Vector2(0.58, 0.52)
+static var _heap_cache: Dictionary = {}
+static var _soil_paint_cache: Dictionary = {}
+
+# Colours match the strata the soil actually came out of.
+const SOIL_TINT := {
+	"topsoil": Color("#4c3d27"),
+	"clay": Color("#6b5636"),
+	"gravel": Color("#7d7566"),
+	"rock": Color("#5f5b56"),
+}
+
+static func _heap_mesh(level: int) -> ArrayMesh:
+	if _heap_cache.has(level):
+		return _heap_cache[level]
+	var fill: float = float(level) / float(FILL_STEPS)
+	# The load sits on the bucket floor and crowns in the middle. At a light
+	# load the crown is almost nothing - a shovelful lies flat - and at a full
+	# one it stands proud of the rim, which is what a heaped bucket looks like
+	# from the cab.
+	var floor_y: float = -0.26
+	var bed: float = 0.30 * fill
+	var crown: float = 0.085 * fill * fill
+	var across := 9
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for row in range(across):
+		for column in range(across):
+			var u: float = float(column) / float(across - 1) - 0.5
+			var v: float = float(row) / float(across - 1) - 0.5
+			var away: float = minf(1.0, sqrt(u * u + v * v) * 2.0)
+			var lift: float = crown * maxf(0.0, 1.0 - away * away)
+			# Spoil slumps towards the open end of the bucket rather than
+			# sitting level.
+			var slump: float = 0.035 * fill * v
+			points.append(Vector3(u * FILL_SPAN.x,
+				floor_y + bed + lift - slump, v * FILL_SPAN.y))
+			normals.append(Vector3.UP)
+	for row in range(across - 1):
+		for column in range(across - 1):
+			var a: int = row * across + column
+			var b: int = a + 1
+			var c: int = a + across
+			var d: int = c + 1
+			indices.append_array(PackedInt32Array([a, c, b, b, c, d]))
+	# Skirt the heap down to the bucket floor so it is a body and not a sheet.
+	var rim := points.size()
+	for row in range(across):
+		for column in range(across):
+			var edge: bool = row == 0 or column == 0 or row == across - 1 				or column == across - 1
+			var at: Vector3 = points[row * across + column]
+			points.append(Vector3(at.x, floor_y if edge else at.y, at.z))
+			normals.append(Vector3.DOWN)
+	for row in range(across - 1):
+		for column in range(across - 1):
+			var a: int = rim + row * across + column
+			var b: int = a + 1
+			var c: int = a + across
+			var d: int = c + 1
+			indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_heap_cache[level] = mesh
+	return mesh
+
+static func _soil_paint(kind: String) -> StandardMaterial3D:
+	if _soil_paint_cache.has(kind):
+		return _soil_paint_cache[kind]
+	var tint: Color = SOIL_TINT.get(kind, SOIL_TINT["gravel"])
+	var material := StandardMaterial3D.new()
+	material.resource_name = "Bucket_Load_" + kind
+	material.albedo_color = tint.lightened(0.08)
+	material.roughness = 0.97
+	material.metallic = 0.0
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 9.0
+	noise.fractal_octaves = 3
+	var grain := NoiseTexture2D.new()
+	grain.width = 96
+	grain.height = 96
+	grain.seamless = true
+	grain.noise = noise
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.62, 0.62, 0.62))
+	ramp.set_color(1, Color(1.0, 1.0, 1.0))
+	grain.color_ramp = ramp
+	material.albedo_texture = grain
+	material.uv1_triplanar = true
+	material.uv1_scale = Vector3(5.5, 5.5, 5.5)
+	_soil_paint_cache[kind] = material
+	return material
+
 func update_bucket_fill(volume_m3: float, soil_type: String) -> void:
 	if bucket_fill == null:
 		return
-	var level := clampi(int(round(volume_m3 / 0.24 * 24.0)), 0, 24)
+	var level := clampi(int(round(volume_m3 / 0.24 * float(FILL_STEPS))),
+		0, FILL_STEPS)
 	if level == fill_step and soil_type == fill_material:
 		return
 	fill_step = level
@@ -613,16 +725,9 @@ func update_bucket_fill(volume_m3: float, soil_type: String) -> void:
 	bucket_fill.visible = level > 0
 	if level == 0:
 		return
-	var fill := float(level) / 24.0
-	var box := BoxMesh.new()
-	box.size = Vector3(0.58, 0.30 * fill, 0.52)
-	bucket_fill.mesh = box
-	# Sit the load on the bucket floor, between the pin and the tooth tip.
-	bucket_fill.position = Vector3(0.0, -0.26 + 0.15 * fill, -0.44)
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("#6b5636") if soil_type == "clay" else Color("#7d7566")
-	material.roughness = 0.95
-	bucket_fill.material_override = material
+	bucket_fill.mesh = _heap_mesh(level)
+	bucket_fill.position = Vector3(0.0, 0.0, -0.44)
+	bucket_fill.material_override = _soil_paint(soil_type)
 
 func attach_trailer(unit: Node3D) -> void:
 	trailer = unit

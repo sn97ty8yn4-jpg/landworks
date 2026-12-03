@@ -54,10 +54,15 @@ func _capture(sandbox: Node3D) -> void:
 
 	# Close enough to see a stud, then back far enough to see the bay with the
 	# machine in shot for scale.
+	# The dig pad, from above and to one side, so the whole 54 m of it and the
+	# layers showing in the basin are in one frame.
+	var site: Vector3 = sandbox.earth.global_position
 	var views := [
 		["landworks_blocks_detail.png", centre + Vector3(1.9, 1.5, 3.4), centre],
 		["landworks_blocks.png", centre + Vector3(-5.5, 4.6, 12.0),
 			centre + Vector3(-2.0, -0.4, 0.0)],
+		["landworks_site.png", site + Vector3(-6.0, 26.0, 44.0),
+			site + Vector3(2.0, -1.0, -2.0)],
 	]
 	for view in views:
 		eye.global_position = view[1]

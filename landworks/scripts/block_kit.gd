@@ -11,16 +11,27 @@
 # block under it, and a size that is not a whole number of studs can never land
 # on that lattice, so it would look placed and refuse to interlock.
 #
-# The density is 800 kg/m3, which is a hollow-core block rather than solid
-# concrete. Solid would put the largest block at about 2.5 tonnes, well past
-# what this machine lifts at any useful reach, and a block the machine cannot
-# pick up is not a block you can build with.
+# The density is 950 kg/m3 - a hollow-core block, not solid concrete. Solid
+# would put the largest at about 2.5 tonnes, well past this machine at any
+# useful reach, and a block it cannot pick up is not a block you can build
+# with.
+#
+# The figure is set so the largest block lands just under 1,000 kg, which is
+# the heaviest load the field battery gates this machine to lift (lift_1000,
+# which passes). It is NOT a measured lift limit: block_lift_calibration.gd
+# was written to find one and could not, and it records why - the strap is a
+# rigid pin, so a hooked load pendulums on it rather than hanging, and the
+# reported rise comes out non-monotonic in mass. The gated case is the one
+# calibrated fact available, so the catalogue is grounded on that instead of
+# on a number that looked right.
 extends RefCounted
+
+const BODY = preload("res://landworks/scripts/block_body.gd")
 
 # One stud, and one course of height. The whole kit is laid out on these.
 const PITCH := 0.40
 const COURSE := 0.40
-const DENSITY := 800.0
+const DENSITY := 950.0
 
 # Stud and socket. The stud stands PROUD of the top face and the socket is
 # recessed into the bottom face by the same amount, so two stacked blocks sit
@@ -308,13 +319,20 @@ static func dress(parent: Node3D, kind: String,
 # something that can be given a strength and broken on purpose.
 static func build(kind: String, tint_override := Color.TRANSPARENT) -> RigidBody3D:
 	var size := size_of(kind)
-	var body := RigidBody3D.new()
+	var body: RigidBody3D = BODY.new()
 	body.name = kind
 	body.mass = mass_of(kind)
-	# Matching the yard's other loose props: always awake and swept, because
-	# a block dropped from a boom covers ground fast enough to tunnel.
-	body.can_sleep = false
+	# Settled blocks sleep. A finished wall is most of what is in the bay and
+	# it is not doing anything; with the cap at 120 and every one of them
+	# awake, a wall nobody is touching would cost as much as one being built.
+	# The yard wakes a block when it snaps or cuts an interlock, and Jolt
+	# wakes a sleeping body when something hits it or a joint on it changes.
+	body.can_sleep = true
 	body.continuous_cd = true
+	# Contacts have to be reported for the block to know what load it is
+	# carrying; that measurement is what the interlock fails on.
+	body.contact_monitor = true
+	body.max_contacts_reported = 8
 	body.collision_layer = 1
 	body.collision_mask = 3
 	body.linear_damp = 0.04

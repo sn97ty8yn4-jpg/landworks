@@ -86,10 +86,25 @@ working parts, plus the editable Godot project and conversion script. Read
 `docs/DETAILED_MODEL_INTEGRATION.md` for geometry adjustments, physics scope
 and validation. Original Blender scenes are in the earlier detailed model pack.
 
+## The dig site
+
+A 54 m square of ground in front of the yard that can be excavated 10 metres
+down — nine times the area of the old pad and over three times the depth.
+There are two stockpiles to load from, a bench along the far side to cut into,
+and a basin already open below grade.
+
+What is under it changes with depth: topsoil for the first 350 mm, then clay,
+then gravel, then rock from about 6.4 m. Dig down and the face changes colour,
+what comes up in the bucket changes with it, and rock is where you stop — it
+is far harder than this machine can cut, so the bucket rides on it.
+
+Details and the figures are in `docs/DIG_SITE.md`.
+
 ## Building with the site blocks
 
-A bay of interlocking concrete blocks sits on the excavator's side of the
-yard: a part-built wall and one of each size loose beside it. Pick one up with
+A bay of interlocking concrete blocks sits on the yard side of the dig: a
+part-built wall and one of each size loose beside it. The bay holds up to
+**120** blocks. Pick one up with
 the strap, swing it over and set it down — it does not have to be exact. Put
 down roughly square and nearly still, within about 190 mm and 22°, it snaps
 onto the block below and takes hold of it.
@@ -98,6 +113,9 @@ An interlocked wall behaves as one body and shrugs off a push that would walk
 a loose stack apart. Lean on it hard enough and it goes over anyway, shedding
 its top courses on the way down. Lifting a block out of a wall breaks its
 interlock, so you can take one down as well as build it.
+
+An interlock is rated at 3,800 newtons of shear, and it fails on the load
+actually measured on it rather than on how far the block has moved.
 
 **J** puts out another block, **U** clears the bay. Full details, including
 the forces involved, are in `docs/INTERLOCKING_BLOCKS.md`.

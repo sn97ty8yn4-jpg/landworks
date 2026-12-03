@@ -197,6 +197,7 @@ var tip_detected := false
 var completed := false
 var sample_at_10 := false
 var initial_payload_mass := 500.0
+var payload_override_kg := 0.0
 var max_base_yaw_deg := 0.0
 var last_track_left_force_n := 0.0
 var last_track_right_force_n := 0.0
@@ -237,11 +238,19 @@ func _ready() -> void:
             output_dir = arg.trim_prefix("--output-dir=")
         elif arg == "--batch":
             batch = true
+        elif arg.begins_with("--payload-kg="):
+            payload_override_kg = float(arg.trim_prefix("--payload-kg="))
     if not LOADS.has(case_name):
         push_error("Unknown excavator scenario: " + case_name)
         get_tree().quit(3)
         return
     initial_payload_mass = float(LOADS[case_name])
+    # Sweeping the payload on a scenario that is otherwise unchanged, so the
+    # mass at which this machine stops being able to lift can be MEASURED
+    # rather than asserted. Without the flag nothing about any gated case
+    # differs by a single byte.
+    if payload_override_kg > 0.0:
+        initial_payload_mass = payload_override_kg
     surface_profile = SOIL.profile("soft_clay" if case_name.ends_with("_clay_1000") or
         case_name == "push_clay_1500" else "hardpack")
     if output_dir != "":
@@ -944,6 +953,10 @@ func _finish() -> void:
             "%.2f" % peak_soil_drag_n, "%.3f" % minimum_flow_scale,
             "%.3f" % peak_hydraulic_pressure_mpa, "%.3f" % peak_hydraulic_power_kw]))
         f.close()
+    print("LANDWORKS_LIFT payload_kg=", "%.0f" % initial_payload_mass,
+        " peak_lift_m=", "%.3f" % peak_load_lift_m,
+        " tipped=", int(tip_detected),
+        " tilt_deg=", "%.2f" % peak_tilt_deg)
     print("LANDWORKS_EXCAVATOR_TEST_COMPLETE ", case_name, " ", path)
     if batch:
         get_tree().quit(0)
