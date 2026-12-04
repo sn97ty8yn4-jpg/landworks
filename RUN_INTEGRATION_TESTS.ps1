@@ -31,6 +31,7 @@ $cases = [ordered]@{
     block_yard_stock_smoke = 'BLOCK_YARD_STOCK PASS'
     chain_limit_smoke = 'CHAIN_LIMIT PASS'
     site_memory_smoke = 'SITE_MEMORY PASS'
+    overhang_smoke = 'OVERHANG PASS'
 }
 # Most checks are well inside a minute. Two drive several seconds of real
 # physics over and over and legitimately need longer, so they are named here

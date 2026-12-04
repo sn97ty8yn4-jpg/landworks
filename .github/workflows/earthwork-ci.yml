@@ -90,6 +90,15 @@ jobs:
         run: |
           timeout 160s godot --headless --path . --script res://landworks/scripts/block_yard_stock_smoke.gd 2>&1 | tee ci-earthworks/stock.log
           grep 'BLOCK_YARD_STOCK PASS' ci-earthworks/stock.log
+      - name: Test overhangs, the chain limit and the site memory
+        shell: bash
+        run: |
+          timeout 200s godot --headless --path . --script res://landworks/scripts/overhang_smoke.gd 2>&1 | tee ci-earthworks/overhang.log
+          grep 'OVERHANG PASS' ci-earthworks/overhang.log
+          timeout 200s godot --headless --path . --script res://landworks/scripts/chain_limit_smoke.gd 2>&1 | tee ci-earthworks/chain.log
+          grep 'CHAIN_LIMIT PASS' ci-earthworks/chain.log
+          timeout 260s godot --headless --path . --script res://landworks/scripts/site_memory_smoke.gd 2>&1 | tee ci-earthworks/memory.log
+          grep 'SITE_MEMORY PASS' ci-earthworks/memory.log
       - name: Test the global machine reset
         shell: bash
         run: |

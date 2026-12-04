@@ -95,9 +95,36 @@ const KIND_ORDER := ["gravel", "clay", "topsoil", "rock"]
 # model the resistance comes from the conserved batch, which only knows
 # gravel and clay, so the stratum scales it - otherwise rock would bank as
 # gravel and cut like gravel too.
+# How much bank has to stand above the tooth before a bite leaves a brow.
+#
+# Below this a deep cut just planes the face back, which is what a bucket
+# actually does to a low bank. A metre of material above the bite is where it
+# starts behaving like a roof instead. It also keeps the two calibrated bank
+# cuts - earthworks_smoke and material_mechanics_smoke bite about 0.75 m down
+# a 1.1 m bank - on exactly the path they were grounded on, which is stated
+# here rather than left to be discovered.
+const UNDERCUT_MIN_M := 1.0
+# How far a shelf may reach from the nearest ground still holding it up.
+const SHELF_REACH_M := 1.35
+
 const CUT_HARDNESS := {"topsoil": 1.60, "clay": 1.05, "gravel": 1.42,
     "rock": 28.0}
 
+# Overhangs: a second span of solid ground above the floor.
+#
+# A heightfield has one height per cell, which is why this ground has never
+# been able to undercut a bench, hold a vertical face or carry a tunnel. Each
+# cell can now also carry a SHELF - a slab of material sitting above a void.
+# Solid material in a column is therefore BEDROCK up to height_values, and
+# again from shelf_base up to shelf_top where one exists.
+#
+# Kept as two plain arrays rather than a general voxel stack on purpose. One
+# shelf per cell is enough for the thing an excavator actually does - bite
+# into the foot of a bank and leave the brow standing over it - and it keeps
+# the conserved per-column mixture model, every calibrated gate and the whole
+# save format intact. A full voxel column would replace all of that.
+var shelf_base := PackedFloat32Array()
+var shelf_top := PackedFloat32Array()
 var height_values := PackedFloat32Array()
 # Thickness (m) of disturbed/loose material at the top of each column.
 # Deposited spoil, slumped debris and failed faces are loose; the rest is
@@ -199,6 +226,12 @@ const CHUNK := 20
 # bounds the worst tick and the rest follow 0.18 s later.
 const CHUNK_BUDGET := 3
 var surface_chunks: Array[MeshInstance3D] = []
+# A shelf cannot be in the height field - that is the whole point of it - so
+# it carries its own collision: one box per shelf cell, grouped per chunk and
+# rebuilt with that chunk's mesh. Only chunks inside the live radius get
+# them, which is the same rule the meshes follow: an overhang nobody is near
+# has nothing to stand on it.
+var shelf_bodies: Array[StaticBody3D] = []
 var _chunk_dirty := PackedByteArray()
 var _chunks_across := 0
 # The collision heightmap, kept between rebuilds and patched where the ground
@@ -207,6 +240,7 @@ var _chunks_across := 0
 var _collision_map := PackedFloat32Array()
 var _collision_dirty := true
 var _ground_m3 := 0.0
+var _shelf_m3 := 0.0
 # A parcel counter that runs across releases, not within one.
 #
 # Tipping a bucket is a trickle: the sandbox releases delta * rate each tick,
@@ -305,6 +339,10 @@ func _initialise_data() -> void:
     track_rut_depth.fill(0.0)
     _slump_flag.resize(N * N)
     _slump_flag.fill(0)
+    shelf_base.resize(N * N)
+    shelf_base.fill(0.0)
+    shelf_top.resize(N * N)
+    shelf_top.fill(0.0)
     _chunks_across = int(ceil(float(N - 1) / float(CHUNK)))
     _chunk_dirty.resize(_chunks_across * _chunks_across)
     _chunk_dirty.fill(1)
@@ -445,6 +483,12 @@ void fragment() {
             piece.material_override = soil_mat
             terrain_mesh.add_child(piece)
             surface_chunks.append(piece)
+            var solid := StaticBody3D.new()
+            solid.name = "SoilShelf_%d_%d" % [cx, cz]
+            solid.collision_layer = 1
+            solid.collision_mask = 3
+            add_child(solid)
+            shelf_bodies.append(solid)
     granular = MultiMeshInstance3D.new()
     granular.name = "MovingGranularParcels"
     add_child(granular)
@@ -702,6 +746,63 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
                     vertex_start, vertex_start + 2, vertex_start + 1,
                     vertex_start + 1, vertex_start + 2, vertex_start + 3,
                     vertex_start + 2, vertex_start + 4, vertex_start + 3]))
+    # Overhangs. Each shelf cell is a slab: a top you can stand on, an
+    # underside you can see from beneath, and sides wherever the neighbour has
+    # no shelf to continue into. A face shared with another shelf is left out,
+    # so a run of undercut cells reads as one brow rather than a row of boxes.
+    for j in range(j0, j1):
+        for i in range(i0, i1):
+            var id := _idx(i, j)
+            if not has_shelf(id):
+                continue
+            var here := _grid_local(i, j)
+            var x0: float = here.x
+            var x1: float = here.x + CELL
+            var z0: float = here.y
+            var z1: float = here.y + CELL
+            var low: float = shelf_base[id]
+            var high: float = shelf_top[id]
+            var shade: Color = _cell_colour(i, j, id, Vector3.UP)
+            var under: Color = shade.darkened(0.42)
+            _slab_face(v, normal, colour, triangles,
+                Vector3(x0, high, z0), Vector3(x1, high, z0),
+                Vector3(x1, high, z1), Vector3(x0, high, z1),
+                Vector3.UP, shade)
+            _slab_face(v, normal, colour, triangles,
+                Vector3(x0, low, z1), Vector3(x1, low, z1),
+                Vector3(x1, low, z0), Vector3(x0, low, z0),
+                Vector3.DOWN, under)
+            for side in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
+                var nx: int = i + int(side[0])
+                var nz: int = j + int(side[1])
+                var open_side := true
+                if nx >= 0 and nz >= 0 and nx < N and nz < N:
+                    var neighbour := _idx(nx, nz)
+                    if has_shelf(neighbour)                             and absf(shelf_base[neighbour] - low) < 0.05:
+                        open_side = false
+                if not open_side:
+                    continue
+                var a: Vector3
+                var b: Vector3
+                var face_normal: Vector3
+                if int(side[0]) == -1:
+                    a = Vector3(x0, low, z0); b = Vector3(x0, low, z1)
+                    face_normal = Vector3.LEFT
+                elif int(side[0]) == 1:
+                    a = Vector3(x1, low, z1); b = Vector3(x1, low, z0)
+                    face_normal = Vector3.RIGHT
+                elif int(side[1]) == -1:
+                    a = Vector3(x1, low, z0); b = Vector3(x0, low, z0)
+                    face_normal = Vector3.FORWARD
+                else:
+                    a = Vector3(x0, low, z1); b = Vector3(x1, low, z1)
+                    face_normal = Vector3.BACK
+                _slab_face(v, normal, colour, triangles, a, b,
+                    b + Vector3.UP * (high - low), a + Vector3.UP * (high - low),
+                    face_normal, shade.darkened(0.18))
+
+    _rebuild_shelf_collision(cx, cz, i0, j0, i1, j1)
+
     var node: MeshInstance3D = surface_chunks[cz * _chunks_across + cx]
     if triangles.is_empty():
         node.mesh = null
@@ -718,6 +819,46 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
 
 # Rebuilds the chunks whose ground moved, up to the budget, and patches the
 # collision heightmap over the same cells. Returns true while work remains.
+# One quad of a shelf slab, wound so it faces the way it is told to.
+static func _slab_face(v: PackedVector3Array, normals: PackedVector3Array,
+        colours: PackedColorArray, triangles: PackedInt32Array,
+        a: Vector3, b: Vector3, c: Vector3, d: Vector3,
+        facing: Vector3, shade: Color) -> void:
+    var base: int = v.size()
+    v.append_array(PackedVector3Array([a, b, c, d]))
+    for _n in range(4):
+        normals.append(facing)
+        colours.append(shade)
+    triangles.append_array(PackedInt32Array([
+        base, base + 2, base + 1, base, base + 3, base + 2]))
+
+# Boxes under the brows of one chunk, so a shelf can be stood on and driven
+# under. Replaced wholesale when the chunk is rebuilt, which is cheap because
+# a chunk holds four hundred cells and almost never more than a handful of
+# shelves.
+func _rebuild_shelf_collision(cx: int, cz: int, i0: int, j0: int,
+        i1: int, j1: int) -> void:
+    var slot := cz * _chunks_across + cx
+    if slot >= shelf_bodies.size():
+        return
+    var solid: StaticBody3D = shelf_bodies[slot]
+    for child in solid.get_children():
+        child.queue_free()
+    for j in range(j0, j1):
+        for i in range(i0, i1):
+            var id := _idx(i, j)
+            if not has_shelf(id):
+                continue
+            var here := _grid_local(i, j)
+            var thickness: float = shelf_top[id] - shelf_base[id]
+            var box := BoxShape3D.new()
+            box.size = Vector3(CELL, thickness, CELL)
+            var shape := CollisionShape3D.new()
+            shape.shape = box
+            shape.position = Vector3(here.x + CELL * 0.5,
+                shelf_base[id] + thickness * 0.5, here.y + CELL * 0.5)
+            solid.add_child(shape)
+
 func _rebuild_terrain(budget := CHUNK_BUDGET) -> void:
     var done := 0
     var remaining := false
@@ -854,7 +995,7 @@ func surface_height(world_pos: Vector3) -> float:
 # million a second, for a number that changes only when the ground does.
 # _set_height keeps it current at the one cell that moved.
 func ground_volume_m3() -> float:
-    return _ground_m3
+    return _ground_m3 + _shelf_m3
 
 # The one place a cell's height is written. Everything that moves soil goes
 # through here so the running volume, the collision map, the slump's marked
@@ -869,13 +1010,25 @@ func _set_height(id: int, value: float) -> void:
 
 # Sums the grid from scratch. Only for setup and for a test that wants to
 # check the running total has not drifted.
+# How much material is standing in shelves. Counted separately so the running
+# floor volume stays exactly what it was and the two can be checked apart.
+func shelf_volume_m3() -> float:
+    var volume := 0.0
+    for id in range(N * N):
+        volume += maxf(0.0, shelf_top[id] - shelf_base[id]) * CELL * CELL
+    return volume
+
+func has_shelf(id: int) -> bool:
+    return shelf_top[id] - shelf_base[id] > 0.001
+
 func measure_ground_volume_m3() -> float:
     var volume := 0.0
     for h in height_values:
         # Include the below-grade soil inventory. Clamping at the original
         # surface would silently lose excavated volume from trench accounting.
         volume += maxf(0.0, h - BEDROCK_HEIGHT) * CELL * CELL
-    return volume
+    # Material standing in overhangs is still material.
+    return volume + shelf_volume_m3()
 
 func mobile_volume_m3() -> float:
     var volume := 0.0
@@ -1020,7 +1173,8 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
     if not material_mechanics: force = minf(22000.0,force)
     return {"volume_m3":volume,"loose_m3":occupied,"force_n":force,
         "gravel_m3":cut_gravel_m3,"clay_m3":cut_clay_m3,"kinds":cut_kinds,
-        "entries":entries,"revision":terrain_revision,"travel_m":moved}
+        "entries":entries,"revision":terrain_revision,"travel_m":moved,
+        "cut_level":cut_level}
 
 func commit_cut(proposal: Dictionary, available_force: float, available_work: float,
         receipt_id: int = 0, sink: MaterialBatch = null) -> Dictionary:
@@ -1045,9 +1199,20 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
     fraction = minf(fraction,force_fraction)
     var volume := 0.0
     var loose := 0.0
+    var tooth: float = float(proposal.get("cut_level", -INF))
     for entry in proposal["entries"]:
         var id := int(entry["id"])
         var amount := float(entry["m3"])*fraction
+        # A deep bite into the foot of a bank leaves the brow standing.
+        #
+        # Without this the tooth could be a metre under the top of a face and
+        # the cut would still take the material off the TOP, because a
+        # heightfield has nowhere else to put it. That is why this ground has
+        # never been able to undercut anything. The material above the bite
+        # becomes a shelf; the floor drops to the tooth; and because the
+        # conserved batch is unchanged by the move, only what the bucket
+        # actually takes leaves the column.
+        _open_undercut(id, tooth)
         if material_mechanics:
             var extracted := columns[id].split(amount)
             extracted.loosen()
@@ -1076,8 +1241,76 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
         "gravel_m3":float(proposal["gravel_m3"])*fraction,
         "clay_m3":float(proposal["clay_m3"])*fraction}
 
+# Turns the material standing above a deep bite into a shelf. Does nothing
+# unless the tooth is well under the top of the column and there is no shelf
+# there already.
+func _open_undercut(id: int, tooth: float) -> void:
+    if tooth == -INF or has_shelf(id):
+        return
+    var brow: float = height_values[id] - tooth
+    if brow < UNDERCUT_MIN_M:
+        return
+    if tooth - BEDROCK_HEIGHT < 0.05:
+        return
+    shelf_base[id] = tooth
+    shelf_top[id] = height_values[id]
+    _shelf_m3 += (shelf_top[id] - shelf_base[id]) * CELL * CELL
+    # The floor is the column less whatever now stands in the shelf, which
+    # _sync_column works out; the legacy path has no column to ask.
+    if material_mechanics:
+        _sync_column(id)
+    else:
+        _set_height(id, tooth)
+    # Loose cover rode up with the brow; it is on the shelf now, not the floor.
+    loose_depth[id] = 0.0
+
+# Drops a shelf onto the floor beneath it as loose material.
+func _collapse_shelf(id: int) -> void:
+    if not has_shelf(id):
+        return
+    var thickness: float = shelf_top[id] - shelf_base[id]
+    shelf_base[id] = 0.0
+    shelf_top[id] = 0.0
+    _shelf_m3 -= thickness * CELL * CELL
+    if material_mechanics:
+        _sync_column(id)
+    else:
+        _set_height(id, height_values[id] + thickness)
+    # What falls is disturbed, so it lands loose and runs to repose.
+    loose_depth[id] = minf(loose_depth[id] + thickness,
+        maxf(0.0, height_values[id] - BEDROCK_HEIGHT))
+    _touch(id)
+
+# Is this shelf still attached to ground that can hold it up? A shelf cell is
+# supported when bank within SHELF_REACH_M still rises to meet its underside.
+func _shelf_supported(id: int) -> bool:
+    var reach: int = maxi(1, int(ceil(SHELF_REACH_M / CELL)))
+    var i := id % N
+    var j := id / N
+    for dj in range(-reach, reach + 1):
+        for di in range(-reach, reach + 1):
+            var x := i + di
+            var z := j + dj
+            if x < 0 or z < 0 or x >= N or z >= N:
+                continue
+            if Vector2(float(di), float(dj)).length() * CELL > SHELF_REACH_M:
+                continue
+            var other := _idx(x, z)
+            if other == id:
+                continue
+            if height_values[other] >= shelf_base[id] - 0.02:
+                return true
+    return false
+
 func _sync_column(id: int) -> void:
-    _set_height(id, BEDROCK_HEIGHT + columns[id].volume() / (CELL * CELL))
+    # The batch is still the whole column's material. A shelf is a GEOMETRIC
+    # split of it, not a second store: whatever stands in the shelf is not
+    # also standing on the floor, so the floor is the column less the shelf.
+    # That way one conserved batch per cell keeps being the single truth and
+    # nothing about the mass ledger has to learn a new shape.
+    var shelf: float = maxf(0.0, shelf_top[id] - shelf_base[id])
+    _set_height(id, BEDROCK_HEIGHT
+        + columns[id].volume() / (CELL * CELL) - shelf)
     material_ids[id] = _kind_index(_surface_kind(id))
     # Every height change in the mechanics path comes through here, which is
     # why this one line is enough to keep the slump's marked set honest.
@@ -1197,6 +1430,7 @@ func register_container(node: Node3D, size: Vector3, centre: Vector3) -> int:
 # Puts the ground back the way it ships, discarding everything dug.
 func reset_ground() -> void:
     _initialise_data()
+    _shelf_m3 = 0.0
     if material_mechanics:
         columns.clear()
         for id in range(N * N):
@@ -1221,13 +1455,21 @@ func reset_ground() -> void:
     _rebuild_terrain(_chunks_across * _chunks_across)
 
 func restore_ground(heights: PackedFloat32Array, materials: PackedByteArray,
-        loose: PackedFloat32Array) -> void:
+        loose: PackedFloat32Array, base: PackedFloat32Array,
+        top: PackedFloat32Array) -> void:
+    _shelf_m3 = 0.0
     for id in range(N * N):
         material_ids[id] = materials[id]
         loose_depth[id] = loose[id]
+        shelf_base[id] = base[id]
+        shelf_top[id] = top[id]
+        _shelf_m3 += maxf(0.0, top[id] - base[id]) * CELL * CELL
         if material_mechanics:
+            # The batch is the whole column: floor plus whatever stands in
+            # the shelf above it.
             columns[id] = BATCH.bank(BANKED_AS[KIND_ORDER[materials[id]]],
-                maxf(0.0, heights[id] - BEDROCK_HEIGHT) * CELL * CELL)
+                (maxf(0.0, heights[id] - BEDROCK_HEIGHT)
+                    + maxf(0.0, top[id] - base[id])) * CELL * CELL)
         _set_height(id, heights[id])
     _ground_m3 = measure_ground_volume_m3()
     initial_ground_m3 = _ground_m3
@@ -1460,6 +1702,8 @@ func _slump_work() -> PackedInt32Array:
         _sweep_cursor = (_sweep_cursor + 1) % (N * N)
     return work
 
+var moved_shelf := false
+
 func _slump(dt: float) -> void:
     # Two-state slope stability, evaluated on a snapshot and applied at once
     # so the result does not depend on sweep order (no corner drift).
@@ -1476,7 +1720,15 @@ func _slump(dt: float) -> void:
     outflow.resize(N*N)
     outflow.fill(0.0)
     var strength_cache: Dictionary = {}
-    for source_id in _slump_work():
+    var work := _slump_work()
+    # A brow that has lost the ground holding it up comes down. Checked on
+    # the same marked set as slope failure, because an undercut is a slope
+    # failure the heightfield could not previously express.
+    for shelf_id in work:
+        if has_shelf(shelf_id) and not _shelf_supported(shelf_id):
+            _collapse_shelf(shelf_id)
+            moved_shelf = true
+    for source_id in work:
             var i := source_id % N
             var j := source_id / N
             # The original walked i and j from 1 to N-2, so the outermost ring
@@ -1556,9 +1808,10 @@ func _slump(dt: float) -> void:
     for n in range(flows.size()):
         var d := flows[n].x
         loose_depth[d] = minf(loose_depth[d], maxf(0.0, height_values[d] - BEDROCK_HEIGHT))
-    if moved:
+    if moved or moved_shelf:
         terrain_dirty = true
         terrain_revision += 1
+        moved_shelf = false
 
 func _physics_process(delta: float) -> void:
     PROBE.enter("earthworks")

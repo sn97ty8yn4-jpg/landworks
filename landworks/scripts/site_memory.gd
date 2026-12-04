@@ -21,7 +21,7 @@
 extends RefCounted
 
 const PATH := "user://site_memory.dat"
-const FORMAT := 1
+const FORMAT := 2
 
 static func exists() -> bool:
 	return FileAccess.file_exists(PATH)
@@ -49,7 +49,9 @@ static func save_site(earth, yard) -> bool:
 	var blocks: Array = []
 	if yard != null:
 		for block in yard.blocks:
-			if is_instance_valid(block):
+			# A block that has left the tree has no transform to read, and asking
+			# for one logs an error per block.
+			if is_instance_valid(block) and block.is_inside_tree():
 				blocks.append({
 					"kind": String(block.get_meta("block_kind", "Block_Full")),
 					"at": block.global_position,
@@ -61,6 +63,10 @@ static func save_site(earth, yard) -> bool:
 		"heights": earth.height_values,
 		"materials": earth.material_ids,
 		"loose": earth.loose_depth,
+		# Overhangs. A site with an undercut in it is not the same site
+		# without one, and the floor heights alone cannot describe a brow.
+		"shelf_base": earth.shelf_base,
+		"shelf_top": earth.shelf_top,
 		"blocks": blocks,
 	}, true)
 	file.close()
@@ -92,7 +98,14 @@ static func load_into(earth, yard) -> int:
 	if not (loose is PackedFloat32Array) or loose.size() != earth.N * earth.N:
 		return -1
 
-	earth.restore_ground(heights, materials, loose)
+	var base = stored.get("shelf_base", null)
+	var top = stored.get("shelf_top", null)
+	if not (base is PackedFloat32Array) or base.size() != earth.N * earth.N:
+		return -1
+	if not (top is PackedFloat32Array) or top.size() != earth.N * earth.N:
+		return -1
+
+	earth.restore_ground(heights, materials, loose, base, top)
 
 	var restored := 0
 	if yard != null:

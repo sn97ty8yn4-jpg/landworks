@@ -3,6 +3,7 @@
 # creating or destroying soil, and without the jump home being read as a cut.
 extends SceneTree
 const WORLD = preload("res://landworks/scenes/sandbox_world.tscn")
+const MEMORY = preload("res://landworks/scripts/site_memory.gd")
 var failures: Array[String] = []
 
 func check(value: bool, reason: String) -> void:
@@ -12,6 +13,11 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	# Start from an unremembered site. The world restores whatever was left
+	# here last time, and a save written by another gate - or by a run of this
+	# suite that was cut short - is not the start condition this test is about.
+	# Inheriting one put a block under the ground and read as a 10 m fall.
+	MEMORY.forget()
 	var world = WORLD.instantiate()
 	root.add_child(world)
 	await process_frame
@@ -153,6 +159,7 @@ func _run() -> void:
 	var worst_machine := 0.0
 	var worst_load := 0.0
 	var drifter := ""
+	var loose_drifter := ""
 	for body in totals:
 		var offset: float = float(totals[body]) / float(samples)
 		if body in machines:
@@ -160,11 +167,15 @@ func _run() -> void:
 				worst_machine = offset
 				drifter = str(body.name)
 		else:
-			worst_load = maxf(worst_load, offset)
+			if offset > worst_load:
+				worst_load = offset
+				loose_drifter = "%s at %s" % [body.name,
+					str(body.global_position.snappedf(0.01))]
 	print("RESET_SETTLED machine_offset_m=", worst_machine, " body=", drifter,
-		" load_settle_m=", worst_load)
+		" load_settle_m=", worst_load, " loose=", loose_drifter)
 	check(worst_machine < 0.12, "A machine drifted away after the reset: " + drifter)
-	check(worst_load < 1.0, "A loose load did not stay near its start position")
+	check(worst_load < 1.0,
+		"A loose load did not stay near its start position: " + loose_drifter)
 	for failure in failures: push_error(failure)
 	print("RESET ", "PASS" if failures.is_empty() else "FAIL")
 	quit(0 if failures.is_empty() else 1)

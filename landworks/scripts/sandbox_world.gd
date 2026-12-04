@@ -501,11 +501,29 @@ func _stock_extra_blocks() -> void:
 # Save on the way out as well as on the clock, so closing the window does
 # not cost whatever was done in the last half minute.
 func _notification(what: int) -> void:
-    if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
-        if not smoke and earth != null and is_instance_valid(earth):
-            MEMORY.save_site(earth, block_yard)
+    # The window closing, and nothing else.
+    #
+    # This also listened for PREDELETE, which fires while the node is being
+    # torn down - the blocks have already left the tree by then, so reading
+    # their transforms logs an error for every one of them. Any test that
+    # frees a world hit it too.
+    if what != NOTIFICATION_WM_CLOSE_REQUEST:
+        return
+    if not smoke and _playing() and earth != null and is_instance_valid(earth)             and is_inside_tree():
+        MEMORY.save_site(earth, block_yard)
+
+# A headless run never writes the player's site.
+#
+# The autosave fired during the headless gates, so one test's world wrote a
+# save and a later test's world loaded it - props placed for flat ground
+# arrived over a trench somebody else had dug and fell the full ten metres to
+# bedrock. Tests that genuinely want the memory call site_memory.gd directly.
+static func _playing() -> bool:
+    return DisplayServer.get_name() != "headless"
 
 func _update_site_memory(delta: float) -> void:
+    if not _playing():
+        return
     site_saved_clock += delta
     if site_saved_clock >= 30.0:
         site_saved_clock = 0.0
