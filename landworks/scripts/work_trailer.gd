@@ -27,6 +27,7 @@ const TAILGATE_MASS_KG := 46.0
 const TAILGATE_SWING_RAD := 1.75
 
 @export var payload_kg := 400.0
+@export var payload_capacity_kg := 400.0
 @export var empty_mass_kg := 380.0
 @export var tyre_mu := 0.80
 @export var wheel_radius := WHEEL_RADIUS

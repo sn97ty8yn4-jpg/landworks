@@ -240,7 +240,7 @@ func _update_bucket_linkage() -> Vector3:
 func update_bucket_fill(volume_m3: float, soil_type: String) -> void:
     if bucket_fill == null:
         return
-    var level := clampi(int(round(volume_m3/0.24*24.0)),0,24)
+    var level := clampi(int(round(volume_m3/0.50*24.0)),0,24)
     if level == fill_step and soil_type == fill_material:
         return
     fill_step = level

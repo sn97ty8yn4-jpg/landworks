@@ -36,6 +36,9 @@ var cylinders: Array[Dictionary] = []
 # Parts that pivot on one body and must keep pointing at a point on
 # another, like the bucket's guide links reaching for its knuckle.
 var linkage: Array[Dictionary] = []
+var linkage_members: Array[Dictionary] = []
+var linkage_outer_material: StandardMaterial3D
+var linkage_inner_material: StandardMaterial3D
 # Parts whose origin must sit on a pin that belongs to another body.
 var followers: Array[Dictionary] = []
 var track_shoes: Array[Array] = []
@@ -317,18 +320,75 @@ func _aim_linkage() -> void:
 		var pin: Node3D = follower["pin"]
 		if is_instance_valid(part) and is_instance_valid(pin):
 			part.global_position = pin.global_position
-	for link in linkage:
-		var part: Node3D = link["part"]
-		var target: Node3D = link["target"]
-		if not (is_instance_valid(part) and is_instance_valid(target)):
+	for member in linkage_members:
+		var anchor: Node3D = member["anchor"]
+		var target: Node3D = member["target"]
+		if not (is_instance_valid(anchor) and is_instance_valid(target)):
 			continue
-		_aim(part, target.global_position, float(link["sign"]))
-		# Deliberately NOT stretched to span the gap. That gap really does
-		# change — 0.09 m to 0.63 m across the sweep, because the physics
-		# turns the bucket on a plain hinge with no linkage constraining it —
-		# but the ram's rod is parented to these links, so scaling them threw
-		# its origin up to 0.63 m off its own pin. Pointing at the knuckle is
-		# the part that matters; the link keeps its modelled length.
+		# The bucket's width is its local X axis (the collision shell is
+		# BUCKET_WIDTH along X). Using Z put both guide rods in the working
+		# plane, where they overlapped the stick and read as loose stub ends.
+		var lateral: Vector3 = excavator.bucket.global_basis.x.normalized() * float(member["side"]) * 0.115
+		var start: Vector3 = anchor.global_position + lateral
+		var finish: Vector3 = target.global_position + lateral
+		var direction := finish - start
+		var length := direction.length()
+		if length < 0.015:
+			continue
+		var axis := direction / length
+		# Keep the modelled link as two intact telescoping members. The prior
+		# whole-mesh scale stretched the forged link itself and pulled its pin
+		# faces apart from the bucket knuckle as the bucket curled.
+		var sleeve_length := minf(0.42, length * 0.62)
+		var sleeve_end := start + axis * sleeve_length
+		var overlap_start := start + axis * maxf(0.0, sleeve_length - 0.12)
+		_aim_cylinder(member["sleeve"], start, sleeve_end)
+		_aim_cylinder(member["slider"], overlap_start, finish)
+		member["pin_a"].global_position = start
+		member["pin_b"].global_position = finish
+
+func _aim_cylinder(part: MeshInstance3D, start: Vector3, finish: Vector3) -> void:
+	var span := finish - start
+	var length := span.length()
+	if length < 0.008:
+		part.visible = false
+		return
+	part.visible = true
+	# Resize the cylinder mesh itself. Scaling a node's basis in global space
+	# was discarded when its parent transform was solved, leaving a one-metre
+	# rod that missed both pins by hundreds of millimetres.
+	var mesh := part.mesh as CylinderMesh
+	if mesh != null:
+		mesh.height = length
+	part.global_transform = Transform3D(
+		Basis(Quaternion(Vector3.UP, span / length)), (start + finish) * 0.5)
+
+func _make_linkage_member(name: String, radius: float,
+		material: StandardMaterial3D) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = 1.0
+	mesh.radial_segments = 12
+	var visual := MeshInstance3D.new()
+	visual.name = name
+	visual.mesh = mesh
+	visual.material_override = material
+	add_child(visual)
+	return visual
+
+func _make_linkage_pin(name: String) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.057
+	mesh.height = 0.114
+	mesh.radial_segments = 12
+	mesh.rings = 6
+	var visual := MeshInstance3D.new()
+	visual.name = name
+	visual.mesh = mesh
+	visual.material_override = linkage_inner_material
+	add_child(visual)
+	return visual
 
 func _aim_cylinders() -> void:
 	_aim_linkage()
@@ -546,11 +606,30 @@ func attach_excavator(machine: Node3D) -> void:
 		bucket_rod,
 		hlink if hlink != null else pins["Pin_HLink_Q"])
 	# The guide links swing on the arm and hold the knuckle, so they are
-	# aimed at it the same way a barrel is aimed at its rod's pin.
+	# rebuilt as two telescoping members. Scaling the imported solid mesh made
+	# the casting visibly grow and shrink and left its ends looking detached.
 	if guide_links != null and hlink != null:
-		linkage.append({"part": guide_links, "target": hlink,
-			"sign": _axis_sign(guide_links),
-			"rest": guide_links.global_position.distance_to(hlink.global_position)})
+		guide_links.visible = false
+		linkage_outer_material = StandardMaterial3D.new()
+		linkage_outer_material.resource_name = "Bucket_Linkage_Steel"
+		linkage_outer_material.albedo_color = Color("#3f4648")
+		linkage_outer_material.metallic = 0.48
+		linkage_outer_material.roughness = 0.62
+		linkage_inner_material = StandardMaterial3D.new()
+		linkage_inner_material.resource_name = "Bucket_Linkage_Slider"
+		linkage_inner_material.albedo_color = Color("#78807d")
+		linkage_inner_material.metallic = 0.76
+		linkage_inner_material.roughness = 0.38
+		for side in [-1.0, 1.0]:
+			var sleeve := _make_linkage_member("Bucket_Link_Sleeve", 0.052,
+				linkage_outer_material)
+			var slider := _make_linkage_member("Bucket_Link_Slider", 0.034,
+				linkage_inner_material)
+			var pin_a := _make_linkage_pin("Bucket_Link_Arm_Pin")
+			var pin_b := _make_linkage_pin("Bucket_Link_Knuckle_Pin")
+			linkage_members.append({"anchor": guide_links, "target": hlink,
+				"side": side, "sleeve": sleeve, "slider": slider,
+				"pin_a": pin_a, "pin_b": pin_b})
 	_register_cylinder(barrels["Cyl_Swing_Barrel"], pins["Pin_Swing_Base"],
 		barrels["Cyl_Swing_Rod"], pins["Pin_Swing_Rod"])
 	_register_cylinder(barrels["Cyl_Blade_Barrel"], pins["Pin_Blade_Base"],
@@ -630,17 +709,26 @@ const SOIL_TINT := {
 	"rock": Color("#8b867f"),
 }
 
-static func _heap_mesh(level: int) -> ArrayMesh:
-	if _heap_cache.has(level):
-		return _heap_cache[level]
+# A heaped load, for a bucket or a tray.
+#
+# `span` is the footprint, `depth` how deep the body is when full, `floor_y`
+# where its underside sits and `oval` whether the corners are pulled in. The
+# bucket wants an oval in a curved shell; a trailer tray is a rectangular box
+# and wants its corners.
+static func _heap_mesh(level: int, span: Vector2 = FILL_SPAN,
+		depth: float = 0.36, floor_y: float = -0.26, oval: bool = true,
+		crown_scale: float = 0.12) -> ArrayMesh:
+	var key := "%d|%.2f|%.2f|%.2f|%.2f|%s" % [level, span.x, span.y, depth,
+		floor_y, oval]
+	if _heap_cache.has(key):
+		return _heap_cache[key]
 	var fill: float = float(level) / float(FILL_STEPS)
 	# The load sits on the bucket floor and crowns in the middle. At a light
 	# load the crown is almost nothing - a shovelful lies flat - and at a full
 	# one it stands proud of the rim, which is what a heaped bucket looks like
 	# from the cab.
-	var floor_y: float = -0.26
-	var bed: float = 0.30 * fill
-	var crown: float = 0.085 * fill * fill
+	var bed: float = depth * fill
+	var crown: float = crown_scale * fill * fill
 	var across := 9
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -654,7 +742,7 @@ static func _heap_mesh(level: int) -> ArrayMesh:
 			# square so the indexing below is unchanged; only the positions
 			# move.
 			var reach: float = sqrt(u * u + v * v) * 2.0
-			if reach > 1.0:
+			if oval and reach > 1.0:
 				u /= reach
 				v /= reach
 			var away: float = minf(1.0, sqrt(u * u + v * v) * 2.0)
@@ -662,8 +750,8 @@ static func _heap_mesh(level: int) -> ArrayMesh:
 			# Spoil slumps towards the open end of the bucket rather than
 			# sitting level.
 			var slump: float = 0.035 * fill * v
-			points.append(Vector3(u * FILL_SPAN.x,
-				floor_y + bed + lift - slump, v * FILL_SPAN.y))
+			points.append(Vector3(u * span.x,
+				floor_y + bed + lift - slump, v * span.y))
 			normals.append(Vector3.UP)
 	for row in range(across - 1):
 		for column in range(across - 1):
@@ -699,7 +787,7 @@ static func _heap_mesh(level: int) -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_heap_cache[level] = mesh
+	_heap_cache[key] = mesh
 	return mesh
 
 static func _soil_paint(kind: String) -> StandardMaterial3D:
@@ -730,10 +818,54 @@ static func _soil_paint(kind: String) -> StandardMaterial3D:
 	_soil_paint_cache[kind] = material
 	return material
 
+# What is in the trailer tray.
+#
+# The tray has counted its load since containers were added - the soil model
+# knows exactly how many cubic metres are in it - and nothing has ever drawn
+# it. Tipping a bucket into the trailer put the number up and left the tray
+# looking empty, which is why dirt never appeared to pile up in it.
+#
+# Same heaped surface as the bucket load, sized to the tray and with its
+# corners kept, because a tray is a box and not a curved shell. It is a child
+# of the tray body, so it tips and pours with it.
+const TRAY_FILL_SPAN := Vector2(1.18, 1.98)
+const TRAY_FILL_DEPTH := 0.40
+var tray_load: MeshInstance3D
+var tray_fill_step := -1
+var tray_fill_material := ""
+
+func attach_tray_load(tray: Node3D) -> void:
+	if tray == null or is_instance_valid(tray_load):
+		return
+	tray_load = MeshInstance3D.new()
+	tray_load.name = "TrayLoadVisual"
+	tray_load.visible = false
+	# Sits over the tray floor, centred on the body the container is
+	# registered against.
+	tray_load.position = Vector3(0.0, 0.0, -1.093)
+	tray.add_child(tray_load)
+
+func update_tray_fill(volume_m3: float, capacity_m3: float,
+		soil_type: String) -> void:
+	if not is_instance_valid(tray_load):
+		return
+	var level := clampi(int(round(volume_m3 / maxf(capacity_m3, 0.01)
+		* float(FILL_STEPS))), 0, FILL_STEPS)
+	if level == tray_fill_step and soil_type == tray_fill_material:
+		return
+	tray_fill_step = level
+	tray_fill_material = soil_type
+	tray_load.visible = level > 0
+	if level == 0:
+		return
+	tray_load.mesh = _heap_mesh(level, TRAY_FILL_SPAN, TRAY_FILL_DEPTH,
+		0.06, false, 0.10)
+	tray_load.material_override = _soil_paint(soil_type)
+
 func update_bucket_fill(volume_m3: float, soil_type: String) -> void:
 	if bucket_fill == null:
 		return
-	var level := clampi(int(round(volume_m3 / 0.24 * float(FILL_STEPS))),
+	var level := clampi(int(round(volume_m3 / 0.50 * float(FILL_STEPS))),
 		0, FILL_STEPS)
 	if level == fill_step and soil_type == fill_material:
 		return
@@ -788,8 +920,21 @@ func advance_tracks(left_speed: float, right_speed: float, delta: float) -> void
 	track_phase[1] = fposmod(track_phase[1] + right_speed * delta, TRACK_LOOP)
 	_update_track_transforms()
 
-func _physics_process(delta: float) -> void:
+# Rods and links are aimed on the RENDER tick, not the physics tick.
+#
+# A _physics_process callback sees body transforms as they were at the START
+# of the step, so anything positioned from them is a step behind whatever is
+# finally drawn. For a link spanning the arm and the bucket that shows up as
+# the rod trailing its knuckle - measured at 8.8 mm while the bucket was
+# curling at 120 Hz, and it scales with how far the bucket moves between
+# frames, so on a loaded machine running at fifteen frames a second it is
+# nearer 70 mm and reads exactly like a linkage that has come apart.
+#
+# Aiming them here instead uses the transforms the frame is about to draw.
+func _process(_delta: float) -> void:
 	_aim_cylinders()
+
+func _physics_process(delta: float) -> void:
 	if excavator == null or track_shoes.is_empty():
 		return
 	if cab != null:

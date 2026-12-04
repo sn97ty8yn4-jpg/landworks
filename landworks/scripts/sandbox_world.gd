@@ -14,6 +14,7 @@ const ART = preload("res://landworks/scripts/art_scene.gd")
 const MACHINE_ART = preload("res://landworks/scripts/engineered_machine_art.gd")
 const RIGGED_ART = preload("res://landworks/scripts/rigged_machine_art.gd")
 const COUPLER = preload("res://landworks/scripts/coupler.gd")
+const MEMORY = preload("res://landworks/scripts/site_memory.gd")
 const BLOCK_YARD = preload("res://landworks/scripts/block_yard.gd")
 const BLOCK_KIT = preload("res://landworks/scripts/block_kit.gd")
 const PROBE = preload("res://landworks/scripts/frame_probe.gd")
@@ -27,11 +28,14 @@ const TRACTOR_HITCH_LOCAL := Vector3(0, -0.20, 1.30)
 # Moved clear when the dig pad grew to 54 m: the old bay at z 5.6 is inside
 # the hole now, and a wall built on ground that can be excavated from under
 # it is a different feature from the one that was asked for.
+# The registered tray volume: 1.24 x 0.42 x 2.08 m.
+const TRAILER_TRAY_CAPACITY_M3 := 1.083
 const BLOCK_BAY := Vector3(7.0, 0.0, 13.0)
 const BLOCK_DROP := Vector3(3.6, 0.0, 13.0)
-# The dig pad in plan, for anything that needs to keep off it.
-const PAD_FOOTPRINT := Rect2(-27.0, -47.0, 54.0, 54.0)
-
+const EXTRA_BLOCK_COUNTS := {"Block_Full":40, "Block_Half":40,
+    "Block_Low":10, "Block_Cube":10}
+const EXTRA_BLOCK_GROUPS := [Vector2(-36.0, -42.0), Vector2(36.0, -42.0),
+    Vector2(-36.0, 20.0), Vector2(36.0, 20.0), Vector2(0.0, 44.0)]
 const SMOKE_DURATION_S := 21.0
 const CLAY_START_X := 18.0
 
@@ -44,17 +48,26 @@ var digger: Node3D
 var props: Array[RigidBody3D] = []
 var prop_surfaces: Dictionary = {}
 var block_yard: Node3D
+# Remembering the site, and the deliberate way to forget it.
+#
+# F10 held down, not tapped. Wiping a day's digging is not something anyone
+# should be able to do with a stray keypress, so it takes a steady two
+# seconds with the HUD counting down, and letting go at any point cancels it.
+const SITE_FORGET_HOLD_S := 2.0
+var site_forget_held := 0.0
+var site_saved_clock := 0.0
+var site_status := ""
 var block_spawn_down := false
 var block_clear_down := false
 var camera: Camera3D
 var status: Label
 var build_label: Label
-var active_machine := 0
+var active_machine := 1
 var toggle_down := false
 var legacy_down := false
 var hook_down := false
 var drop_down := false
-var hook_status := "Strap takes hold near a load; G releases it"
+var hook_status := "Chain parked - press G when the hook is near a load"
 var orbit_yaw := 0.72
 # The heading the camera sits behind. It used to be fixed to the world, so
 # driving away turned the machine out of frame instead of the view following it
@@ -94,6 +107,8 @@ var soil_bucket_m3 := 0.0
 var soil_bucket_material := "gravel"
 var previous_bucket_lip := Vector3.ZERO
 var previous_bucket_lip_valid := false
+var previous_bucket_shell := Vector3.ZERO
+var previous_bucket_shell_valid := false
 # No soil is cut while the arm chain is still settling after a restore.
 # Dropping the cutting-edge history for ONE tick was enough while the solver
 # did 8 position steps; with more of them it keeps pulling the chain together
@@ -156,6 +171,8 @@ var pending_soil_contact: Dictionary = {}
 var bucket_empty_mass := 0.0
 var bucket_empty_center := Vector3.ZERO
 var material_diagnostic_clock := 0.0
+var previous_track_transform := Transform3D.IDENTITY
+var previous_track_transform_valid := false
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -165,7 +182,6 @@ func _ready() -> void:
             smoke_out = arg.trim_prefix("--output-dir=")
     if smoke_out != "":
         DirAccess.make_dir_recursive_absolute(smoke_out)
-    _build_terrain()
     _build_painted_world()
     _build_machines()
     _build_earthworks()
@@ -173,12 +189,25 @@ func _ready() -> void:
     _build_block_bay()
     _build_environment()
     _build_ui()
-    _select_machine(0)
+    _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
     excavator_start = digger.undercarriage.global_position
     prop_start = digger.test_mass.global_position
     initial_boom = digger._joint_angle("boom")
     # Snapshot for the F8 global reset, taken once everything is placed.
+    _capture_start_state()
+    # Put back whatever was left here last time, before the start state is
+    # used for anything. A refused or missing save just leaves the fresh site.
+    if not smoke:
+        var restored: int = MEMORY.load_into(earth, block_yard)
+        if restored >= 0:
+            for block in block_yard.blocks:
+                if not block in props:
+                    props.append(block)
+            site_status = "Site restored: %d blocks" % restored
+            print("SITE_MEMORY restored blocks=", restored)
+        else:
+            site_status = "Fresh site"
     _capture_start_state()
     if smoke:
         tractor.set("benchmark_enabled", true)
@@ -205,6 +234,12 @@ func _ready() -> void:
             BUILD.describe()]
     print("LANDWORKS_VERSION ", BUILD.describe(), " (read from ",
         BUILD.source(), ")")
+    print("LANDWORKS_RUNTIME path=", ProjectSettings.globalize_path("res://"),
+        " grid=", earth.N, "x", earth.N, " cell_m=", earth.CELL,
+        " bucket_capacity_l=", earth.MAX_BUCKET_M3 * 1000.0,
+        " topsoil_hardness=", earth.CUT_HARDNESS["topsoil"],
+        " clay_hardness=", earth.CUT_HARDNESS["clay"],
+        " shell_guard=enabled")
     print("LANDWORKS_BUILD boom=", digger.joint_limits("boom"),
         " arm=", digger.joint_limits("stick"),
         " bucket=", digger.joint_limits("bucket"),
@@ -213,30 +248,6 @@ func _ready() -> void:
 
 func _out(filename: String) -> String:
     return "user://" + filename if smoke_out == "" else smoke_out.path_join(filename)
-
-func _build_terrain() -> void:
-    var floor := StaticBody3D.new()
-    floor.name = "SolidGround_140m"
-    add_child(floor)
-    # The mutable 54 m pad is centred at (0, -20), so it runs x -27..27 and
-    # z -47..7. Leave its footprint open: a full yard box here would support
-    # machines above every trench, however deep it is dug.
-    #
-    # Four slabs around the hole: west of it, east of it, and the strips
-    # beyond its far and near edges.
-    for region in [Rect2(-70, -70, 43, 140), Rect2(27, -70, 43, 140),
-            Rect2(-27, -70, 54, 23), Rect2(-27, 7, 54, 63)]:
-        var shape := BoxShape3D.new()
-        shape.size = Vector3(region.size.x, 1.0, region.size.y)
-        var collider := CollisionShape3D.new()
-        collider.shape = shape
-        var center: Vector2 = region.get_center()
-        collider.position = Vector3(center.x, -0.5, center.y)
-        floor.add_child(collider)
-    var physics := PhysicsMaterial.new()
-    physics.friction = 0.82
-    floor.physics_material_override = physics
-    # Outside the mutable footprint, the yard remains at exactly y=0.
 
 func _build_painted_world() -> void:
     var decor: Node3D = ART.new()
@@ -264,15 +275,6 @@ func _build_scenery() -> void:
     ramp.rotation.x = deg_to_rad(6.0)
     ramp.position = Vector3(-25.0, 0.60, 20.0)
     M.block(ramp, block.size, Vector3.ZERO, Color("#8c8371"))
-    # Lane markers, skipping any that would now be painted on thin air over
-    # the dig. They are flat strips sitting on the yard at y=0, and the pad
-    # they used to run beside has grown out past them.
-    for z in [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0]:
-        if PAD_FOOTPRINT.has_point(Vector2(16.0, z)):
-            continue
-        M.block(self, Vector3(0.10, 0.015, 1.2), Vector3(16.0, 0.017, z),
-            Color("#d6c4a0"))
-
 func _build_machines() -> void:
     tractor = T.new()
     tractor.name = "B7100_HST"
@@ -281,7 +283,10 @@ func _build_machines() -> void:
     add_child(tractor)
     var hitch_world: Vector3 = tractor.to_global(TRACTOR_HITCH_LOCAL)
     trailer = TRAILER.new()
-    trailer.payload_kg = 400.0
+    # Keep the trailer's empty mass and geometry unchanged. Cargo bodies add
+    # their own real mass when loaded; the rating is enough for one full block.
+    trailer.payload_kg = 0.0
+    trailer.payload_capacity_kg = 1000.0
     add_child(trailer)
     trailer.global_position = hitch_world - trailer.global_transform.basis * trailer.HITCH_POINT
     # The tipping tray is a sibling rigid body on a real rear pin.
@@ -339,7 +344,7 @@ func _build_earthworks() -> void:
     earth.material_mechanics = true
     for argument in OS.get_cmdline_user_args():
         if argument == "--legacy-soil": earth.material_mechanics = false
-    earth.name = "GranularExcavationPad_GravelAndClay"
+    earth.name = "FullWorldMutableSoil"
     earth.position = Vector3(0, 0, -20)
     add_child(earth)
     if earth.material_mechanics:
@@ -349,11 +354,19 @@ func _build_earthworks() -> void:
         digger.bucket.add_collision_exception_with(earth.get_node("MutableSoilCollider"))
     earthwork_start_m3 = earth.ground_volume_m3()
     bucket_empty_mass = digger.bucket.mass
+    digger.ground_model = earth
+    previous_track_transform = digger.undercarriage.global_transform
+    previous_track_transform_valid = true
     # The tray catches what the bucket dumps into it instead of the ground.
     if is_instance_valid(trailer.tray):
         # Sits inside the open tray, above its floor and within its sides.
         trailer_bin = earth.register_container(trailer.tray,
             Vector3(1.24,0.42,2.08),Vector3(0,0.25,-1.093))
+        # The tray has always counted what lands in it and never drawn it, so
+        # tipping a bucket into the trailer put the number up and left the
+        # tray looking empty.
+        if rig_visuals != null:
+            rig_visuals.attach_tray_load(trailer.tray)
         # The tray and the tractor are one coupled unit; letting the tray
         # grind on the tractor's rear is another way the pair locks up.
         trailer.tray.add_collision_exception_with(tractor)
@@ -446,9 +459,91 @@ func _stock_block_bay() -> void:
         block_yard.add_block(kind,
             BLOCK_DROP + Vector3(0.0, size.y * 0.5 + 0.02, along))
         along -= size.z + 0.55
+    _stock_extra_blocks()
     for block in block_yard.blocks:
         if not block in props:
             props.append(block)
+
+func _stock_extra_blocks() -> void:
+    # A fixed seed makes the yard reproducible on startup and after U resets it.
+    # Five groups of twenty leave the machine and trailer approach lanes open.
+    var rng := RandomNumberGenerator.new()
+    rng.seed = 8042026
+    var kinds: Array[String] = []
+    for kind in BLOCK_KIT.SERIES:
+        for _n in range(int(EXTRA_BLOCK_COUNTS[kind])):
+            kinds.append(kind)
+    kinds.shuffle()
+    var slot := 0
+    for centre in EXTRA_BLOCK_GROUPS:
+        for within_group in range(20):
+            if slot >= kinds.size():
+                return
+            var column := within_group % 4
+            var row := int(within_group / 4)
+            var kind: String = kinds[slot]
+            var size: Vector3 = BLOCK_KIT.size_of(kind)
+            var at := Vector3(
+                centre.x + (float(column) - 1.5) * 2.0 + rng.randf_range(-0.10, 0.10),
+                size.y * 0.5 + 0.03,
+                centre.y + (float(row) - 2.0) * 2.0 + rng.randf_range(-0.10, 0.10))
+            var yaw := float(rng.randi_range(0, 3)) * PI * 0.5
+            block_yard.add_block(kind, at, yaw)
+            slot += 1
+
+# Keeping the site, and the one deliberate way to throw it away.
+#
+# Saving is automatic and quiet - every half minute and again on the way out,
+# because a sandbox that asks you to remember to save is a sandbox that loses
+# your afternoon. Forgetting is the opposite: F10 HELD for two seconds with
+# the HUD counting down, and letting go cancels it. There is no tap-once path
+# to wiping a dug site, on purpose.
+# Save on the way out as well as on the clock, so closing the window does
+# not cost whatever was done in the last half minute.
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+        if not smoke and earth != null and is_instance_valid(earth):
+            MEMORY.save_site(earth, block_yard)
+
+func _update_site_memory(delta: float) -> void:
+    site_saved_clock += delta
+    if site_saved_clock >= 30.0:
+        site_saved_clock = 0.0
+        if MEMORY.save_site(earth, block_yard):
+            site_status = "Site saved"
+    if Input.is_key_pressed(KEY_F10):
+        site_forget_held += delta
+        if site_forget_held >= SITE_FORGET_HOLD_S:
+            site_forget_held = 0.0
+            _forget_site()
+        else:
+            site_status = "Hold F10 to wipe the site: %.1fs" % (
+                SITE_FORGET_HOLD_S - site_forget_held)
+    elif site_forget_held > 0.0:
+        site_forget_held = 0.0
+        site_status = "Wipe cancelled"
+
+# Throws the remembered site away and rebuilds the ground as it ships.
+func _forget_site() -> void:
+    MEMORY.forget()
+    if digger.strap != null:
+        digger.strap.release()
+    if block_yard != null:
+        block_yard.release_all()
+        for block in block_yard.blocks.duplicate():
+            if is_instance_valid(block):
+                props.erase(block)
+                start_state.erase(block)
+        block_yard.clear_all()
+        block_yard.series_index = 0
+    earth.reset_ground()
+    if block_yard != null:
+        _stock_block_bay()
+        for block in block_yard.blocks:
+            if is_instance_valid(block):
+                start_state[block] = block.global_transform
+    site_status = "Site wiped back to new"
+    print("SITE_MEMORY wiped")
 
 func _spawn_block() -> String:
     if block_yard == null:
@@ -590,11 +685,11 @@ func _build_ui() -> void:
     instructions.text += "\nTab / Triangle — change machine     Z/C — orbit camera"
     instructions.text += "\nTractor: W/S travel, A/D steer; PS R2/L2 travel + left stick"
     instructions.text += "\nExcavator, ISO pattern (F6 swaps to SAE):"
-    instructions.text += "\n   W/X arm      keypad 8/2 boom      keypad 4/6 bucket"
+    instructions.text += "\n   W/X arm      8/2 or I/K boom      keypad/row 4/6 or P/; bucket"
     instructions.text += "\n   A/D slew      keypad 7/9 boom offset      S stop tracks"
     instructions.text += "\n   arrows: left/right track (Shift reverses), up/down blade"
-    instructions.text += "\n   I/K boom and O/L arm keep their service in either pattern"
-    instructions.text += "\nG — release the strap; it takes hold near a load once clear"
+    instructions.text += "\n   O/L arm works in either pattern; Tab returns to the tractor"
+    instructions.text += "\nG - arm the lifting chain near a load; press G again to drop it"
     instructions.text += "\nJ — put out another site block      U — clear the block bay"
     instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
     instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
@@ -610,7 +705,7 @@ func _build_ui() -> void:
     instructions.text += "\n      the sticks do not drive the tracks — only these four do"
     instructions.text += "\n   D-pad up/down: blade (tractor: tip the tray)   left/right: boom offset"
     instructions.text += "\n   A: strap on the digger, hitch on the tractor"
-    instructions.text += "\n   Plus: reset the machines   Minus: change machine   F7: set the pad up"
+    instructions.text += "\n   Plus (+): reset the machines   Minus (-): change machine   F7: bind pad"
     instructions.text += "\n   Soil tips out when you turn the bucket over — there is no dump button"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
@@ -659,6 +754,42 @@ func _unhandled_input(event: InputEvent) -> void:
 func _current_surface(x: float) -> Dictionary:
     return SOIL.profile("soft_clay" if x > CLAY_START_X else "hardpack")
 
+func _update_track_ground() -> void:
+    if digger == null or earth == null:
+        return
+    var current: Transform3D = digger.undercarriage.global_transform
+    if not previous_track_transform_valid:
+        previous_track_transform = current
+        previous_track_transform_valid = true
+        return
+    var travel: float = current.origin.distance_to(previous_track_transform.origin)
+    var turn: float = current.basis.z.angle_to(previous_track_transform.basis.z)
+    # A reset or a test teleport is not a tread pass across every cell between
+    # the two positions.
+    if travel > 0.75 or turn > 0.35:
+        previous_track_transform = current
+        return
+    if earth.material_mechanics and digger.soil_contact_count >= 2:
+        var machine_mass := 0.0
+        for part in [digger.undercarriage, digger.upper, digger.boom,
+                digger.stick, digger.bucket]:
+            if is_instance_valid(part):
+                machine_mass += part.mass
+        var lifted_load: RigidBody3D = digger.attached_load
+        if is_instance_valid(lifted_load) and earth.has_position(lifted_load.global_position):
+            if lifted_load.global_position.y > earth.surface_height(lifted_load.global_position) + 0.18:
+                machine_mass += lifted_load.mass
+        var footprint_m2 := 2.0 * 2.85 * 0.45
+        var pressure_kpa := machine_mass * 9.81 / footprint_m2 / 1000.0
+        var commands: Vector2 = digger.last_track_command_mps
+        var speeds: Vector2 = digger.last_track_slip_mps
+        var left_slip := absf(commands.x - speeds.x) / maxf(absf(commands.x), 0.35)
+        var right_slip := absf(commands.y - speeds.x) / maxf(absf(commands.y), 0.35)
+        var slip_ratio := maxf(left_slip, right_slip)
+        earth.deform_track_sweep(previous_track_transform, current,
+            0.45, 2.85, pressure_kpa, slip_ratio)
+    previous_track_transform = current
+
 func _physics_process(delta: float) -> void:
     # The probe's frame is closed HERE, at the top, which closes the tick
     # before this one. Godot ticks a parent before its children, so the soil
@@ -695,6 +826,9 @@ func _physics_process(delta: float) -> void:
         PROBE.enter("  block yard")
         block_yard.step(delta, digger.attached_load)
         PROBE.leave("  block yard")
+    PROBE.enter("  track soil")
+    _update_track_ground()
+    PROBE.leave("  track soil")
     digger.arrows_look = rig_visuals != null and rig_visuals.cab != null and rig_visuals.cab.seated
     if settle_tick >= 0:
         settle_tick += 1
@@ -737,6 +871,15 @@ func _physics_process(delta: float) -> void:
             SOIL.apply_ground_resistance(item, p)
     PROBE.leave("  prop ground drag")
     PROBE.enter("  cut and discharge")
+    # Tell the ground where the machines are, so it can leave the far field
+    # alone: distant chunk meshes wait their turn and the background
+    # stability sweep does not walk ground nobody is near.
+    var watching: Array[Vector3] = []
+    if is_instance_valid(digger) and is_instance_valid(digger.undercarriage):
+        watching.append(digger.undercarriage.global_position)
+    if is_instance_valid(tractor):
+        watching.append(tractor.global_position)
+    earth.set_focus(watching)
     _update_earthworks(delta)
     PROBE.leave("  cut and discharge")
     PROBE.leave("world physics")
@@ -786,7 +929,7 @@ func _update_earthworks(delta: float) -> void:
     # Engine-driven physical lip path: no soil is excavated by an animation or
     # player pressing a magical remove-soil button. The bucket must reach an
     # actual bank and move through it while below the soil surface.
-    var lip: Vector3 = digger.bucket.to_global(digger.BUCKET_TIP)
+    var lip: Vector3 = digger.bucket.to_global(_cutting_edge_local())
     if not previous_bucket_lip_valid or soil_settle_ticks > 0:
         previous_bucket_lip = lip
         previous_bucket_lip_valid = true
@@ -794,8 +937,9 @@ func _update_earthworks(delta: float) -> void:
     var lip_motion := lip - previous_bucket_lip
     var free_volume := maxf(0.0, earth.MAX_BUCKET_M3 - soil_bucket_m3)
     if free_volume > 0.0001 and earth.has_position(lip):
-        var result: Dictionary = earth.cut_sweep(previous_bucket_lip,
-            lip, 0.76, free_volume)
+        var result: Dictionary = {"volume_m3":0.0,"force_n":0.0}
+        if _bucket_cut_intent() and _bucket_cut_pose_valid(lip_motion):
+            result = earth.cut_sweep(previous_bucket_lip, lip, 0.76, free_volume)
         var cut_volume: float = result["volume_m3"]
         if cut_volume > 0.0:
             soil_bucket_m3 += cut_volume
@@ -811,6 +955,10 @@ func _update_earthworks(delta: float) -> void:
                 digger.bucket.apply_force(
                     -lip_motion.normalized() * reaction_n,
                     lip - digger.bucket.global_position)
+        elif earth.has_position(lip):
+            _apply_uncut_bucket_contact(lip,
+                lip - digger.bucket.global_position,
+                lip_motion / maxf(delta, 0.0001))
     previous_bucket_lip = lip
     var player_dump := spoil_dump_request or (not smoke and active_machine == 1 and Input.is_key_pressed(KEY_R))
     # Soil leaves the bucket because of how the bucket is being HELD, not
@@ -850,6 +998,104 @@ func _cut_budget(lip: Vector3, direction: Vector3, delta: float) -> Dictionary:
     power = minf(power,float(digger.hydraulic_state.get("hydraulic_power_kw",0.0))*1000.0)
     return {"force":force if active else 0.0,"work":power*delta}
 
+func _bucket_cut_pose_valid(movement: Vector3) -> bool:
+    if movement.length() < 0.0005 or digger == null or digger.bucket == null:
+        return false
+    var tooth_axis: Vector3 = digger.bucket.global_basis * _cutting_edge_local().normalized()
+    tooth_axis = tooth_axis.normalized()
+    # A broad working range is allowed, but the teeth must be aimed into the
+    # bank. A nearly horizontal or upward-facing edge can scrape, not excavate.
+    if tooth_axis.dot(Vector3.DOWN) < 0.12:
+        return false
+    var motion := movement.normalized()
+    # A nearly vertical lift is extraction, not a cutting pass. Downward entry
+    # and ordinary inward/curling passes remain valid.
+    if motion.y > 0.70:
+        return false
+    var tooth_plan := Vector3(tooth_axis.x, 0.0, tooth_axis.z)
+    var motion_plan := Vector3(movement.x, 0.0, movement.z)
+    if tooth_plan.length_squared() > 0.04 and motion_plan.length_squared() > 0.0001:
+        if motion_plan.normalized().dot(tooth_plan.normalized()) < -0.86:
+            return false
+    return true
+
+func _apply_uncut_bucket_contact(point: Vector3, arm: Vector3,
+        velocity: Vector3) -> void:
+    # The mutable terrain is excluded from Jolt contacts. This spring-damper
+    # reaction gives the non-cutting shell and a badly presented tooth a firm
+    # stop instead of letting the rigid bucket bury itself without excavation.
+    var penetration: float = float(earth.surface_height(point)) - point.y
+    if penetration <= 0.0:
+        return
+    # Use a true spring-damper: downward motion increases resistance, while
+    # upward motion removes it. The old one-sided term kept pushing upward
+    # as the bucket rebounded, making hard ground feel like a trampoline.
+    var normal_force := clampf(penetration * 90000.0 - velocity.y * 16000.0,
+        0.0, 28000.0)
+    var planar := Vector3(velocity.x, 0.0, velocity.z)
+    var drag := Vector3.ZERO
+    if planar.length() > 0.01:
+        drag = -planar.normalized() * minf(normal_force * 0.18, planar.length() * 6500.0)
+    digger.bucket.apply_force(Vector3.UP * normal_force + drag, arm)
+
+func _smooth_bucket_shell() -> void:
+    var shell_local := _cutting_edge_local() + Vector3(0.0, 0.12, 0.10)
+    var shell: Vector3 = digger.bucket.to_global(shell_local)
+    if not previous_bucket_shell_valid or soil_settle_ticks > 0 or not _bucket_cut_intent():
+        previous_bucket_shell = shell
+        previous_bucket_shell_valid = true
+        return
+    var shell_start := previous_bucket_shell
+    var movement: Vector3 = shell - shell_start
+    previous_bucket_shell = shell
+    if movement.length() < 0.002 or not earth.has_position(shell):
+        return
+    var gap: float = float(earth.surface_height(shell)) - shell.y
+    if gap < -0.04 or gap > 0.13:
+        return
+    var rate_limit := minf(0.0015, movement.length() * digger.BUCKET_WIDTH * 0.035)
+    earth.displace_surface_sweep(shell_start, shell, digger.BUCKET_WIDTH, rate_limit)
+
+func _guard_bucket_shell() -> void:
+    # The soil heightfield is excluded from Jolt bucket contacts so the tooth
+    # can use the force-before-cut solver. The old four points were placed
+    # 120-220 mm above the nominal tooth tip; that left the real shell floor
+    # below every guard sample, which is why the visible bucket could pass
+    # through while the log still claimed the guard was enabled.
+    # Contact the outer bottom arc behind the teeth, at both side plates and
+    # the centre. The tooth line itself stays free to enter and cut soil.
+    var profile := [Vector2(-0.68, -0.48), Vector2(-0.50, -0.37),
+        Vector2(-0.32, -0.25)] # z, y in bucket-local metres
+    var side_x: float = digger.BUCKET_WIDTH * 0.43
+    var contacts: Array[Dictionary] = []
+    var total_force := 0.0
+    for row in profile:
+        for x in [-side_x, 0.0, side_x]:
+            var point: Vector3 = digger.bucket.to_global(Vector3(x, row.y, row.x))
+            if not earth.has_position(point):
+                continue
+            var penetration := float(earth.surface_height(point)) - point.y
+            if penetration <= 0.004:
+                continue
+            var arm: Vector3 = point - digger.bucket.global_position
+            var velocity: Vector3 = digger.bucket.linear_velocity + \
+                digger.bucket.angular_velocity.cross(arm)
+            var normal_force := clampf(penetration * 500000.0 +
+                maxf(0.0, -velocity.y) * 24000.0, 0.0, 100000.0)
+            if normal_force <= 0.0:
+                continue
+            contacts.append({"point": point, "force": normal_force})
+            total_force += normal_force
+    # Several distributed forces hold the shell arc level. The smaller spring
+    # previously let a commanded joint drive the shell 150 mm through soil.
+    # Keep a high resistance ceiling, while damping only downward impact so an
+    # escaping bucket is never pulled back into the ground.
+    var scale := minf(1.0, 300000.0 / maxf(total_force, 1.0))
+    for contact in contacts:
+        var point: Vector3 = contact["point"]
+        digger.bucket.apply_force(Vector3.UP * float(contact["force"]) * scale,
+            point - digger.bucket.global_position)
+
 func _cutting_edge_local() -> Vector3:
     # The steel that actually meets the soil. The rigged model carries a
     # Bucket_Tip socket on the tooth line, 500 mm below and 800 mm ahead of
@@ -864,6 +1110,15 @@ func _cutting_edge_local() -> Vector3:
         return toe.position + Vector3(0.0, -0.5*size.y, -0.5*size.z)
     return digger.BUCKET_TIP
 
+func _bucket_cut_intent() -> bool:
+    if not digger.operated and not digger.scripted_test:
+        return false
+    var commands: Dictionary = digger.cab_commands
+    for key in ["boom", "stick", "bucket", "left_track", "right_track"]:
+        if absf(float(commands.get(key, 0.0))) > 0.035:
+            return true
+    return false
+
 func _update_material_mechanics(delta: float) -> void:
     var lip: Vector3 = digger.bucket.to_global(_cutting_edge_local())
     if not previous_bucket_lip_valid or soil_settle_ticks > 0:
@@ -871,14 +1126,16 @@ func _update_material_mechanics(delta: float) -> void:
         if state != null: bucket_empty_center = state.center_of_mass_local
         previous_bucket_lip = lip
         previous_bucket_lip_valid = true
+        previous_bucket_shell_valid = false
         return
     var movement := lip-previous_bucket_lip
     var room := maxf(0.0,earth.MAX_BUCKET_M3-earth.bucket_inventory.volume())
     # Previous tick applied resistance. Commit only the measured solved path,
     # never the predicted path, and never backward/unpowered/stalled motion.
-    if not pending_soil_contact.is_empty() and movement.length()>0.00001:
+    if not pending_soil_contact.is_empty() and movement.length()>0.00001 \
+            and _bucket_cut_intent():
         var direction: Vector3 = pending_soil_contact["direction"]
-        if movement.normalized().dot(direction)>0.5:
+        if movement.normalized().dot(direction)>0.5 and _bucket_cut_pose_valid(movement):
             var proposal: Dictionary = earth.propose_cut(previous_bucket_lip,lip,digger.BUCKET_WIDTH,room)
             var result: Dictionary = earth.commit_cut(proposal,
                 float(pending_soil_contact["force"]),float(pending_soil_contact["work"]))
@@ -887,7 +1144,8 @@ func _update_material_mechanics(delta: float) -> void:
     var arm: Vector3 = lip-digger.bucket.global_position
     var velocity: Vector3 = digger.bucket.linear_velocity+digger.bucket.angular_velocity.cross(arm)
     pending_soil_contact.clear()
-    if velocity.length()>0.001 and earth.has_position(lip) and room>0.00001:
+    if _bucket_cut_intent() and velocity.length()>0.001 and earth.has_position(lip) and room>0.00001 \
+            and _bucket_cut_pose_valid(velocity*delta):
         var direction := velocity.normalized()
         var proposal: Dictionary = earth.propose_cut(lip,lip+velocity*delta,digger.BUCKET_WIDTH,room)
         var resistance := float(proposal.get("force_n",0.0))
@@ -902,7 +1160,11 @@ func _update_material_mechanics(delta: float) -> void:
             var budget_force := float(pending_soil_contact["force"])
             var reaction := resistance if budget_force <= 0.0 else minf(resistance,budget_force)
             digger.bucket.apply_force(-direction*reaction,arm)
+    elif earth.has_position(lip):
+        _apply_uncut_bucket_contact(lip, arm, velocity)
     previous_bucket_lip = lip
+    _smooth_bucket_shell()
+    _guard_bucket_shell()
     # Which layer it actually came out of, not the nearer of the two the
     # conserved mixture banks as. Dig through topsoil into clay and the load
     # in the bucket changes colour with it.
@@ -1040,6 +1302,7 @@ func _process(delta: float) -> void:
             if spawn_said != "":
                 hook_status = spawn_said
         block_spawn_down = block_pressed
+        _update_site_memory(delta)
         var clear_pressed := Input.is_key_pressed(KEY_U)
         if clear_pressed and not block_clear_down:
             var clear_said := _clear_blocks()
@@ -1087,6 +1350,11 @@ func _process(delta: float) -> void:
     camera.global_position = camera.global_position.lerp(wanted, clampf(delta * 4.5, 0.0, 1.0))
     camera.look_at(focus, Vector3.UP)
     rig_visuals.update_bucket_fill(soil_bucket_m3,soil_bucket_material)
+    if trailer_bin >= 0:
+        # Drawn from the container's own ledger, so what is shown in the tray
+        # is the same number the soil model is conserving.
+        rig_visuals.update_tray_fill(earth.container_volume_m3(trailer_bin),
+            TRAILER_TRAY_CAPACITY_M3, earth.container_kind(trailer_bin))
     var speed: float = tractor.linear_velocity.length() * 3.6
     var ground_label: String = str(_current_surface(target.global_position.x)["name"])
     if active_machine == 0:
@@ -1104,8 +1372,12 @@ func _process(delta: float) -> void:
             float(digger.hydraulic_state.get("pressure_mpa",0.0)),
             float(digger.hydraulic_state.get("flow_lpm",0.0)),
             digger.ground_contact_count]
-        status.text += "Bucket %.0f L  |  Dug %.0f L  |  F1 controls" % [
-            soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0]
+        var chain_text := "G arms" if not digger.strap.armed else (
+            "ready %.2fm" % digger.strap.capture_radius)
+        if digger.strap.is_coupled():
+            chain_text = "%.0f kg (G drop)" % digger.strap.partner.mass
+        status.text += "Bucket %.0f L  |  Dug %.0f L  |  Chain %s  |  F1" % [
+            soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0,chain_text]
         status.text += "\nV: cab/follow  |  Soil %.0f kg" % earth.bucket_inventory.mass()
         if block_yard != null:
             status.text += "  |  Blocks %s" % block_yard.status()

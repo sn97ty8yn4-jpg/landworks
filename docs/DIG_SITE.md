@@ -1,151 +1,151 @@
 # The dig site
 
-A 54 m square of ground that can be excavated 10 m down, with layers under it.
+A full-yard mutable heightfield, excavatable 10 m down, with layers under it.
 
-| | Was | Is |
-| --- | --- | --- |
-| Grid | 81 × 81 | **181 × 181** |
-| Cell | 0.225 m | **0.30 m** |
-| Area | 18 m square | **54 m square** — nine times the ground |
-| Bedrock | −3.0 m | **−10.0 m** |
-| Ground volume | 1,010 m³ | **30,392 m³** |
-| Centre | (0, −12) | **(0, −20)**, so it runs x −27..27, z −47..7 |
+| Setting | Current value |
+| --- | --- |
+| Grid | **313 x 313** cells |
+| Cell spacing | **0.45 m** |
+| Footprint | **140.4 x 140.4 m**, covering the 140 m playable yard |
+| Cut depth | **10 m** to the refusal layer |
+| Bucket capacity | **0.50 m3** (500 L), increased from 0.24 m3 |
+| Terrain chunks | **16 x 16**, rebuilt only where the surface changes |
+| Grass | Built into the terrain mesh; it disappears where ground is cut |
 
-The cell is coarser on purpose. 54 m at the old cell is 58,000 cells against
-this 32,761, and the saving went into what the soil looks like in the bucket
-and coming out of it rather than into a finer grid you only notice with your
-face against a trench wall.
+The 45 cm grid is coarser than the previous 54 m field (30 cm cells) to keep
+the full-yard heightfield manageable. Small cuts and tread marks are broader;
+bucket cuts, terrain collision and the soil ledger still share the same
+columns. Meadow fades into bare work zones over several metres, and exposed
+clay, gravel and rock follow the depth strata. Fixed ground art and grass
+instances are disabled so they cannot show through a trench or float above it.
 
-## None of it was affordable at first
+The current grid has about **98,000 columns**, three times the previous field.
+The timing figures below describe the earlier 54 m iteration; the expanded
+terrain still needs a fresh in-game frame profile before its performance is
+qualified.
 
-The handover carried *"55 fps with a p95 of 31.9 ms, cause not identified"*
-for weeks. The honest reason it stayed unidentified is that nothing had ever
-measured it. `frame_probe.gd` and `frame_profile.gd` do, in the real renderer
-with the machine actually digging — an idle yard dirties no terrain and
-rebuilds no mesh, so an idle frame tells you nothing.
+## Performance
 
-Measured on the old 18 m pad, two passes accounted for nearly all of it:
+> The note this replaces asked, correctly, that the expanded scene be
+> profiled while digging before any frame-rate target was set, and pointed at
+> `docs/WINDOWS_INTEGRATION_RESULTS.md` for the earlier figures. That file
+> does not contain them. The record is restored below and the profile has now
+> been run.
+
+### Why the terrain is incremental
+
+None of this is affordable as whole-grid work. On the original 18 m pad two
+passes accounted for nearly all of an unexplained frame spike:
 
 | Section | mean | p95 | max | ticks active |
 | --- | --- | --- | --- | --- |
 | slump sweep | 1.71 ms | **23.2** | **36.6** | 160 of 2400 |
 | terrain rebuild | 0.23 ms | 0.00 | **50.6** | 14 of 2400 |
 
-Both were whole-grid sweeps: the slump walked all 6,561 cells every 0.12 s to
-find the handful that might be unstable, and the terrain rebuilt every vertex,
-normal, colour and index because one bucketful at one corner had changed. A
-spike in a single tick is exactly the shape a p95 at twice the mean describes.
-At 181 × 181 they would have cost roughly **125 ms and 250 ms**.
+Both walked the whole grid. So the slump walks a **marked set** — only a cell
+whose own height or a neighbour's has changed can have become unstable — the
+surface is a grid of **chunk meshes** where only dirty chunks rebuild, and the
+collision heightmap is **kept and patched** at the cell that moved. Two more
+whole-grid costs went the same way: `mass_error_kg()` at **143.7 ms** twice a
+second, and the ground volume summed every tick, now a running total that a
+gate checks against a fresh sum (**4 × 10⁻⁷ m³** of drift).
 
-Then two more appeared once the grid was five times bigger, both worse:
+`_set_height` is the single place a cell's height is written, so the collision
+map, the marked set and the chunks cannot fall out of step with it.
 
-| Section | max | what |
-| --- | --- | --- |
-| `mass_error_kg()` | **143.7 ms** | walked every column's constituent dictionary, twice a second |
-| `ground_volume_m3()` | every tick | 32,761 additions, four million a second |
+### Measured
 
-### What changed
+Twenty seconds with the machine digging, GL Compatibility, via
+`frame_profile.gd`:
 
-* **The slump walks a marked set, not the grid.** Only a cell whose own height
-  or a neighbour's has changed can have become unstable, so every height
-  change marks a neighbourhood. A slow background sweep visits the rest a
-  slice at a time as insurance: a mutation added later that forgets to mark
-  settles late rather than leaving a cliff standing for the session.
-* **The surface is a grid of chunk meshes** and only dirty chunks rebuild,
-  budgeted so a wide cave-in cannot stall a tick. Chunk edges are rebuilt on
-  both sides, because a vertex on a seam takes its normal from across it.
-* **The collision heightmap is kept and patched** at the one cell that moved,
-  instead of being re-divided across the grid.
-* **Ground volume is a running total**, kept current by `_set_height` — which
-  is now the single place a cell's height is written, so the collision map,
-  the slump's marked set and the surface chunks cannot fall out of step with
-  it. A gate sums the grid from scratch and compares: **4 × 10⁻⁷ m³** drift.
-* **`mass_error_kg()` is out of the frame.** It was a compatibility diagnostic
-  that overwrote the volume balance with the same answer by a slower route,
-  and the tests that want it call it directly.
+| | 18 m, before the rework | 54 m | **140 m, now** |
+| --- | --- | --- | --- |
+| cells | 6,561 | 32,761 | **97,969** |
+| frame mean | 65.8 ms | 46.8 ms | **87.3 ms** |
+| physics mean | 38.6 ms | 20.8 ms | **53.8 ms** |
+| draw calls | ~790 | ~900 | **5,542** |
+| slump sweep p95 | 23.2 ms | 1.4 ms | **0.9 ms** |
+| terrain rebuild max | 50.6 ms | 21.7 ms | **55.1 ms** |
+| collision upload max | — | 7.8 ms | **20.5 ms** |
 
-### Where it landed
+The incremental passes still hold: the slump is **0.9 ms at p95** across three
+times the cells. What does not hold is the total. The 140 m field costs
+roughly **twice the frame** of the 54 m one, and it is **physics-bound, not
+draw-bound** — 53.8 ms of physics against 5.7 ms of script in the probe, so
+about 48 ms is inside Jolt. A 313 × 313 height field shape and 109 block
+bodies are what it is spending it on.
 
-| | 18 m pad, before | 54 m pad, after |
-| --- | --- | --- |
-| frame mean | 65.8 ms | **46.8 ms** |
-| physics mean | 38.6 ms | **20.8 ms** |
-| slump sweep p95 / max | 23.2 / 36.6 ms | **1.4 / 25 ms** |
-| earthworks p95 | 23.9 ms | **4.4 ms** |
-| cut and discharge max | 16.1 ms | **2.6 ms** |
+Merging each block's shell, studs and sockets into one mesh with two surfaces
+took draw calls from 6,897 to 5,542 and did not move the frame, which is how
+the physics-bound conclusion was reached rather than assumed.
 
-So nine times the ground and over three times the depth costs **less** than
-the small pad did before.
+**This is not a frame rate anyone should ship.** The levers, in the order they
+are worth pulling:
 
-What remains is a ~25 ms tail when a chunk mesh or the collision heightfield
-is uploaded. Halving both work budgets did not move it — the means barely
-changed — which places it in the engine call (`add_surface_from_arrays`, and
-Jolt rebuilding the height field shape) rather than in the loops. That is
-where it stands; it is not tuned further on single-run maxima.
-
+1. **Chunk the collision.** One 97,969-cell height field shape is uploaded
+   whole whenever any part of it moves — 20.5 ms at worst. Per-chunk shapes
+   make that proportional to the dug area.
+2. **Reconsider 0.45 m over 140 m.** 54 m at 0.30 m measured 46.8 ms. The
+   area, not the cell, is what grew.
+3. **Rebuild chunk meshes off the main thread.** The 55 ms rebuild tail is an
+   engine call on the critical path.
 ## Layers
 
-Depths below grade, not zones across the pad:
+Depths below grade, not zones across the yard:
 
 | Layer | Down to | Cut hardness | Reads as |
 | --- | --- | --- | --- |
-| topsoil | −0.35 m | 0.55× | dark brown |
-| clay | −3.20 m | 1.0× | red-brown |
-| gravel | −6.40 m | 1.0× | pale buff |
-| rock | −10.0 m | **16×** | grey |
+| topsoil | -0.35 m | 1.60x | green while intact; brown when cut |
+| clay | −3.20 m | 1.55× | red-brown |
+| gravel | −6.40 m | 1.42× | pale buff |
+| rock | −10.0 m | **28×** | grey |
 
-Rock is the floor of the dig in practice: sixteen times the resistance is past
-what an eight-tonne machine develops at the tooth, so the bucket rides on it,
-which is what bedrock does on a real site.
+Rock is the floor of the dig in practice: its resistance is beyond what this
+machine develops at the tooth, so the bucket rides on it. A heap above grade
+keeps its deposited material colour; disturbed topsoil loses its grass cover.
 
-A heap standing **above** original grade keeps whatever it is made of — a
-stockpile is not a stratum — and so does ground with disturbed cover on it.
-Only ground at or below grade reports the layer it has been cut down to.
-
-> **Mass is still accounted as the nearer of the two measured profiles** the
-> mixture model carries (`moist_silty_clay`, `loose_gravel`). Inventing
-> figures for two more would put unverified numbers inside the one part of the
-> soil model that is conservation-critical. So the layers govern **cutting,
-> standing, colour and what the bucket shows**; they do not govern mass. A
-> column that has been dug out and refilled is spoil, not strata, and reports
-> as such.
+The mixture model still accounts mass using the two measured profiles it
+carries (`moist_silty_clay`, `loose_gravel`). These layer colours and cut
+resistance values do not claim field-calibrated densities for topsoil or rock.
 
 ## The site itself
 
-Not a flat square — nine times the ground of a flat pad is just more flat:
+The land keeps a focused worksite within a larger open meadow:
 
-* the **two original banks**, at their exact positions and heights from the
-  18 m pad;
-* two **stockpiles** down the yard end to load from;
-* a **bench** along the far side to cut into, brought back down before the
-  boundary so the pad never meets the yard in a cliff;
-* a **basin** already open below grade, so the layers underneath are showing
-  from the first frame and there is somewhere to tip;
-* a flat **apron** right round the boundary.
+* two gravel/clay banks and stockpiles remain near the active yard;
+* a cuttable bench and a basin provide a high/low pair of earthmoving tasks;
+* broad meadow surrounds the bare yard and access route, with several-metre
+  visual blends between zones;
+* a shallow apron at the boundary avoids a hard step at the edge of the world.
 
-The two banks are not decoration. `earthworks_smoke` and
-`material_mechanics_smoke` cut into them at fixed coordinates and check
-measured volumes, forces, half-slices and a two-constituent scoop. Moving them
-would mean re-grounding those gates to suit a terrain change, which is the one
-thing this project does not do.
+The two banks remain near their original positions for the excavation and
+material checks. Coarsening to 450 mm changes their exact sampled surface;
+recheck fixed-volume expectations before treating earlier test results as
+current.
 
-## What had to move
+## Ground presentation
 
-The yard floor has a 54 m hole in it now, and:
+The full yard is backed by the mutable terrain collision and its refusal layer;
+there is no flat collision floor below the surface to block excavation.
+Meadow colour and short grass blades are generated as part of each terrain
+chunk. Bare work zones fade softly into meadow, and cutting, rutting or spoil
+deposition rebuilds the affected chunks so the ground dressing follows the
+actual surface. The old fixed painted ground, grass scatter, pebbles and lane
+tiles are no longer added over the diggable world.
+## Crawler footprints
 
-* **the block bay** moved to (7, 13) — the old spot is inside the hole, and a
-  wall built on ground that can be dug from under it is a different feature
-  from the one that was asked for;
-* **the painted grass** had an 18 m cutout and was covering most of the new
-  pad — it reads as grass growing over open trench;
-* **grass, flowers and pebbles** are scattered clear of the footprint, since
-  anything left on it hangs in mid air once the ground under it is dug;
-* **lane markers** inside the footprint are skipped;
-* **props are seated on whatever is under them** — the timber log was landing
-  a metre inside a bank;
-* `below_grade_smoke`'s seam rays moved to the new boundary, which is what the
-  flat apron is for: a ray either side of each edge, with no step between them
-  for a track to catch on.
+Powered travel and pivoting now deform the same soil columns the bucket cuts.
+The track solver estimates bearing pressure from machine mass and tread area;
+movement and slip transfer a small amount of soil from beneath each tread to
+both shoulders. The ground mesh darkens with rut depth, and track grip falls
+on rutted or freshly loosened cells. Cutting or depositing material clears
+the corresponding rut history. The displaced soil remains in the site ledger.
+
+Rut limits are provisional gameplay values: 105 mm in topsoil, 75 mm in clay,
+40 mm in gravel and 4 mm in rock. They are not measured Paterson soil
+bearing-capacity data. The contact grid is now 450 mm, so this is a broad
+tread rut and shoulder model, not individual grouser prints or calibrated
+terramechanics.
 
 ## Soil you can see
 
@@ -215,3 +215,4 @@ godot --path . --rendering-method gl_compatibility --script res://landworks/scri
   undercut and a trench wall cannot be vertical — `MAX_FACE_DEG` is 85°.
 * **`MAX_PARTICLES` is still 800** across nine times the ground, so a large
   discharge on one side of the site competes with one on the other.
+

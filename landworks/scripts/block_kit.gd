@@ -11,19 +11,11 @@
 # block under it, and a size that is not a whole number of studs can never land
 # on that lattice, so it would look placed and refuse to interlock.
 #
-# The density is 950 kg/m3 - a hollow-core block, not solid concrete. Solid
-# would put the largest at about 2.5 tonnes, well past this machine at any
-# useful reach, and a block it cannot pick up is not a block you can build
-# with.
-#
-# The figure is set so the largest block lands just under 1,000 kg, which is
-# the heaviest load the field battery gates this machine to lift (lift_1000,
-# which passes). It is NOT a measured lift limit: block_lift_calibration.gd
-# was written to find one and could not, and it records why - the strap is a
-# rigid pin, so a hooked load pendulums on it rather than hanging, and the
-# reported rise comes out non-monotonic in mass. The gated case is the one
-# calibrated fact available, so the catalogue is grounded on that instead of
-# on a number that looked right.
+# These are lightweight hollow-core handling blocks, at 550 kg/m3. This keeps
+# the largest at about 563 kg: heavy enough to settle and interlock, while
+# remaining inside the simulated KX080's useful pickup range and the trailer's
+# 1,000 kg payload rating. Solid concrete at the same outside dimensions would
+# weigh about 2.5 tonnes and is outside this sandbox's lifting class.
 extends RefCounted
 
 const BODY = preload("res://landworks/scripts/block_body.gd")
@@ -31,7 +23,7 @@ const BODY = preload("res://landworks/scripts/block_body.gd")
 # One stud, and one course of height. The whole kit is laid out on these.
 const PITCH := 0.40
 const COURSE := 0.40
-const DENSITY := 950.0
+const DENSITY := 550.0
 
 # Stud and socket. The stud stands PROUD of the top face and the socket is
 # recessed into the bottom face by the same amount, so two stacked blocks sit
@@ -282,31 +274,91 @@ static func dress(parent: Node3D, kind: String,
 	var tint: Color = tint_override if tint_override.a > 0.0 else spec[3]
 	var size := size_of(kind)
 	var grid := studs_of(kind)
-	var body_paint := _paint_for(tint, false)
-	var socket_paint := _paint_for(tint, true)
 	var pieces := 0
 
-	# The shell is shared by kind and carries no colour of its own: paint goes
-	# on the instance as a material_override, so two blocks of the same kind in
-	# different colours still share the one mesh.
-	_piece(parent, _shell_for(kind), Vector3.ZERO, body_paint, "Block_Body")
-	pieces += 1
+	# One mesh per block, not one per stud.
+	#
+	# Each block used to be a MeshInstance3D for the shell plus one for every
+	# stud and every socket - seventeen nodes for a 4x2 block. At nine blocks
+	# that was about a hundred and fifty draws and did not matter. The bay
+	# holds a hundred and nine now, which is well over a thousand instances
+	# for the blocks alone, and the measured frame carries nearly seven
+	# thousand draw calls.
+	#
+	# The shell and the studs share the concrete paint, so they merge into one
+	# surface. The sockets are a darker paint and become a second surface on
+	# the same mesh. Two draws a block instead of seventeen, and no change to
+	# what any of it looks like.
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	_merge_into(verts, normals, indices, _shell_for(kind).surface_get_arrays(0),
+		Vector3.ZERO)
 
-	var stud := _stud_for()
-	var socket := _socket_for()
+	var socket_verts := PackedVector3Array()
+	var socket_normals := PackedVector3Array()
+	var socket_indices := PackedInt32Array()
+	var stud_arrays: Array = _stud_for().get_mesh_arrays()
+	var socket_arrays: Array = _socket_for().get_mesh_arrays()
 
 	for ix in range(grid.x):
 		for iz in range(grid.y):
 			var x: float = -size.x * 0.5 + (float(ix) + 0.5) * PITCH
 			var z: float = -size.z * 0.5 + (float(iz) + 0.5) * PITCH
-			_piece(parent, stud,
-				Vector3(x, size.y * 0.5 + STUD_RISE * 0.5 - 0.004, z),
-				body_paint, "Stud_%d_%d" % [ix, iz])
-			_piece(parent, socket,
-				Vector3(x, -size.y * 0.5 + 0.007, z),
-				socket_paint, "Socket_%d_%d" % [ix, iz])
+			_merge_into(verts, normals, indices, stud_arrays,
+				Vector3(x, size.y * 0.5 + STUD_RISE * 0.5 - 0.004, z))
+			_merge_into(socket_verts, socket_normals, socket_indices,
+				socket_arrays, Vector3(x, -size.y * 0.5 + 0.007, z))
 			pieces += 2
+
+	var mesh := ArrayMesh.new()
+	var body_surface: Array = []
+	body_surface.resize(Mesh.ARRAY_MAX)
+	body_surface[Mesh.ARRAY_VERTEX] = verts
+	body_surface[Mesh.ARRAY_NORMAL] = normals
+	body_surface[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, body_surface)
+	mesh.surface_set_material(0, _paint_for(tint, false))
+	if not socket_indices.is_empty():
+		var socket_surface: Array = []
+		socket_surface.resize(Mesh.ARRAY_MAX)
+		socket_surface[Mesh.ARRAY_VERTEX] = socket_verts
+		socket_surface[Mesh.ARRAY_NORMAL] = socket_normals
+		socket_surface[Mesh.ARRAY_INDEX] = socket_indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, socket_surface)
+		mesh.surface_set_material(1, _paint_for(tint, true))
+
+	var node := MeshInstance3D.new()
+	node.name = "Block_Body"
+	node.mesh = mesh
+	parent.add_child(node)
+	pieces += 1
 	return pieces
+
+# Copies one mesh's vertices, normals and indices into the arrays being built,
+# shifted by `at` and with the indices rebased.
+static func _merge_into(verts: PackedVector3Array, normals: PackedVector3Array,
+		indices: PackedInt32Array, source: Array, at: Vector3) -> void:
+	if source.is_empty():
+		return
+	var base: int = verts.size()
+	var points: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
+	for point in points:
+		verts.append(point + at)
+	var source_normals = source[Mesh.ARRAY_NORMAL]
+	if source_normals == null:
+		for _n in range(points.size()):
+			normals.append(Vector3.UP)
+	else:
+		for normal in (source_normals as PackedVector3Array):
+			normals.append(normal)
+	var source_indices = source[Mesh.ARRAY_INDEX]
+	if source_indices == null:
+		for i in range(points.size()):
+			indices.append(base + i)
+	else:
+		for i in (source_indices as PackedInt32Array):
+			indices.append(base + i)
 
 # A finished block body, ready to add to a tree. Collision is ONE box of the
 # nominal size.
@@ -352,5 +404,36 @@ static func build(kind: String, tint_override := Color.TRANSPARENT) -> RigidBody
 	body.physics_material_override = phys
 	body.set_meta("block_kind", kind)
 	body.set_meta("block_size", size)
+	# A single, visible recessed lifting insert gives the self-locating chain a
+	# repeatable pick point without changing the block's collision envelope.
+	var lift_point := Vector3(0.0, size.y * 0.5 + 0.045, 0.0)
+	body.set_meta("coupler_points", [lift_point])
 	dress(body, kind, tint_override)
+	var insert := CylinderMesh.new()
+	insert.top_radius = 0.082
+	insert.bottom_radius = 0.082
+	insert.height = 0.018
+	insert.radial_segments = 20
+	var insert_visual := MeshInstance3D.new()
+	insert_visual.name = "Top_Lifting_Insert"
+	insert_visual.mesh = insert
+	insert_visual.position = Vector3(0.0, size.y * 0.5 + 0.008, 0.0)
+	var insert_material := StandardMaterial3D.new()
+	insert_material.resource_name = "Cast_In_Lifting_Insert"
+	insert_material.albedo_color = Color("#4d5556")
+	insert_material.metallic = 0.34
+	insert_material.roughness = 0.62
+	insert_visual.material_override = insert_material
+	body.add_child(insert_visual)
+	var eye := TorusMesh.new()
+	eye.inner_radius = 0.043
+	eye.outer_radius = 0.061
+	eye.rings = 16
+	eye.ring_segments = 8
+	var eye_visual := MeshInstance3D.new()
+	eye_visual.name = "Self_Locating_Lifting_Eye"
+	eye_visual.mesh = eye
+	eye_visual.position = lift_point
+	eye_visual.material_override = insert_material
+	body.add_child(eye_visual)
 	return body

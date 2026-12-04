@@ -20,22 +20,13 @@ var last_receipt_id := 0
 var rejected_cuts := 0
 var partial_cuts := 0
 
-# 181x181 heightfield / 0.30 m cells = a 54 m work area, nine times the
-# ground of the 18 m pad this replaced.
-#
-# The cell is coarser than the 0.225 m it was, which is a deliberate trade:
-# 54 m at the old cell is 58,000 cells against this 32,761, and the saving
-# went into what the soil looks like in the bucket and coming out of it
-# instead of into a finer grid you only notice with your face against a
-# trench wall.
-#
-# None of this is affordable without the incremental slump and the chunked
-# surface rebuild below: as whole-grid sweeps they cost 23 ms and 50 ms a
-# tick at 81x81, which at this size would have been a sixth and a quarter of
-# a second.
-const N := 181
-const CELL := 0.30
-const HALF := 90
+# Mutable soil spans the full 140 m playable yard. The 45 cm cells trade some
+# fine bucket-edge detail for a world-scale deformable heightfield; chunked
+# updates keep edits local, and the grass is generated in the same chunks so
+# cut ground never leaves floating blades behind.
+const N := 313
+const CELL := 0.45
+const GRID_MIN := Vector2(-70.2, -50.0)
 # Recess the unloaded heightmap 3 cm below the flat Jolt yard.
 # Previously the 45mm collision lip at the boundary could arrest rigid
 # box-track edges; the inset permits a level ingress, while real banks still
@@ -54,17 +45,23 @@ const BEDROCK_HEIGHT := -10.0
 # past what an eight-tonne machine develops at the tooth, so the bucket rides
 # on it instead of cutting it, which is what bedrock does on a real site.
 const STRATA := [
-	{"to": -0.35, "kind": "topsoil"},
-	{"to": -3.20, "kind": "clay"},
-	{"to": -6.40, "kind": "gravel"},
-	{"to": -10.0, "kind": "rock"},
+    {"to": -0.35, "kind": "topsoil"},
+    {"to": -3.20, "kind": "clay"},
+    {"to": -6.40, "kind": "gravel"},
+    {"to": -10.0, "kind": "rock"},
 ]
 # Smaller sub-litre parcels model aggregate flow more convincingly.
 # Mobile volume is conserved; particles remain non-interacting proxies.
 const MAX_PARTICLES := 800
 const PARCEL_M3 := 0.00075
-const MAX_BUCKET_M3 := 0.24
+const MAX_BUCKET_M3 := 0.50
 const GRAVITY := 9.81
+# Maximum persistent tread deformation by material. These are game-scale
+# bearing/shear assumptions, not site measurements; the rut is formed by
+# moving conserved soil to the shoulders rather than deleting a heightfield.
+const TRACK_RUT_LIMIT_M := {"topsoil":0.105, "clay":0.075,
+    "gravel":0.040, "rock":0.004}
+const TRACK_RUT_PER_CELL_M := 0.008
 # Steepest in-situ face the 0.225 m grid represents (true vertical is not
 # resolvable on a heightfield).
 const MAX_FACE_DEG := 85.0
@@ -73,7 +70,7 @@ const LEGACY_EDGE_DROP_M := 0.045
 
 const SOIL_TYPES := {
     "topsoil": {"density": 1350.0, "repose_deg": 33.0,
-        "cut_pressure_pa": 18000.0, "flow_drag": 1.1, "tint": Color("#5d4a2f")},
+        "cut_pressure_pa": 36000.0, "flow_drag": 1.1, "tint": Color("#5d4a2f")},
     "gravel": {"density": 1700.0, "repose_deg": 36.0,
         "cut_pressure_pa": 34000.0, "flow_drag": 1.3, "tint": Color("#a89a79")},
     "clay": {"density": 1850.0, "repose_deg": 48.0,
@@ -98,14 +95,18 @@ const KIND_ORDER := ["gravel", "clay", "topsoil", "rock"]
 # model the resistance comes from the conserved batch, which only knows
 # gravel and clay, so the stratum scales it - otherwise rock would bank as
 # gravel and cut like gravel too.
-const CUT_HARDNESS := {"topsoil": 0.55, "clay": 1.0, "gravel": 1.0,
-    "rock": 16.0}
+const CUT_HARDNESS := {"topsoil": 1.60, "clay": 1.05, "gravel": 1.42,
+    "rock": 28.0}
 
 var height_values := PackedFloat32Array()
 # Thickness (m) of disturbed/loose material at the top of each column.
 # Deposited spoil, slumped debris and failed faces are loose; the rest is
 # undisturbed bank material that can stand on a cut face by cohesion.
 var loose_depth := PackedFloat32Array()
+# Track rut depth is separate from bucket cuts: it fades as soil is cut away
+# or deposited back, and saturates so repeated passes do not tunnel through
+# the ground.
+var track_rut_depth := PackedFloat32Array()
 var material_ids := PackedByteArray()
 var mobile: Array[Dictionary] = []
 var terrain_mesh: MeshInstance3D
@@ -144,6 +145,45 @@ var _sweep_cursor := 0
 # was always going to take several.
 const SLUMP_BUDGET := 1100
 const SWEEP_SLICE := 128
+
+# Where the machines are, and how far out the ground is kept live.
+#
+# A 140 m field is mostly nowhere near anybody. Ground that nothing has
+# touched does not need its chunk mesh rebuilt this tick and does not need
+# the background stability sweep run over it - it is already at rest, and it
+# will still be at rest in a minute. Marked cells are never dropped, only
+# deferred: drive back over and the work happens then.
+#
+# The radius is generous. An excavator reaches about 6 m and can throw spoil
+# a good deal further, and a cave-in should be visible from across the yard,
+# so this is about what fits on screen rather than what the arm can touch.
+const LIVE_RADIUS_M := 48.0
+var focus_points: Array[Vector3] = []
+
+# Called each tick by the sandbox with the machines' WORLD positions, which
+# are converted to the grid's own frame once here rather than per cell. With
+# none given everything is live and the behaviour is exactly as before, which
+# is what the headless soil fixtures rely on.
+func set_focus(points: Array[Vector3]) -> void:
+    focus_points.clear()
+    for point in points:
+        var here := to_local(point)
+        focus_points.append(Vector3(here.x, 0.0, here.z))
+
+# Distance in metres from the nearest machine to a point in the grid's frame,
+# or 0 when nothing is watching - so with no focus everything reads as near
+# and nothing is deferred.
+func _focus_distance(at: Vector2) -> float:
+    if focus_points.is_empty():
+        return 0.0
+    var best := INF
+    for point in focus_points:
+        best = minf(best, Vector2(at.x - point.x, at.y - point.z).length())
+    return best
+
+func _chunk_distance(cx: int, cz: int) -> float:
+    return _focus_distance(_grid_local(cx * CHUNK + CHUNK / 2,
+        cz * CHUNK + CHUNK / 2))
 
 # The surface is drawn as a grid of chunks, each its own mesh, and only the
 # ones whose ground actually moved are rebuilt.
@@ -218,8 +258,11 @@ func _idx(i: int, j: int) -> int:
     return j * N + i
 
 func _world_at(i: int, j: int) -> Vector3:
-    return to_global(Vector3((i - HALF) * CELL, height_values[_idx(i, j)],
-        (j - HALF) * CELL))
+    return to_global(Vector3(GRID_MIN.x + i * CELL, height_values[_idx(i, j)],
+        GRID_MIN.y + j * CELL))
+
+func _grid_local(i: int, j: int) -> Vector2:
+    return Vector2(GRID_MIN.x + i * CELL, GRID_MIN.y + j * CELL)
 
 func _soil_type(i: int, j: int) -> String:
     return KIND_ORDER[material_ids[_idx(i, j)]]
@@ -258,6 +301,8 @@ func _initialise_data() -> void:
     material_ids.resize(N * N)
     loose_depth.resize(N * N)
     loose_depth.fill(0.0)
+    track_rut_depth.resize(N * N)
+    track_rut_depth.fill(0.0)
     _slump_flag.resize(N * N)
     _slump_flag.fill(0)
     _chunks_across = int(ceil(float(N - 1) / float(CHUNK)))
@@ -276,8 +321,8 @@ func _initialise_data() -> void:
     # terrain change, which is the one thing this project does not do.
     for j in range(N):
         for i in range(N):
-            var x := (i - HALF) * CELL
-            var z := (j - HALF) * CELL
+            var x := GRID_MIN.x + i * CELL
+            var z := GRID_MIN.y + j * CELL
             var height := BASE_HEIGHT
             var heap := -1
             var gravel_d2 := pow((x + 1.8) / 2.55, 2) + pow((z + 1.4) / 2.15, 2)
@@ -296,13 +341,16 @@ func _initialise_data() -> void:
                 if tall > 0.0 and BASE_HEIGHT + tall > height:
                     height = BASE_HEIGHT + tall
                     heap = int(pile[3])
-            # A bench along the far side to cut into, raised and then brought
-            # back down before the boundary so the pad never meets the yard
-            # in a cliff.
-            if z < -8.0:
-                var rise: float = clampf((-8.0 - z) / 9.0, 0.0, 1.0)
-                rise = minf(rise, clampf((z + 24.0) / 3.0, 0.0, 1.0))
-                height = maxf(height, BASE_HEIGHT + 2.1 * rise)
+            # A local bench beside the active work yard. It crests near z=-17
+            # and eases back to meadow on both sides instead of extending a
+            # full-world-height ridge after the grid grows.
+            var bench_in := clampf((z + 28.0) / 11.0, 0.0, 1.0)
+            bench_in = bench_in * bench_in * (3.0 - 2.0 * bench_in)
+            var bench_out := clampf((-8.0 - z) / 9.0, 0.0, 1.0)
+            bench_out = bench_out * bench_out * (3.0 - 2.0 * bench_out)
+            var bench_side := clampf((35.0 - absf(x)) / 10.0, 0.0, 1.0)
+            bench_side = bench_side * bench_side * (3.0 - 2.0 * bench_side)
+            height = maxf(height, BASE_HEIGHT + 2.1 * bench_in * bench_out * bench_side)
             # A dished area already open below grade, so the layers underneath
             # are showing from the first frame and there is somewhere to tip.
             var basin: float = Vector2(x, z).distance_to(Vector2(14.0, -6.0)) / 7.5
@@ -333,6 +381,9 @@ func _make_collision() -> void:
     # The shape has a one-unit grid. Uniform scaling keeps map and mesh
     # coordinates coincident under both GodotPhysics and Jolt.
     terrain_collider.scale = Vector3.ONE * CELL
+    terrain_collider.position = Vector3(
+        GRID_MIN.x + (N - 1) * CELL * 0.5, 0.0,
+        GRID_MIN.y + (N - 1) * CELL * 0.5)
     height_shape = HeightMapShape3D.new()
     height_shape.map_width = N
     height_shape.map_depth = N
@@ -350,6 +401,8 @@ func _make_collision() -> void:
         var box := BoxShape3D.new()
         box.size = Vector3((N-1)*CELL,0.30,(N-1)*CELL)
         base.shape = box
+        base.position.x = GRID_MIN.x + (N - 1) * CELL * 0.5
+        base.position.z = GRID_MIN.y + (N - 1) * CELL * 0.5
         base.position.y = BEDROCK_HEIGHT-0.15
         bedrock.add_child(base)
 
@@ -408,18 +461,160 @@ void fragment() {
     mm.mesh = clod
     granular.multimesh = mm
 
+# A soft rectangular blend around the compact working yard and the access road.
+# Coordinates are local to the earthworks node, so moving the sandbox site
+# does not move its material transitions relative to the work benches.
+func _soft_rect_cover(x: float, z: float, bounds: Rect2, feather: float) -> float:
+    var edge := minf(minf(x - bounds.position.x, bounds.end.x - x),
+        minf(z - bounds.position.y, bounds.end.y - z))
+    var t := clampf((edge + feather) / maxf(2.0 * feather, 0.001), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+func _dirt_zone_cover(x: float, z: float) -> float:
+    var yard := _soft_rect_cover(x, z, Rect2(-29.0, -29.0, 58.0, 58.0), 5.0)
+    var access := _soft_rect_cover(x, z, Rect2(-5.8, 8.0, 12.0, 48.0), 4.0)
+    var clay_work := _soft_rect_cover(x, z, Rect2(17.0, -15.0, 38.0, 70.0), 5.0)
+    return maxf(yard, maxf(access, clay_work))
+
+func _grass_cover(i: int, j: int, id: int, normal: Vector3) -> float:
+    if _soil_type(i, j) != "topsoil" or normal.y < 0.94:
+        return 0.0
+    if height_values[id] < BASE_HEIGHT - 0.055 or \
+            height_values[id] > BASE_HEIGHT + 0.045 or loose_depth[id] > 0.012 or \
+            track_rut_depth[id] > 0.008:
+        return 0.0
+    var point := _grid_local(i, j)
+    return 1.0 - _dirt_zone_cover(point.x, point.y)
+
 # The colour of one cell: soil type, how steep it is, and a little variation
 # so a flat bank is not one flat tone. Pulled out of the rebuild loop so the
 # chunk version and any future one cannot drift apart.
 func _cell_colour(i: int, j: int, id: int, normal: Vector3) -> Color:
     var tint: Color = SOIL_TYPES[_soil_type(i, j)]["tint"]
+    var grass_cover := _grass_cover(i, j, id, normal)
+    if grass_cover > 0.0:
+        tint = Color("#789354").lerp(tint, 1.0 - grass_cover)
     var steepness: float = 1.0 - normal.y
     var band: float = 0.035 * sin(height_values[id] * 15.0)
     var mottling: float = 0.045 * sin(float(i) * 1.83 + float(j) * 2.31)
     if material_ids[id] == 1 and steepness > 0.18:
         tint = tint.darkened(clampf(0.10 + steepness * 0.35, 0, 0.39))
+    # Compacted, damp-looking soil reads darker than the loose shoulder. The
+    # colour follows the actual deformation, so new treads blend into the
+    # same terrain mesh and update with its normals.
+    var rut_limit := float(TRACK_RUT_LIMIT_M.get(_soil_type(i, j), 0.08))
+    var rut_tint := clampf(track_rut_depth[id] / maxf(rut_limit, 0.001), 0.0, 1.0)
+    tint = tint.darkened(rut_tint * 0.14)
     return tint.lightened(maxf(0.0, band + mottling)).darkened(
         maxf(0.0, -band - mottling))
+
+func track_grip_factor(world_pos: Vector3) -> float:
+    if not material_mechanics or not has_position(world_pos):
+        return 1.0
+    var cell := _index_from_world(world_pos)
+    var id := _idx(cell.x, cell.y)
+    var kind := _soil_type(cell.x, cell.y)
+    var rut_limit := float(TRACK_RUT_LIMIT_M.get(kind, 0.08))
+    var rut := clampf(track_rut_depth[id] / maxf(rut_limit, 0.001), 0.0, 1.0)
+    var loose := clampf(loose_depth[id] / 0.16, 0.0, 1.0)
+    return clampf(1.0 - rut * 0.25 - loose * 0.12, 0.62, 1.0)
+
+# Sink the crawler's tread through the same mutable soil used by the bucket.
+# The deformation advances with travel distance, is pressure- and slip-scaled,
+# transfers material into low shoulders, and has a material-specific depth
+# limit. No soil is added to the bucket and the column inventories remain
+# conserved.
+func deform_track_sweep(previous: Transform3D, current: Transform3D,
+        track_width_m: float, track_length_m: float, pressure_kpa: float,
+        slip_ratio: float) -> float:
+    if not material_mechanics or columns.size() != N * N or pressure_kpa < 8.0:
+        return 0.0
+    var candidates: Dictionary = {}
+    var right := current.basis.x.normalized()
+    var pressure_scale := clampf(pressure_kpa / 34.0, 0.40, 1.35)
+    var slip_scale := 1.0 + clampf(slip_ratio, 0.0, 1.2) * 1.25
+    var z := -track_length_m * 0.5
+    while z <= track_length_m * 0.5 + 0.001:
+        for side in [-1.0, 1.0]:
+            var local := Vector3(0.86 * side, 0.23, z)
+            var start: Vector3 = previous * local
+            var finish: Vector3 = current * local
+            var travel := Vector2(finish.x - start.x, finish.z - start.z).length()
+            if travel < 0.001:
+                continue
+            var steps := maxi(1, int(ceil(travel / (CELL * 0.45))))
+            var pass_fraction := minf(1.0, travel / CELL)
+            var base_sink := TRACK_RUT_PER_CELL_M * pressure_scale * slip_scale * pass_fraction
+            for step in range(steps + 1):
+                var centre := start.lerp(finish, float(step) / float(steps))
+                for across in [-0.18, 0.0, 0.18]:
+                    var point: Vector3 = centre + right * across
+                    if not has_position(point):
+                        continue
+                    var ground_y := surface_height(point)
+                    if point.y - ground_y > 0.32 or ground_y - point.y > 0.18:
+                        continue
+                    var cell := _index_from_world(point)
+                    var id := _idx(cell.x, cell.y)
+                    var kind := _soil_type(cell.x, cell.y)
+                    var softness: float = float({"topsoil":1.0, "clay":0.76,
+                        "gravel":0.40, "rock":0.0}.get(kind, 0.0))
+                    if softness <= 0.0:
+                        continue
+                    var limit := float(TRACK_RUT_LIMIT_M.get(kind, 0.04))
+                    var rut_room := maxf(0.0, limit - track_rut_depth[id])
+                    var sink := minf(base_sink * softness, rut_room)
+                    if sink <= 0.00002:
+                        continue
+                    var record: Dictionary = candidates.get(id, {})
+                    if float(record.get("sink", 0.0)) < sink:
+                        candidates[id] = {"sink":sink,"side":side}
+        z += 0.15
+    var moved := 0.0
+    for id_value in candidates:
+        var id := int(id_value)
+        var record: Dictionary = candidates[id]
+        var area := CELL * CELL
+        var max_bulk := maxf(0.0, height_values[id] - (BEDROCK_HEIGHT + 0.08)) * area
+        var amount := minf(float(record["sink"]) * area, max_bulk)
+        amount = minf(amount, columns[id].volume() * 0.08)
+        if amount <= 0.000001:
+            continue
+        var i := id % N
+        var j := id / N
+        var centre: Vector3 = _world_at(i, j)
+        var outboard := right * float(record["side"])
+        var shoulder_offset := outboard * (track_width_m * 0.5 + CELL * 1.10)
+        var inner_world := centre - shoulder_offset
+        var outer_world := centre + shoulder_offset
+        if not has_position(inner_world) or not has_position(outer_world):
+            continue
+        var inner_cell := _index_from_world(inner_world)
+        var outer_cell := _index_from_world(outer_world)
+        var inner_id := _idx(inner_cell.x, inner_cell.y)
+        var outer_id := _idx(outer_cell.x, outer_cell.y)
+        if inner_id == id or outer_id == id or inner_id == outer_id:
+            continue
+        var displaced := columns[id].split(amount)
+        var half_volume := displaced.volume() * 0.5
+        var inner_piece := displaced.split(half_volume)
+        var inner_volume := inner_piece.volume()
+        var outer_volume := displaced.volume()
+        columns[inner_id].absorb(inner_piece)
+        columns[outer_id].absorb(displaced)
+        _sync_column(id)
+        _sync_column(inner_id)
+        _sync_column(outer_id)
+        var rut_depth := amount / area
+        track_rut_depth[id] = minf(float(TRACK_RUT_LIMIT_M.get(_soil_type(i, j), 0.04)),
+            track_rut_depth[id] + rut_depth)
+        loose_depth[inner_id] += inner_volume / area
+        loose_depth[outer_id] += outer_volume / area
+        moved += amount
+    if moved > 0.0:
+        terrain_dirty = true
+        terrain_revision += 1
+    return moved
 
 func _cell_normal(i: int, j: int) -> Vector3:
     var left_h := height_values[_idx(maxi(i - 1, 0), j)]
@@ -444,8 +639,8 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
     for j in range(j0, j1 + 1):
         for i in range(i0, i1 + 1):
             var id := _idx(i, j)
-            v.append(Vector3((i - HALF) * CELL, height_values[id],
-                (j - HALF) * CELL))
+            var grid_pos := _grid_local(i, j)
+            v.append(Vector3(grid_pos.x, height_values[id], grid_pos.y))
             var face := _cell_normal(i, j)
             normal.append(face)
             colour.append(_cell_colour(i, j, id, face))
@@ -456,6 +651,57 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var c: int = a + wide
             var d: int = c + 1
             triangles.append_array(PackedInt32Array([a, c, b, b, c, d]))
+    # Meadow blades are part of the editable terrain chunk. They are rebuilt
+    # with the surface, so topsoil cuts, spoil deposits and grading remove or
+    # regrow grass without leaving decorative plants hanging in the air.
+    for j in range(j0, j1):
+        for i in range(i0, i1):
+            var id := _idx(i, j)
+            var face := _cell_normal(i, j)
+            if _grass_cover(i, j, id, face) < 0.70:
+                continue
+            var hash := posmod(i * 73856093 + j * 19349663, 2147483647)
+            # Denser clumps, with varied curved blades, read as meadow grass
+            # at game distance instead of a field of identical triangle flags.
+            if hash % 5 != 0:
+                continue
+            var here := _grid_local(i, j)
+            var offset_x := (float(hash % 101) / 100.0 - 0.5) * CELL * 0.60
+            var offset_z := (float(posmod(hash * 17 + 31, 101)) / 100.0 - 0.5) * CELL * 0.60
+            var centre := Vector3(here.x + CELL * 0.5 + offset_x,
+                height_values[id] + 0.012, here.y + CELL * 0.5 + offset_z)
+            var blade_count := 3 + int(posmod(hash * 7 + 19, 3))
+            for blade_index in range(blade_count):
+                var seed := int(posmod(hash * (blade_index * 37 + 101) + 7919, 2147483647))
+                var azimuth := float(posmod(seed * 31 + 17, 6283)) * 0.001
+                var lean_axis := Vector3(cos(azimuth), 0.0, sin(azimuth))
+                var side_axis := Vector3(-lean_axis.z, 0.0, lean_axis.x)
+                var lean := lean_axis * (0.025 + float(posmod(seed * 13 + 9, 100)) * 0.00055)
+                lean += side_axis * (float(posmod(seed * 19 + 3, 81)) - 40.0) * 0.0008
+                var blade_height := 0.085 + float(posmod(seed * 29 + 7, 100)) * 0.00135
+                var blade_width := 0.010 + float(posmod(seed * 11 + 3, 30)) * 0.00045
+                var blade_base := centre + side_axis * (float(blade_index) - float(blade_count - 1) * 0.5) * 0.012
+                var mid_centre := blade_base + Vector3.UP * blade_height * 0.58 + lean * 0.42
+                var tip := blade_base + Vector3.UP * blade_height + lean
+                var left_base := blade_base - side_axis * blade_width
+                var right_base := blade_base + side_axis * blade_width
+                var left_mid := mid_centre - side_axis * blade_width * 0.58
+                var right_mid := mid_centre + side_axis * blade_width * 0.58
+                var vertex_start := v.size()
+                v.append_array(PackedVector3Array([
+                    left_base, right_base, left_mid, right_mid, tip]))
+                var blade_normal := side_axis.cross(Vector3.UP).normalized()
+                for _vertex in range(5):
+                    normal.append(blade_normal)
+                var base_colour: Color = [Color("#567842"), Color("#6f914a"),
+                    Color("#819b50")][int(posmod(seed, 3))]
+                colour.append_array(PackedColorArray([base_colour, base_colour,
+                    base_colour.lightened(0.06), base_colour.lightened(0.12),
+                    base_colour.lightened(0.20)]))
+                triangles.append_array(PackedInt32Array([
+                    vertex_start, vertex_start + 2, vertex_start + 1,
+                    vertex_start + 1, vertex_start + 2, vertex_start + 3,
+                    vertex_start + 2, vertex_start + 4, vertex_start + 3]))
     var node: MeshInstance3D = surface_chunks[cz * _chunks_across + cx]
     if triangles.is_empty():
         node.mesh = null
@@ -475,17 +721,31 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
 func _rebuild_terrain(budget := CHUNK_BUDGET) -> void:
     var done := 0
     var remaining := false
+    # Nearest first, and anything beyond the live radius waits.
+    #
+    # A dirty chunk on the far side of a 140 m field is ground nobody is
+    # looking at. Its mesh is stale and it STAYS marked, so it is rebuilt the
+    # moment a machine comes near; what it does not do is take one of the
+    # three rebuild slots from the trench being dug right now.
+    var queued: Array = []
     for cz in range(_chunks_across):
         for cx in range(_chunks_across):
             var slot := cz * _chunks_across + cx
             if _chunk_dirty[slot] == 0:
                 continue
-            if done >= budget:
+            var away := _chunk_distance(cx, cz)
+            if away > LIVE_RADIUS_M:
                 remaining = true
                 continue
-            _rebuild_chunk(cx, cz)
-            _chunk_dirty[slot] = 0
-            done += 1
+            queued.append([away, cx, cz, slot])
+    queued.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+    for entry in queued:
+        if done >= budget:
+            remaining = true
+            break
+        _rebuild_chunk(int(entry[1]), int(entry[2]))
+        _chunk_dirty[int(entry[3])] = 0
+        done += 1
     if _collision_dirty:
         PROBE.enter("    collision upload")
         height_shape.map_data = _collision_map
@@ -573,13 +833,15 @@ func bucket_display_kind() -> String:
 
 func has_position(world_pos: Vector3) -> bool:
     var p := to_local(world_pos)
-    var bound := HALF * CELL - CELL
-    return absf(p.x) <= bound and absf(p.z) <= bound
+    var max_x := GRID_MIN.x + (N - 1) * CELL
+    var max_z := GRID_MIN.y + (N - 1) * CELL
+    return p.x >= GRID_MIN.x and p.x <= max_x and p.z >= GRID_MIN.y and p.z <= max_z
 
 func _index_from_world(pos: Vector3) -> Vector2i:
     var p := to_local(pos)
-    return Vector2i(clampi(int(round(p.x / CELL)) + HALF, 0, N - 1),
-        clampi(int(round(p.z / CELL)) + HALF, 0, N - 1))
+    return Vector2i(
+        clampi(int(round((p.x - GRID_MIN.x) / CELL)), 0, N - 1),
+        clampi(int(round((p.z - GRID_MIN.y) / CELL)), 0, N - 1))
 
 func surface_height(world_pos: Vector3) -> float:
     var coordinates := _index_from_world(world_pos)
@@ -631,6 +893,64 @@ func cut_sweep(start: Vector3, finish: Vector3, tool_width_m: float,
         bucket_room_m3: float) -> Dictionary:
     # Compatibility entry point for controlled standalone fixtures.
     return commit_cut(propose_cut(start,finish,tool_width_m,bucket_room_m3),INF,INF)
+
+# The bucket shell may press, smear and smooth the surface, but this operation
+# never adds material to the bucket. It transfers a small amount between
+# neighbouring surface columns along the contact path, conserving the soil
+# batch and its water while forming a low, loose displacement ahead of the tool.
+func displace_surface_sweep(start: Vector3, finish: Vector3,
+        tool_width_m: float, max_transfer_m3: float) -> float:
+    if not material_mechanics or max_transfer_m3 <= 0.0:
+        return 0.0
+    var horizontal := Vector2(finish.x - start.x, finish.z - start.z)
+    var distance := horizontal.length()
+    if distance < 0.002:
+        return 0.0
+    var direction := Vector3(horizontal.x / distance, 0.0, horizontal.y / distance)
+    var lateral := Vector3(-direction.z, 0.0, direction.x)
+    var samples := maxi(1, int(ceil(distance / (CELL * 0.75))))
+    var side_steps := maxi(1, int(ceil(tool_width_m / (CELL * 1.5))))
+    var moved := 0.0
+    for sample in range(samples + 1):
+        var t := float(sample) / float(samples)
+        var centre := start.lerp(finish, t)
+        for side in range(-side_steps, side_steps + 1):
+            if moved >= max_transfer_m3:
+                break
+            var source_world := centre + lateral * float(side) * CELL * 0.72
+            var contact_depth := surface_height(source_world) - centre.y
+            if contact_depth < -0.04 or contact_depth > 0.13:
+                continue
+            var dest_world := source_world + direction * CELL
+            if not has_position(source_world) or not has_position(dest_world):
+                continue
+            var source_cell := _index_from_world(source_world)
+            var dest_cell := _index_from_world(dest_world)
+            var source_id := _idx(source_cell.x, source_cell.y)
+            var dest_id := _idx(dest_cell.x, dest_cell.y)
+            if source_id == dest_id or columns[source_id].volume() <= 1e-8:
+                continue
+            var height_difference := height_values[source_id] - height_values[dest_id]
+            if height_difference <= 0.012:
+                continue
+            var parcel_m3 := minf(max_transfer_m3 - moved,
+                minf(columns[source_id].volume() * 0.06,
+                    height_difference * CELL * CELL * 0.12))
+            if parcel_m3 <= 1e-8:
+                continue
+            var parcel: MaterialBatch = columns[source_id].split(parcel_m3)
+            columns[dest_id].absorb(parcel)
+            track_rut_depth[dest_id] = maxf(0.0,
+                track_rut_depth[dest_id] - parcel_m3 / (CELL * CELL))
+            _sync_column(source_id)
+            _sync_column(dest_id)
+            moved += parcel_m3
+        if moved >= max_transfer_m3:
+            break
+    if moved > 0.0:
+        terrain_dirty = true
+        terrain_revision += 1
+    return moved
 
 func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
         bucket_room_m3: float) -> Dictionary:
@@ -733,6 +1053,8 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
             extracted.loosen()
             loose += extracted.volume()
             (sink if sink != null else bucket_inventory).absorb(extracted)
+            track_rut_depth[id] = maxf(0.0,
+                track_rut_depth[id] - amount / (CELL * CELL))
             _sync_column(id)
         else:
             _set_height(id, height_values[id] - amount / (CELL * CELL))
@@ -862,6 +1184,73 @@ func register_container(node: Node3D, size: Vector3, centre: Vector3) -> int:
         "inventory":BATCH.new()})
     return containers.size()-1
 
+# What a container is holding, for drawing it. The mixture model banks as
+# clay or gravel, so this is the nearer of the two rather than the layer it
+# was cut from - a tray is filled from several places and ends up a mix.
+# Puts a saved site back.
+#
+# The columns are re-banked from the restored heights rather than restored
+# themselves - see site_memory.gd for why - so the mass ledger is re-based
+# here too. Everything downstream is marked dirty through the normal path, so
+# the surface, the collision map and the stability sweep all pick it up
+# exactly as they would after a cut.
+# Puts the ground back the way it ships, discarding everything dug.
+func reset_ground() -> void:
+    _initialise_data()
+    if material_mechanics:
+        columns.clear()
+        for id in range(N * N):
+            columns.append(BATCH.bank(BANKED_AS[KIND_ORDER[material_ids[id]]],
+                maxf(0.0, height_values[id] - BEDROCK_HEIGHT) * CELL * CELL))
+        initial_mass = mass_totals()
+    mobile.clear()
+    mobile_dirty = true
+    for id in range(N * N):
+        _collision_map[id] = height_values[id] / CELL
+    _ground_m3 = measure_ground_volume_m3()
+    initial_ground_m3 = _ground_m3
+    extracted_total_m3 = 0.0
+    deposited_total_m3 = 0.0
+    offsite_m3 = 0.0
+    bucket_inventory = BATCH.new()
+    offsite_inventory = BATCH.new()
+    bucket_kinds.clear()
+    _chunk_dirty.fill(1)
+    _collision_dirty = true
+    terrain_revision += 1
+    _rebuild_terrain(_chunks_across * _chunks_across)
+
+func restore_ground(heights: PackedFloat32Array, materials: PackedByteArray,
+        loose: PackedFloat32Array) -> void:
+    for id in range(N * N):
+        material_ids[id] = materials[id]
+        loose_depth[id] = loose[id]
+        if material_mechanics:
+            columns[id] = BATCH.bank(BANKED_AS[KIND_ORDER[materials[id]]],
+                maxf(0.0, heights[id] - BEDROCK_HEIGHT) * CELL * CELL)
+        _set_height(id, heights[id])
+    _ground_m3 = measure_ground_volume_m3()
+    initial_ground_m3 = _ground_m3
+    extracted_total_m3 = 0.0
+    deposited_total_m3 = 0.0
+    offsite_m3 = 0.0
+    bucket_inventory = BATCH.new()
+    offsite_inventory = BATCH.new()
+    bucket_kinds.clear()
+    if material_mechanics:
+        initial_mass = mass_totals()
+    _chunk_dirty.fill(1)
+    _collision_dirty = true
+    terrain_dirty = true
+    terrain_revision += 1
+    _rebuild_terrain(_chunks_across * _chunks_across)
+
+func container_kind(index: int) -> String:
+    if index < 0 or index >= containers.size():
+        return "gravel"
+    var store: MaterialBatch = containers[index]["inventory"]
+    return "clay" if store.kind() == "clay" else "gravel"
+
 func container_volume_m3(index: int) -> float:
     if index < 0 or index >= containers.size(): return 0.0
     return float(containers[index]["inventory"].volume())
@@ -902,6 +1291,8 @@ func _deposit_particle(p: Dictionary) -> void:
         if material_mechanics:
             # Height and material ID are derived from the column inventory.
             columns[id].absorb(p["batch"])
+            track_rut_depth[id] = maxf(0.0,
+                track_rut_depth[id] - volume / (CELL * CELL))
             _sync_column(id)
         else:
             _set_height(id, height_values[id] + volume / (CELL * CELL))
@@ -1058,7 +1449,14 @@ func _slump_work() -> PackedInt32Array:
         _slump_flag[id] = 0
         work.append(id)
     for _n in range(SWEEP_SLICE):
-        work.append(_sweep_cursor)
+        # The background sweep is insurance against a missed mark, and only
+        # ground somebody is near needs that insurance promptly. Cells out in
+        # the far field are skipped rather than tested; the cursor still
+        # walks past them, so when a machine arrives they come straight back
+        # into the rotation.
+        var at := _grid_local(_sweep_cursor % N, _sweep_cursor / N)
+        if _focus_distance(at) <= LIVE_RADIUS_M:
+            work.append(_sweep_cursor)
         _sweep_cursor = (_sweep_cursor + 1) % (N * N)
     return work
 
@@ -1140,6 +1538,8 @@ func _slump(dt: float) -> void:
             piece.loosen()
             arrived = piece.volume()/(CELL*CELL)
             columns[receiver].absorb(piece)
+            track_rut_depth[receiver] = maxf(0.0,
+                track_rut_depth[receiver] - arrived)
             _sync_column(donor)
             _sync_column(receiver)
         else:

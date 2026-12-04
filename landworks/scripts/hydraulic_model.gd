@@ -6,7 +6,7 @@ extends RefCounted
 
 const MAIN_PUMP_FLOW_LPM := 144.0
 const MAIN_RELIEF_MPA := 29.4
-const ENGINE_HYDRAULIC_KW := 45.0  # provisional net power to oil
+const ENGINE_HYDRAULIC_KW := 55.0  # gameplay tuned net power to oil
 const CIRCUIT_FLOW_LPM := {"boom": 78.0, "stick": 63.0, "bucket": 47.0}
 # The speed each circuit's rated flow buys. These must match the joints' own
 # ceilings: when they were lower, a single full-speed command over-requested

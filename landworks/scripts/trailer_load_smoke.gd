@@ -75,6 +75,23 @@ func _run() -> void:
 			% [caught, tipped])
 	print("TRAILER_LOAD released_m3=%.3f caught_m3=%.3f" % [tipped, caught])
 
+	# 2b. The load must be VISIBLE, not merely counted.
+	#
+	# The tray has counted what lands in it since containers were added and
+	# nothing ever drew it, so tipping a bucket in put the number up and left
+	# the tray looking empty. Every check above would pass with nothing
+	# drawn at all, which is exactly what shipped.
+	var shown: MeshInstance3D = world.rig_visuals.tray_load
+	check(is_instance_valid(shown), "The tray has no load visual")
+	if is_instance_valid(shown):
+		check(shown.visible and shown.mesh != null,
+			"The tray holds %.3f m3 and shows nothing" % caught)
+		var heap: AABB = shown.mesh.get_aabb() if shown.mesh != null else AABB()
+		check(heap.size.y > 0.02,
+			"The drawn load is %.3f m deep, which is not a pile" % heap.size.y)
+		print("TRAILER_VISIBLE_LOAD shown=", shown.visible,
+			" heap_size=", str(heap.size.snappedf(0.01)))
+
 	# 3. Raise the bin. The gate must fall open, and the load must leave.
 	var held_before: float = world.earth.container_volume_m3(world.trailer_bin)
 	var widest := 0.0

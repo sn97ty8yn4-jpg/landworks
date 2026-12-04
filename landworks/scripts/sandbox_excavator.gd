@@ -4,6 +4,7 @@
 extends "res://landworks/scripts/excavator_work_lab.gd"
 
 const INPUTS = preload("res://landworks/scripts/machine_input.gd")
+const BUCKET_LIFT_EYE := Vector3(0.0, 0.22, -0.30)
 
 var operated := false
 # Which international control pattern the levers follow. ISO, the default,
@@ -109,10 +110,13 @@ func _control_aux(_delta: float) -> void:
         if is_instance_valid(dozer_blade) else 0.0)
 
 func hook_point() -> Vector3:
-    return bucket.to_global(BUCKET_TIP)
+    # Lift from a reinforced eye on the bucket heel, not from the cutting
+    # teeth. Keeping the load inside the bucket pivot's leverage also makes a
+    # suspended block behave like a real lifted load rather than a long pry bar.
+    return bucket.to_global(BUCKET_LIFT_EYE)
 
-# Called every tick with the loose loads. The strap takes hold on its own once
-# the tooth is in the capture zone and nearly at rest against the load.
+# Called every tick with the loose loads. The chain catches when the heel eye
+# is in the capture zone and nearly at rest against a load.
 func update_strap(candidates: Array) -> void:
     if strap == null:
         return
@@ -120,7 +124,15 @@ func update_strap(candidates: Array) -> void:
     for body in candidates:
         if not is_instance_valid(body) or body == undercarriage or body == upper:
             continue
-        targets.append({"body":body,"point":body.global_position})
+        var pickup_points: Array = body.get_meta("coupler_points", [])
+        if pickup_points.is_empty():
+            targets.append({"body":body,"point":body.global_position,
+                "local":Vector3.ZERO})
+        else:
+            for local_point in pickup_points:
+                var local: Vector3 = Vector3(local_point)
+                targets.append({"body":body,
+                    "point":body.to_global(local),"local":local})
     strap.update_capture(hook_point(),bucket,targets)
 
 func toggle_hook(candidates: Array[RigidBody3D]) -> String:
@@ -148,6 +160,25 @@ func _ready() -> void:
     # The playable machine carries the modelled king post and dozer blade.
     fit_blade_and_offset = true
     _build_machine()
+    # The playable machine has the full hydraulic supply available to its
+    # single-axis controls. The lab defaults made the boom and stick take
+    # longer to respond than the rigged machine needs; shared flow still
+    # slows them when several services are worked together.
+    hinges["boom"]["max_speed"] = 1.00
+    hinges["stick"]["max_speed"] = 1.25
+    # The shared lab rig reduces motor torque while a service is stalled, to
+    # protect its measured test linkage. In the player machine this made a
+    # planted, loaded bucket unable to break free. Keep the same soil forces,
+    # but let the sandbox use the hydraulic relief ceiling much more fully.
+    stalled_torque_fraction_override = 0.82
+    torque_limit_overrides = {"boom": 100000.0, "stick": 58000.0}
+    # Steel digging edges do not rebound off compacted ground. Keep the
+    # physical bucket contact overdamped so soil reaction controls response.
+    var bucket_contact := PhysicsMaterial.new()
+    bucket_contact.friction = 0.82
+    bucket_contact.rough = true
+    bucket_contact.bounce = 0.0
+    bucket.physics_material_override = bucket_contact
     target_angles["blade"] = 0.0
     target_angles["offset"] = 0.0
     # Lifting strap: forgiving to line up with, released on command.
@@ -164,6 +195,24 @@ func _ready() -> void:
     # still arms it on demand for an operator who wants to insist.
     strap.start_disarmed = true
     add_child(strap)
+    # The chain hooks at the reinforced heel eye, above the shell and close to
+    # the bucket pivot. The cutting edge remains clear for digging.
+    var hook_eye := TorusMesh.new()
+    hook_eye.inner_radius = 0.030
+    hook_eye.outer_radius = 0.048
+    hook_eye.rings = 16
+    hook_eye.ring_segments = 8
+    var hook_visual := MeshInstance3D.new()
+    hook_visual.name = "Bucket_Heel_Lift_Eye"
+    hook_visual.mesh = hook_eye
+    hook_visual.position = BUCKET_LIFT_EYE
+    var hook_material := StandardMaterial3D.new()
+    hook_material.resource_name = "Bucket_Hook_Steel"
+    hook_material.albedo_color = Color("#747a78")
+    hook_material.metallic = 0.66
+    hook_material.roughness = 0.42
+    hook_visual.material_override = hook_material
+    bucket.add_child(hook_visual)
     # The older laboratory proxy reached down from a roof-height boom pin.
     # With the real sandbox pin lower, keep ground contact at the visible
     # bucket lip instead of retaining a hidden 1.2m-wide pushing block.
@@ -241,7 +290,8 @@ func _physics_process(delta: float) -> void:
             float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_X))
             + pad_value("arm"), -1.0, 1.0)
         var right_hand := clampf(
-            float(Input.is_key_pressed(KEY_KP_8)) - float(Input.is_key_pressed(KEY_KP_2))
+            float(Input.is_key_pressed(KEY_KP_8) or Input.is_key_pressed(KEY_8))
+            - float(Input.is_key_pressed(KEY_KP_2) or Input.is_key_pressed(KEY_2))
             + pad_value("boom"), -1.0, 1.0)
         # The older single-purpose keys stay bound to their own service, so they
         # mean the same thing whichever pattern is selected.
@@ -254,8 +304,10 @@ func _physics_process(delta: float) -> void:
         stick_cmd = clampf((right_hand if sae_pattern else left_hand)
             + legacy_stick, -1.0, 1.0)
         bucket_cmd = clampf(
-            float(Input.is_key_pressed(KEY_KP_4) or Input.is_key_pressed(KEY_P)) -
-            float(Input.is_key_pressed(KEY_KP_6) or Input.is_key_pressed(KEY_SEMICOLON))
+            float(Input.is_key_pressed(KEY_KP_4) or Input.is_key_pressed(KEY_4)
+                or Input.is_key_pressed(KEY_P)) -
+            float(Input.is_key_pressed(KEY_KP_6) or Input.is_key_pressed(KEY_6)
+                or Input.is_key_pressed(KEY_SEMICOLON))
             + pad_value("bucket"), -1.0, 1.0)
         slew_cmd = clampf(
             float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)) +
@@ -312,8 +364,10 @@ func _physics_process(delta: float) -> void:
     # Clamp against the band the joint itself enforces. These used to be typed
     # out again here, and because the stops were being set in a different frame
     # the levers could ask for angles that did not physically exist.
-    _advance_target("boom", boom_cmd * delta * 0.62)
-    _advance_target("stick", stick_cmd * delta * 0.70)
+    # Move the lever targets ahead quickly enough to use the playable motor
+    # speed limits. The lead cap and hydraulic flow sharing remain in force.
+    _advance_target("boom", boom_cmd * delta * 1.20)
+    _advance_target("stick", stick_cmd * delta * 1.40)
     # Negated: curl is the NEGATIVE direction at this joint, while every
     # control that works it — keypad 4, P, and the pad stick pushed left — is
     # labelled as curling. Without this the bucket dumped when asked to curl,

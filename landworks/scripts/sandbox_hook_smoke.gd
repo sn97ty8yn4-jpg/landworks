@@ -15,8 +15,8 @@ func _run(sandbox: Node3D) -> void:
     # hook. Being attachable does not imply the arm has sufficient lifting torque.
     # Hook smoke separately stages a load within capture range. The playable
     # entry lane is left clear of the permanent 1500kg sandbox crate.
-    sandbox.digger.test_mass.global_position = sandbox.digger.bucket.to_global(
-        sandbox.digger.BUCKET_TIP) + Vector3.DOWN * 0.50
+    sandbox.digger.test_mass.global_position = sandbox.digger.hook_point() \
+        + Vector3.DOWN * 0.50
     var status: String = sandbox.digger.toggle_hook(sandbox.props)
     if not is_instance_valid(sandbox.digger.load_hook_joint):
         push_error("SANDBOX_HOOK_FAIL: " + status)

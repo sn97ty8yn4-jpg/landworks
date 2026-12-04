@@ -62,6 +62,55 @@ func _exercise() -> void:
 			if span.length() > 0.01:
 				worst_aim = maxf(worst_aim,
 					absf(barrel.global_basis.x.normalized().dot(span.normalized())-1.0))
+	# The bucket guide rods must stay on both live pin centres at every pose,
+	# and their rendered cylinders must actually reach those pins.
+	# Aim the art from the transforms as they are RIGHT NOW, immediately
+	# before measuring it.
+	#
+	# Without this the check was reading a frame phase rather than the
+	# linkage: the art places the pins from body transforms as they were when
+	# its callback ran, the bodies then move, and the gap that is left is how
+	# far the bucket travelled in between - a bit-identical 8.8 mm on both
+	# sides, every run. That is not a detached link, and the question worth
+	# asking is whether the placement maths puts the rod on the pins.
+	rig._aim_cylinders()
+	if rig.linkage_members.size() != 2:
+		errors.append("Expected two bucket guide links, got %d" % rig.linkage_members.size())
+	else:
+		var guide_centres: Array[Vector3] = []
+		for member in rig.linkage_members:
+			var anchor: Node3D = member["anchor"]
+			var target: Node3D = member["target"]
+			var start_pin: Node3D = member["pin_a"]
+			var end_pin: Node3D = member["pin_b"]
+			var side: float = float(member["side"])
+			var lateral: Vector3 = digger.bucket.global_basis.x.normalized() * side * 0.115
+			guide_centres.append(start_pin.global_position)
+			if start_pin.global_position.distance_to(anchor.global_position + lateral) > 0.005:
+				errors.append("Bucket link left its arm pivot")
+			var knuckle_gap: float = end_pin.global_position.distance_to(
+				target.global_position + lateral)
+			var pivot_gap: float = start_pin.global_position.distance_to(
+				anchor.global_position + lateral)
+			print("LINKAGE side=", side, " pivot_gap_m=", pivot_gap,
+				" knuckle_gap_m=", knuckle_gap,
+				" assumed_lateral_m=", lateral.length())
+			if knuckle_gap > 0.005:
+				errors.append("Bucket link left its bucket knuckle")
+			var sleeve: MeshInstance3D = member["sleeve"]
+			var slider: MeshInstance3D = member["slider"]
+			var sleeve_axis: Vector3 = sleeve.global_basis.y.normalized()
+			var sleeve_half: float = (sleeve.mesh as CylinderMesh).height * 0.5
+			var slider_axis: Vector3 = slider.global_basis.y.normalized()
+			var slider_half: float = (slider.mesh as CylinderMesh).height * 0.5
+			var sleeve_gap := (sleeve.global_position - sleeve_axis * sleeve_half).distance_to(start_pin.global_position)
+			var slider_gap := (slider.global_position + slider_axis * slider_half).distance_to(end_pin.global_position)
+			if sleeve_gap > 0.02:
+				errors.append("Bucket link sleeve is detached from its arm pin")
+			if slider_gap > 0.02:
+				errors.append("Bucket link slider is detached from its knuckle pin")
+		if guide_centres[0].distance_to(guide_centres[1]) < 0.20:
+			errors.append("Bucket guide links are not spread across the bucket width")
 	if worst_pin > 0.005:
 		errors.append("A cylinder drifted off its pin")
 	if worst_aim > 0.0005:

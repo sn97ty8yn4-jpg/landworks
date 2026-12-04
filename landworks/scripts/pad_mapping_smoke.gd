@@ -40,6 +40,8 @@ func _run() -> void:
 	# 1. The shipped defaults must cover every control the setup screen walks,
 	# or a fresh install would have something silently unbound.
 	var shipped: Dictionary = PAD.defaults()
+	check(PAD.PROFILE_VERSION == 3,
+		"Older saved pad profiles can still override the requested Switch defaults")
 	for action in PAD.ACTIONS:
 		check(shipped.has(str(action["id"])),
 			"No default binding for %s" % str(action["id"]))
@@ -97,6 +99,8 @@ func _run() -> void:
 		"Reverse is not on L and R")
 	check(int(shipped["reset_machines"]["button"]) == JOY_BUTTON_START,
 		"Reset is not on the plus button")
+	check(int(shipped["swap_machine"]["button"]) == JOY_BUTTON_BACK,
+		"Changing machine is not on the minus button")
 
 	# 1d. Nothing in the playable sandbox may read the pad directly.
 	#
@@ -129,6 +133,23 @@ func _run() -> void:
 				"%s reads the pad directly with %s" % [path.get_file(),
 				forbidden])
 	print("PAD_ROUTING every sandbox control goes through the bindings")
+
+	# 1e. The on-screen help must describe the layout that is actually bound.
+	#
+	# The bindings and the help text are written in different files and drifted
+	# apart: the pad was rebound to Plus=reset while the F1 panel and the play
+	# notes still told the player Plus switched machines and Home restored
+	# them. A control list that lies is worse than none.
+	var help := FileAccess.get_file_as_string(
+		"res://landworks/scripts/sandbox_world.gd")
+	var plus_is_reset: bool = int(shipped["reset_machines"]["button"]) == JOY_BUTTON_START
+	if plus_is_reset:
+		check(help.contains("Plus (+): reset"),
+			"Plus resets the machines but the help panel does not say so")
+		check(not help.contains("Home: restore"),
+			"The help panel still offers Home as the restore button")
+	check(help.contains("ZL / ZR: each track forward"),
+		"The help panel does not describe the track controls that are bound")
 
 	# 2. Each stick must work the service it was asked to, the way it was
 	# asked to. Held one at a time, so a crossed binding cannot hide.

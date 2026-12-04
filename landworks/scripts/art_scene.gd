@@ -5,14 +5,27 @@ extends Node3D
 
 const M = preload("res://landworks/scripts/mesh_factory.gd")
 const WORK_Z := -20.0
-# The dig pad in plan. Nothing decorative may be scattered inside it: the
-# ground there can be excavated ten metres down, and a tuft of grass or a
-# pebble left behind hangs in mid air over the hole.
-const PAD_MIN := Vector2(-27.0, -47.0)
-const PAD_MAX := Vector2(27.0, 7.0)
+const EARTH = preload("res://landworks/scripts/earthworks.gd")
+
+# The dig pad in plan, TAKEN FROM THE TERRAIN rather than typed here.
+#
+# Nothing decorative may be scattered inside it: that ground can be excavated
+# ten metres down, and a tuft of grass or a pebble left on it hangs in mid air
+# over the hole. These were hard-coded to the 54 m pad, and when the terrain
+# grew to 140 m the numbers stayed behind - so every bit of scatter between
+# the old edge and the new one was left standing on open dirt. Those are the
+# pale posts dotted across the work area.
+static func pad_min() -> Vector2:
+    return EARTH.GRID_MIN
+
+static func pad_max() -> Vector2:
+    var span: float = float(EARTH.N - 1) * EARTH.CELL
+    return EARTH.GRID_MIN + Vector2(span, span)
 
 static func _on_pad(x: float, z: float, margin := 0.0) -> bool:
-    return x > PAD_MIN.x - margin and x < PAD_MAX.x + margin         and z > PAD_MIN.y - margin and z < PAD_MAX.y + margin
+    var low := pad_min()
+    var high := pad_max()
+    return x > low.x - margin and x < high.x + margin         and z > low.y - margin and z < high.y + margin
 const BACKDROP = preload("res://landworks/scripts/landscape_backdrop.gd")
 
 var rng := RandomNumberGenerator.new()
@@ -26,15 +39,17 @@ var scenery_count := 0
 func _ready() -> void:
     rng.seed = 7100803
     _init_palette()
-    _painted_ground()
+    # The full-world mutable heightfield now supplies the visible meadow,
+    # bare work zones and cut soil. Static ground planes and grass instances
+    # would remain above excavations, so only the distant painted backdrop
+    # and fixed farm dressing are assembled here.
     var backdrop: Node3D = BACKDROP.new()
     backdrop.name = "OriginalIllustratedLandscape"
     add_child(backdrop)
     _farm_buildings()
     _wooden_fence()
-    _ground_detail()
     _digging_site_details()
-    print("LANDWORKS_ART_READY terrain=painted vegetation=instanced scenery=", scenery_count)
+    print("LANDWORKS_ART_READY terrain=mutable_full_world grass=terrain_mesh scenery=", scenery_count)
 
 func _init_palette() -> void:
     for id in ["grass", "grass_light", "grass_shadow", "earth", "earth_light",
@@ -120,7 +135,7 @@ func _painted_ground() -> void:
             var x1 := x0 + 140.0 / 48.0
             var z1 := z0 + 140.0 / 48.0
             var center := Vector2((x0+x1)*0.5, (z0+z1)*0.5)
-            var is_work := center.x > -28.0 and center.x < 28.0                 and center.y > -48.0 and center.y < 8.0
+            var is_work := _on_pad(center.x, center.y, 1.0)
             var is_road := absf(center.x - 0.2) < 5.8                 and center.y > -12.0 and center.y < 34.0
             var is_clay := center.x > 17.0 and center.x < 55.0                 and absf(center.y) < 35.0
             var c: Color = _p("earth").albedo_color if is_road or is_work else                 (_p("clay").albedo_color if is_clay else _p("grass").albedo_color)
@@ -161,7 +176,7 @@ void fragment() {
     vec2 uv = painted_world.xz;
     // Match the collision opening exactly; painted grass must not cover
     // the mutable surface or hide a trench below the original yard level.
-    if (abs(uv.x) < 27.0 && uv.y > -47.0 && uv.y < 7.0) {
+    if (uv.x > PAD_X0 && uv.x < PAD_X1 && uv.y > PAD_Z0 && uv.y < PAD_Z1) {
         discard;
     }
     float wash = sin(uv.x*0.31+cos(uv.y*0.22))*cos(uv.y*0.21);
@@ -171,6 +186,11 @@ void fragment() {
     ROUGHNESS = 1.0;
 }
 """
+    # The opening is punched where the terrain actually is, so the painted
+    # grass cannot be left covering ground that has grown past it.
+    var low := pad_min()
+    var high := pad_max()
+    brush.code = brush.code         .replace("PAD_X0", "%.3f" % low.x).replace("PAD_X1", "%.3f" % high.x)         .replace("PAD_Z0", "%.3f" % low.y).replace("PAD_Z1", "%.3f" % high.y)
     var surface := ShaderMaterial.new()
     surface.shader = brush
     node.material_override = surface
@@ -478,22 +498,12 @@ func _process(delta: float) -> void:
             cloud.position.x = -106.0
 
 func _digging_site_details() -> void:
-    # Stakes and track imprints are only meshes, so they cannot block entry
-    # or interfere with the excavation heightfield collision.
+    # Survey stakes frame the active excavation area. Track marks are created
+    # by the mutable soil simulation so the ground never shows stale, fixed
+    # placeholder imprints.
     for x in [-9.6, 9.6]:
         for z in [-22.2,-16.6,-10.9,-5.2,-1.0]:
             _box(self,Vector3(0.13,0.70,0.13),
                 Vector3(x,0.35,z),_p("timber"))
             _box(self,Vector3(0.24,0.10,0.24),
                 Vector3(x,0.68,z),_p("earth_light"))
-    for side in [-0.88,0.88]:
-        for i in range(21):
-            var z := -2.4 + float(i) * 0.27
-            _box(self,Vector3(0.41,0.011,0.13),
-                Vector3(side,0.025,z),_p("clay"))
-    # Wheel rut and compaction graphics along the loading approach.
-    for side in [-0.58,0.58]:
-        for i in range(50):
-            var z := 2.2 + float(i) * 0.30
-            _box(self,Vector3(0.27,0.006,0.16),
-                Vector3(side,0.022,z),_p("earth"))

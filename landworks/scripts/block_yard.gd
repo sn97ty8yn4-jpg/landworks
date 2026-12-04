@@ -294,6 +294,16 @@ func release(body: RigidBody3D, failure := true) -> int:
 # Used by the yard reset. Always a deliberate cut: the bodies are about to be
 # placed back by hand, and teleporting a pair that is still constrained to
 # each other is how you get a wall that explodes on reset.
+# Takes every block away, joints first. Used when a saved site is being put
+# back over whatever is currently standing.
+func clear_all() -> void:
+	release_all()
+	for block in blocks.duplicate():
+		if is_instance_valid(block):
+			block.queue_free()
+	blocks.clear()
+	_buckets.clear()
+
 func release_all() -> int:
 	var gone := locks.size()
 	for entry in locks:

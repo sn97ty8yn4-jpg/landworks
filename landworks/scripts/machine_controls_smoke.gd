@@ -136,12 +136,21 @@ func _run() -> void:
 	await _settle(240)
 	var after := _bearing(house, world.camera)
 	var drift: float = absf(angle_difference(after, before))
+	var peak_track_rut := 0.0
+	for depth in world.earth.track_rut_depth:
+		peak_track_rut = maxf(peak_track_rut, float(depth))
 	print("CAMERA machine_turned_rad=", String.num(turned, 3),
 		" view_drift_rad=", String.num(drift, 3))
+	print("TRACK_GROUND peak_rut_m=", String.num(peak_track_rut, 4),
+		" soil_mass_error_kg=", String.num(world.earth.mass_error_kg(), 6))
 	check(turned > 0.4, "Test fault: the machine did not turn far enough")
 	check(drift < 0.35,
 		"The camera does not follow the boom round: the view moved %.2f rad while the machine turned %.2f"
 			% [drift, turned])
+	check(peak_track_rut > 0.001,
+		"Powered track turning did not leave a persistent tread rut")
+	check(world.earth.mass_error_kg() < 0.001,
+		"Track soil displacement lost %.4f kg of material" % world.earth.mass_error_kg())
 
 	# 5. Which lever works which service, per the selected pattern. Driven
 	# through the scene's own input handling rather than read off the source.

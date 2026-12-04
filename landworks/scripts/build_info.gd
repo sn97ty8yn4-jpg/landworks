@@ -15,7 +15,11 @@ extends RefCounted
 # Bumped by hand for a release. project.godot carries the same string and
 # build_stamp_smoke holds the two together, because a version number copied
 # into two files drifts.
-const VERSION := "0.9.0"
+const VERSION := "0.9.3"
+# This source-only working revision has changes which are not committed, so
+# the Git SHA by itself intentionally remains the checkout's base commit.
+# Keep a visible marker in the window title and startup log to identify it.
+const PATCH_ID := "TRAYLOAD"
 const STAMP_PATH := "res://landworks/build_stamp.txt"
 
 # The short commit, e.g. "9b33c42", or "" if neither the repository nor a
@@ -58,10 +62,7 @@ static func source() -> String:
 static func describe() -> String:
 	var text := "Landworks v" + VERSION
 	var id := commit()
-	text += "  •  build " + (id if id != "" else "unknown")
-	var when := commit_date()
-	if when != "":
-		text += "  •  " + when
+	text += "  •  " + (id if id != "" else "unknown") + "+" + PATCH_ID
 	return text
 
 static func _git_dir() -> String:

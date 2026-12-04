@@ -4,6 +4,17 @@ const WORLD = preload("res://landworks/scenes/sandbox_world.tscn")
 var world: Node3D
 var maximum_gap := 0.0
 var maximum_speed := 0.0
+var maximum_shell_penetration := 0.0
+
+func shell_penetration() -> float:
+    var peak := 0.0
+    var width: float = world.digger.BUCKET_WIDTH * 0.43
+    for row in [Vector2(-0.68,-0.48),Vector2(-0.50,-0.37),Vector2(-0.32,-0.25)]:
+        for x in [-width,0.0,width]:
+            var point: Vector3 = world.digger.bucket.to_global(Vector3(x,row.y,row.x))
+            if world.earth.has_position(point):
+                peak=maxf(peak,float(world.earth.surface_height(point))-point.y)
+    return peak
 func _initialize() -> void: call_deferred("_run")
 func key(code: int, pressed: bool) -> void:
     var event := InputEventKey.new()
@@ -15,6 +26,7 @@ func exercise(codes: Array, frames: int, label: String) -> void:
     for frame in range(frames):
         await physics_frame
         var e = world.digger
+        maximum_shell_penetration=maxf(maximum_shell_penetration,shell_penetration())
         var gap: float = e.stick.to_global(Vector3(0,0,-e.STICK_LENGTH)).distance_to(e.bucket.global_position)
         maximum_gap = maxf(maximum_gap,gap)
         maximum_speed = maxf(maximum_speed,e.bucket.linear_velocity.length())
@@ -27,7 +39,8 @@ func exercise(codes: Array, frames: int, label: String) -> void:
     var e = world.digger
     var lip: Vector3 = e.bucket.to_global(e.BUCKET_TIP)
     print("PLAYER_DIG ",label," lip=",lip," ground=",world.earth.surface_height(lip),
-        " cut=",world.maximum_excavated_m3," gap=",maximum_gap," speed=",maximum_speed,
+        " cut=",world.maximum_excavated_m3," carried=",world.soil_bucket_m3,
+        " shell_pen_m=",maximum_shell_penetration," gap=",maximum_gap," speed=",maximum_speed,
         " targets=",e.target_angles)
 func _run() -> void:
     world = WORLD.instantiate()
@@ -41,6 +54,9 @@ func _run() -> void:
     await exercise([KEY_K],480,"lower")
     await exercise([KEY_L,KEY_P],240,"curl")
     await exercise([KEY_I],180,"lift")
-    var good: bool = world.maximum_excavated_m3 > 0.01 and maximum_gap < 0.04
+    var good: bool = world.maximum_excavated_m3 > 0.01 and maximum_gap < 0.04 \
+        and maximum_shell_penetration < 0.06 \
+        and world.soil_bucket_m3 > 0.15 \
+        and world.soil_bucket_m3 <= world.earth.MAX_BUCKET_M3 + 0.001
     print("PLAYABLE_DIG ","PASS" if good else "FAIL")
     quit(0 if good else 1)

@@ -11,6 +11,7 @@
 extends RefCounted
 
 const SAVE_PATH := "user://pad_bindings.cfg"
+const PROFILE_VERSION := 3
 # Hall-effect sticks do not wander, so this can be tighter than the 0.12 the
 # keyboard-era helper used, which makes slow, precise work possible.
 const DEADZONE := 0.06
@@ -82,6 +83,11 @@ static func defaults() -> Dictionary:
 		"couple": {"type": BIND_BUTTON, "button": JOY_BUTTON_B},
 		# Plus resets the machines; minus changes which one is in hand. Godot
 		# names these by position, so plus is START and minus is BACK.
+		#
+		# This was changed to Plus=switch / Home=reset in a parallel pass. It is
+		# back as asked for here, and Home is a poor home for anything essential
+		# in any case: the guide button is routinely swallowed by the OS or by
+		# Steam and never reaches the game.
 		"reset_machines": {"type": BIND_BUTTON, "button": JOY_BUTTON_START},
 		"swap_machine": {"type": BIND_BUTTON, "button": JOY_BUTTON_BACK},
 	}
@@ -155,6 +161,7 @@ func bind_axis(id: String, axis: int, pushed_value: float) -> void:
 
 func save() -> void:
 	var file := ConfigFile.new()
+	file.set_value("meta", "profile_version", PROFILE_VERSION)
 	for id in bindings:
 		file.set_value("pad", str(id), bindings[id])
 	if file.save(SAVE_PATH) == OK:
@@ -163,6 +170,10 @@ func save() -> void:
 func load_saved() -> void:
 	var file := ConfigFile.new()
 	if file.load(SAVE_PATH) != OK:
+		return
+	# Discard older profiles so stale trigger/stick or Plus/Minus
+	# assignment cannot override the agreed Switch-controller defaults.
+	if int(file.get_value("meta", "profile_version", 0)) != PROFILE_VERSION:
 		return
 	for id in file.get_section_keys("pad"):
 		var stored = file.get_value("pad", id)

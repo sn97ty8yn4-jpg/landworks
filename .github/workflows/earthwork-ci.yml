@@ -85,6 +85,11 @@ jobs:
           grep 'BLOCK_TRACTION PASS' ci-earthworks/traction.log
           timeout 200s godot --headless --path . --script res://landworks/scripts/trailer_load_smoke.gd 2>&1 | tee ci-earthworks/trailer.log
           grep 'TRAILER_LOAD PASS' ci-earthworks/trailer.log
+      - name: Test the starting block stock survives settling and restore
+        shell: bash
+        run: |
+          timeout 160s godot --headless --path . --script res://landworks/scripts/block_yard_stock_smoke.gd 2>&1 | tee ci-earthworks/stock.log
+          grep 'BLOCK_YARD_STOCK PASS' ci-earthworks/stock.log
       - name: Test the global machine reset
         shell: bash
         run: |

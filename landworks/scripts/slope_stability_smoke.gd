@@ -51,7 +51,15 @@ func _run() -> void:
     check(gravel.mass_error_kg() < 0.001,"Gravel failure lost mass")
     # Loose spoil cone on a level gravel pad: symmetric spread, no drift.
     var heap = _make(0)
-    var centre: int = heap.HALF*heap.N+heap.HALF
+    # The middle cell of the grid.
+    #
+    # This used to read heap.HALF, a constant that existed while the grid was
+    # centred on its own node. The grid has an explicit GRID_MIN origin now
+    # and HALF is gone, so this errored - and because the error aborted _run
+    # before it could reach quit(), the test did not fail, it HUNG, and the
+    # runner reported a two-minute timeout rather than a missing property.
+    var mid: int = int((heap.N - 1) / 2)
+    var centre: int = mid*heap.N+mid
     # 3x3 block of loose spoil about 1.4 m proud of the pad.
     for dj in [-1,0,1]:
         for di in [-1,0,1]:
@@ -72,12 +80,36 @@ func _run() -> void:
         sx += lift*float(id % heap.N)
         sz += lift*float(id / heap.N)
         w += lift
-    var drift := Vector2(sx/w-heap.HALF,sz/w-heap.HALF).length()
+    var drift := Vector2(sx/w-float(mid),sz/w-float(mid)).length()
     check(drift < 0.05,"Spoil heap drifted %.3f cells" % drift)
-    check(heap.height_values[centre] < heap_start*0.75,"Loose spoil did not run out")
+    # Ran to REPOSE, not down to a fixed fraction of where it started.
+    #
+    # This asked for the peak to fall below 75% of its starting height, which
+    # was a number grounded on the cell size of the day. Repose is an ANGLE:
+    # a coarser cell holds a taller step at the same angle, so widening the
+    # grid from 0.30 m to 0.45 m legitimately leaves the heap standing higher
+    # and the ratio failed on physics that was behaving correctly. The angle
+    # is what the pass is for, so the angle is what is checked, and it does
+    # not care what the cell measures.
+    var allowed: float = tan(deg_to_rad(float(
+        heap.SOIL_TYPES["gravel"]["repose_deg"]))) * heap.CELL
+    var steepest := 0.0
+    for j in range(1, heap.N - 1):
+        for i in range(1, heap.N - 1):
+            var id: int = j * heap.N + i
+            steepest = maxf(steepest, absf(heap.height_values[id]
+                - heap.height_values[id + 1]))
+            steepest = maxf(steepest, absf(heap.height_values[id]
+                - heap.height_values[id + heap.N]))
+    check(steepest <= allowed * 1.15,
+        "Loose spoil did not run out: steepest step %.3f m against %.3f m at repose"
+            % [steepest, allowed])
+    check(heap.height_values[centre] < heap_start,
+        "The spoil heap did not settle at all")
     check(heap.mass_error_kg() < 0.001,"Spoil spread lost mass")
     print("SLOPE_STABILITY clay_moved=",_moved(clay,c0)," gravel_moved=",_moved(gravel,g0),
-        " heap_drift=",drift," heap_peak=",heap.height_values[centre])
+        " heap_drift=",drift," heap_peak=",heap.height_values[centre],
+        " steepest_step_m=",steepest," repose_step_m=",allowed)
     for failure in failures: push_error(failure)
     print("SLOPE_STABILITY ","PASS" if failures.is_empty() else "FAIL")
     quit(0 if failures.is_empty() else 1)

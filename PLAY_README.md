@@ -32,8 +32,8 @@ this table is copied from it.
 | Cab or follow view | V (arrows or right-drag to look, Home to centre) |
 | Tractor: travel / steer | W, S / A, D |
 | Excavator arm (dipper) | W, X |
-| Excavator boom | keypad 8, 2 |
-| Excavator bucket | keypad 4, 6 |
+| Excavator boom | 8, 2 (number row or keypad), or I, K |
+| Excavator bucket | 4, 6 (number row or keypad), or P, ; |
 | Slew | A, D |
 | Boom offset | keypad 7, 9 |
 | Left / right track | arrow keys (hold Shift to reverse) |
@@ -50,7 +50,7 @@ this table is copied from it.
 | Swap ISO to SAE pattern | F6 |
 | Inspection view / old yard | F2 / F12 |
 
-The excavator ships on the **ISO** pattern.
+The sandbox opens on the excavator, using the **ISO** pattern. Press **Tab** to take control of the tractor. Press **G** near a block to arm the lifting chain; the HUD shows whether it is armed or holding a load. Press **G** again to release it.
 
 **Controls — gamepad (PowerA Wired Controller for Nintendo Switch 2)**
 
@@ -63,21 +63,27 @@ The excavator ships on the **ISO** pattern.
 | Blade, or tip the trailer on the tractor | D-pad up / down |
 | Boom offset | D-pad left / right |
 | Strap on the digger, hitch on the tractor | A |
-| Reset the machines | Plus |
-| Change machine | Minus |
+| Reset the machines | Small + button |
+| Change machine | Small - button |
 | Re-bind any of it | F7 |
 
 The tracks are on those four lower front controls and nowhere else. The
 sticks are the two work levers: left is arm and slew, right is boom and
 bucket. Neither stick drives the machine.
 
+The excavator bucket now carries up to 500 L. Its load display scales to the
+larger capacity. Distributed contact under the shell resists burial while the
+tooth edge cuts.
+
 Soil tips out when you turn the bucket over — there is no dump button on
 the pad.
 
 Drive the excavator forward onto the earth pad and scrape its bucket lip
 through a bank. The bucket must physically enter and move through soil.
-Watch the HUD's bucket volume and dump with R. The crate, log and blocks are
-free physics objects. The tractor tows a physically hitched loaded trailer.
+Repeated powered track passes now press shallow ruts into the pad and push
+small shoulders aside; disturbed soil gives the tracks less grip. Watch the
+HUD's bucket volume and dump with R. The crate, log and blocks are free physics
+objects. The tractor tows a physically hitched loaded trailer.
 
 This local integration has been exercised with Godot 4.6.3 on Windows:
 real Compatibility-renderer screenshots and Jolt integration checks.
@@ -94,18 +100,18 @@ and validation. Original Blender scenes are in the earlier detailed model pack.
 
 ## The dig site
 
-A 54 m square of ground in front of the yard that can be excavated 10 metres
-down — nine times the area of the old pad and over three times the depth.
-There are two stockpiles to load from, a bench along the far side to cut into,
-and a basin already open below grade.
+The whole 140 m playable yard is diggable, up to 10 metres deep. The 45 cm
+terrain grid is coarser than the old 54 m pad, but it lets you work across
+the meadow instead of stopping at a small excavation area. Grass grows from
+intact topsoil and is removed when the ground is cut; the bare yard and access
+route blend naturally into the surrounding meadow.
 
-What is under it changes with depth: topsoil for the first 350 mm, then clay,
-then gravel, then rock from about 6.4 m. Dig down and the face changes colour,
-what comes up in the bucket changes with it, and rock is where you stop — it
-is far harder than this machine can cut, so the bucket rides on it.
+Gravel and clay banks, stockpiles, a cuttable bench and a basin give you
+several starting earthmoving tasks. Strata change from topsoil through clay
+and gravel to rock. The terrain, collision and soil inventory all share the
+same editable ground.
 
-Details and the figures are in `docs/DIG_SITE.md`.
-
+Details, assumptions and known performance limits are in `docs/DIG_SITE.md`.
 ## Building with the site blocks
 
 A bay of interlocking concrete blocks sits on the yard side of the dig: a
@@ -128,9 +134,5 @@ the forces involved, are in `docs/INTERLOCKING_BLOCKS.md`.
 
 ## Scope of this build
 
-Detailed machinery, the existing painted test meadow, a single editable 18m
-soil pad and hybrid mobile soil parcels. Full granular particle collisions,
-calibrated OEM hydraulics, track-chain contact and an expanded world remain
-future work. This update integrates the detailed models, opens the soil pad
-for below-grade excavation and consolidates the November 11 decisions.
+Detailed machinery, a full-yard editable heightfield with dynamic grass, and hybrid mobile soil parcels. Full granular particle collisions, calibrated OEM hydraulics and genuine track-chain contact remain future work.
 See `docs/NOV11_INTEGRATION.md` for landscape recovery and Physics v2 status.

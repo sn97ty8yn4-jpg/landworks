@@ -44,7 +44,9 @@ func _run() -> void:
         parcel["pos"] = Vector3(0,0,0)
         soil._deposit_particle(parcel)
     soil.mobile.clear()
-    soil.release_soil(Vector3(30,2,0),Vector3.ZERO,room)
+    # Keep this spill outside even when the editable terrain grows beyond
+    # the old 54 m work pad.
+    soil.release_soil(Vector3(soil.GRID_MIN.x - 5.0,2,0),Vector3.ZERO,room)
     for parcel in soil.mobile: soil._deposit_particle(parcel)
     soil.mobile.clear()
     soil._slump(0.12)

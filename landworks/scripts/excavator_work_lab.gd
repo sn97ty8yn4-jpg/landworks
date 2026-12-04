@@ -68,7 +68,7 @@ const BOOM_TORQUE_LIMIT_NM := 75000.0  # engineering starting assumption, NOT OE
 # they looked to be missing came from the hinge limit being applied
 # symmetrically. They stay where they were.
 const STICK_TORQUE_LIMIT_NM := 45000.0
-const BUCKET_TORQUE_LIMIT_NM := 20000.0
+const BUCKET_TORQUE_LIMIT_NM := 35000.0
 const SLEW_TORQUE_LIMIT_NM := 25000.0
 # How far out from a stop a service starts easing off, in radians.
 # A service asked for less than this is not being worked hard enough to judge
@@ -203,6 +203,9 @@ var last_track_left_force_n := 0.0
 var last_track_right_force_n := 0.0
 var last_track_lateral_force_n := 0.0
 var last_track_slip_mps := Vector2.ZERO
+var last_track_command_mps := Vector2.ZERO
+var ground_model: Node = null
+var soil_contact_count := 0
 # The world-space sum of every patch force applied this tick. Needed to do a
 # force balance against the machine’s momentum change: the sideways and
 # longitudinal totals alone cannot be compared with dp/dt.
@@ -223,6 +226,11 @@ var hydraulic_state: Dictionary = {}
 var minimum_flow_scale := 1.0
 var peak_hydraulic_pressure_mpa := 0.0
 var peak_hydraulic_power_kw := 0.0
+# Playable-machine override for the simulated pressure relief behaviour. The
+# lab scenarios retain RELIEF_TORQUE_FRACTION so their existing measurements
+# stay comparable.
+var stalled_torque_fraction_override := -1.0
+var torque_limit_overrides: Dictionary = {}
 
 func _ready() -> void:
     # Allow the yard to launch a specific physically simulated work case.
@@ -494,6 +502,8 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
     last_track_right_force_n = 0.0
     last_track_lateral_force_n = 0.0
     last_track_slip_mps = Vector2.ZERO
+    last_track_command_mps = Vector2(target_left, target_right)
+    soil_contact_count = 0
     last_track_force_world = Vector3.ZERO
     var track_speed_commands := [target_left, target_right]
     for index in range(2):
@@ -516,6 +526,10 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
                 contact_positions.append(local)
                 contact_supports.append(hit["collider"])
                 contact_points.append(Vector3(hit["position"]))
+                if ground_model != null and is_instance_valid(ground_model):
+                    var soil_collider := ground_model.get_node_or_null("MutableSoilCollider")
+                    if hit["collider"] == soil_collider:
+                        soil_contact_count += 1
         var contacts := contact_positions.size()
         ground_contact_count += contacts
         if contacts == 0:
@@ -553,9 +567,15 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
         if not (case_name in GROUND_HANDLING_CASES) and peak_load_lift_m > 0.50:
             carried_mass_kg = initial_payload_mass
         var side_normal_n := (TRACK_MACHINE_MASS_KG + carried_mass_kg) * 9.81 * 0.5
-        var per_patch_mu_n := float(surface_profile["track_mu"]) * side_normal_n / 2.0
         for patch in range(contact_positions.size()):
             var local: Vector3 = contact_positions[patch]
+            var patch_mu := float(surface_profile["track_mu"])
+            if ground_model != null and is_instance_valid(ground_model) \
+                    and ground_model.has_method("track_grip_factor") \
+                    and contact_supports[patch] == ground_model.get_node_or_null("MutableSoilCollider"):
+                patch_mu *= float(ground_model.call("track_grip_factor",
+                    contact_points[patch]))
+            var per_patch_mu_n := patch_mu * side_normal_n / 2.0
             var arm: Vector3 = basis * local
             var point_velocity: Vector3 = undercarriage.linear_velocity + undercarriage.angular_velocity.cross(arm)
             var longitudinal_mps := point_velocity.dot(forward)
@@ -757,8 +777,9 @@ func _gravity_moment_nm(pin: Vector3, bodies: Array) -> float:
 
 func _drive_hydraulics(_delta: float) -> void:
     var speed_requests := {}
-    var limit_nm := {"boom": BOOM_TORQUE_LIMIT_NM,
-        "stick": STICK_TORQUE_LIMIT_NM, "bucket": BUCKET_TORQUE_LIMIT_NM}
+    var limit_nm := {"boom": float(torque_limit_overrides.get("boom", BOOM_TORQUE_LIMIT_NM)),
+        "stick": float(torque_limit_overrides.get("stick", STICK_TORQUE_LIMIT_NM)),
+        "bucket": float(torque_limit_overrides.get("bucket", BUCKET_TORQUE_LIMIT_NM))}
     for id in ["boom", "stick", "bucket"]:
         speed_requests[id] = _desired_joint_velocity(id)
     var commanded := false
@@ -832,7 +853,10 @@ func _relief_fraction(id: String) -> float:
     var held: float = clampf(float(h.get("stall", 0.0))
         + (0.03 if stalled else -0.10), 0.0, 1.0)
     h["stall"] = held
-    return lerpf(1.0, RELIEF_TORQUE_FRACTION, held)
+    var stalled_fraction := RELIEF_TORQUE_FRACTION
+    if stalled_torque_fraction_override >= 0.0:
+        stalled_fraction = clampf(stalled_torque_fraction_override, 0.0, 1.0)
+    return lerpf(1.0, stalled_fraction, held)
 
 func _test_phase() -> String:
     if elapsed < 2.0:
