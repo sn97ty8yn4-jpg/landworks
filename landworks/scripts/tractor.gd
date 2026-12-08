@@ -3,7 +3,6 @@
 extends RigidBody3D
 
 const M = preload("res://landworks/scripts/mesh_factory.gd")
-const CI = preload("res://landworks/scripts/machine_input.gd")
 const VIS = preload("res://landworks/scripts/model_swap.gd")
 
 var controlled: bool = false
@@ -114,20 +113,30 @@ func _wheel(at: Vector3, radius: float, width: float, steering: bool, torque_sha
 var pad_bindings = null
 
 func _physics_process(delta: float) -> void:
-    # The pad drives the tractor from the left stick, which is what it was
-    # asked to do. CI.throttle() only ever read the analog triggers, and this
-    # pad has none to read, so the wheels steered but would not go anywhere.
-    # The same binding the excavator uses for the arm is reused here rather
-    # than asking for the stick twice when setting the pad up.
+    # The tractor's pad controls are its OWN, and they come through the
+    # bindings like everything else.
+    #
+    # They used to be the excavator's "arm" and "swing" bindings, PLUS a raw
+    # read of the trigger axes through CI.throttle() and a raw read of the
+    # left stick through CI.steering(). Three faults in two lines. The raw
+    # trigger read made ZL and ZR the tractor's accelerator while the player
+    # had asked for them to be the excavator's tracks. The raw stick read
+    # asked for the same axis the binding had already given, so every steering
+    # input counted twice - and the raw helper has a flat 0.12 deadzone with no
+    # rescale, so the doubled signal did not return to zero cleanly either.
+    # And borrowing the excavator's bindings meant the setup screen could not
+    # show the tractor's controls, so they could not be rebound.
     var pad_throttle := 0.0
     var pad_steer := 0.0
     if controlled and pad_bindings != null:
-        pad_throttle = pad_bindings.value("arm")
-        pad_steer = pad_bindings.value("swing")
+        pad_throttle = pad_bindings.value("drive_forward")             - pad_bindings.value("drive_reverse")
+        pad_steer = pad_bindings.value("steer")
+    var keys := float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))         - float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
+    var key_steer := float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))         - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
     var target_throttle := benchmark_throttle if benchmark_enabled else (
-        clampf(CI.throttle() + pad_throttle, -1.0, 1.0) if controlled else 0.0)
+        clampf(keys + pad_throttle, -1.0, 1.0) if controlled else 0.0)
     var target_steer := benchmark_steer if benchmark_enabled else (
-        clampf(CI.steering() + pad_steer, -1.0, 1.0) if controlled else 0.0)
+        clampf(key_steer + pad_steer, -1.0, 1.0) if controlled else 0.0)
     throttle_request = move_toward(throttle_request, target_throttle, delta * 2.1)
     steer_request = move_toward(steer_request, target_steer, delta * 2.8)
     var forward := -global_transform.basis.z

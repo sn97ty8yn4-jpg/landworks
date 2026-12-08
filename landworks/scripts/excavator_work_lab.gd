@@ -62,7 +62,23 @@ const TRACK_BRAKE_N := 20000.0
 # never approach the budget. What a tractor leaning on the machine actually
 # needed was the travel brake below, not a bigger sideways budget.
 const LATERAL_GRIP_FRACTION := 0.18
-const BOOM_TORQUE_LIMIT_NM := 75000.0  # engineering starting assumption, NOT OEM value
+# Engineering assumption, NOT an OEM value.
+#
+# LOWERED TO 62000 AND PUT BACK. It was lowered because the boom can pick
+# the whole machine up without the operator working for it, and 13 kN.m is
+# a sixth of the number. It changed the measured self-lift by less than a
+# millimetre: 1.016 m of rise and 46.0 degrees of pitch, both times.
+#
+# The reason is that this constant does not reach the solver as a limit at
+# all. It is fed to PARAM_MOTOR_MAX_IMPULSE, and that parameter does not
+# bound the torque this arm reacts against: set to 500 N.m - two orders
+# below the tens of kN.m the arm's own weight asks of it - the boom still
+# held the arm, sagging 4.6 mrad against 0.0 mrad at the full value, and
+# disabling the motor outright held it too, at 5.0 mrad. So nothing here
+# can be tuned to fix the self-lift, and a calibrated number the thirteen
+# field trials are measured against is not worth moving for no effect.
+# sandbox_world._guard_bucket_shell carries the rest of the measurements.
+const BOOM_TORQUE_LIMIT_NM := 75000.0
 # Both were tried higher — 60000 and 28000 — on the theory that the arm and
 # bucket were short of torque. Neither changed any measurement: the travel
 # they looked to be missing came from the hinge limit being applied
@@ -636,6 +652,20 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             # 0.55 m and a 70 degree swing span the chassis 14 degrees.
             var patch_mass: float = undercarriage.mass / float(contacts * 2)
             var slip: float = requested - longitudinal_mps
+            # A runaway arrest was added here and taken back out. The idea was
+            # that motion well past the commanded speed should be stopped by
+            # the ground whatever the levers are doing, since grip does not
+            # switch off because a cylinder is moving. Measured, it changes
+            # nothing: a 9 kN.s shove peaks at 1.77 m/s, and the slip-curve
+            # dashpot below already demands 36 kN per m/s - far past the grip
+            # budget - so a fast slide is arrested by the drive term with or
+            # without it. The machine slid 0.15 m either way, and sideways
+            # 0.02 m either way. track_runaway_smoke holds those numbers.
+            #
+            # The weakness this model really has is at LOW slip, where the
+            # dashpot is soft on purpose: that is the creep the clay/hardpack
+            # contrast is measured from. A threshold above it cannot reach it,
+            # and one below it would destroy the contrast. Do not add one.
             var braked: bool = absf(requested) < 0.02 and not working_hydraulics
             var drive_n: float
             if braked:

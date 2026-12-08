@@ -808,9 +808,14 @@ static func _soil_paint(kind: String) -> StandardMaterial3D:
 	grain.height = 96
 	grain.seamless = true
 	grain.noise = noise
+	# The grain multiplies the tint, so a ramp that reaches 1.0 leaves the
+	# brightest grains at full tint and, on a pale gravel under a bright sky
+	# with no ambient occlusion to sit it down, the load in the tray reads as
+	# a slab of white rather than as dirt. Keeping the top of the ramp below
+	# one darkens it into the tray instead.
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.62, 0.62, 0.62))
-	ramp.set_color(1, Color(1.0, 1.0, 1.0))
+	ramp.set_color(0, Color(0.52, 0.52, 0.52))
+	ramp.set_color(1, Color(0.86, 0.86, 0.86))
 	grain.color_ramp = ramp
 	material.albedo_texture = grain
 	material.uv1_triplanar = true
@@ -862,11 +867,31 @@ func update_tray_fill(volume_m3: float, capacity_m3: float,
 		0.06, false, 0.10)
 	tray_load.material_override = _soil_paint(soil_type)
 
-func update_bucket_fill(volume_m3: float, soil_type: String) -> void:
+# The bucket's heaped capacity, for callers that do not pass one. It must
+# agree with earthworks.gd's MAX_BUCKET_M3, and detailed_skin_smoke
+# checks that it does.
+#
+# This was a preload of earthworks.gd so the figure could not drift. With
+# that preload in and nothing else changed, a block parked seventy metres
+# away fell through the soil heightfield onto bedrock about one run in
+# three: 10 of 10 clean without it, 2 of 6 failing with it. Pulling the
+# soil model into the art layer's load graph is not free, so the number
+# is passed in or checked instead of imported.
+const BUCKET_CAPACITY_M3 := 1.15
+
+func update_bucket_fill(volume_m3: float, soil_type: String,
+		capacity_m3: float = 0.0) -> void:
 	if bucket_fill == null:
 		return
-	var level := clampi(int(round(volume_m3 / 0.50 * float(FILL_STEPS))),
-		0, FILL_STEPS)
+	# Against the bucket's real capacity rather than a figure copied in
+	# here: the two disagreed the moment the bucket grew, and a fill visual
+	# that saturates at half a load is a bucket that looks full while the
+	# machine knows it is not.
+	var capacity: float = BUCKET_CAPACITY_M3
+	if capacity_m3 > 0.0:
+		capacity = capacity_m3
+	var level := clampi(int(round(volume_m3 / capacity
+		* float(FILL_STEPS))), 0, FILL_STEPS)
 	if level == fill_step and soil_type == fill_material:
 		return
 	fill_step = level

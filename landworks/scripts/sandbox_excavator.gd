@@ -68,8 +68,27 @@ func pad_value(action: String) -> float:
     return 0.0 if pad_bindings == null else pad_bindings.value(action)
 
 
+# How close to a stop the lever starts easing off, and how much is left of
+# the command right at the stop. A real spool is closed by the operator before
+# the cylinder reaches its end; a game lever is held hard against it, and the
+# whole machine took the bang - the arm hit the stop at full flow and the
+# 8-tonne chassis jolted and bounced off it.
+#
+# 7 degrees of run-out, down to a tenth of the commanded rate at the stop.
+# This is not a softer limit: the joint's own band is unchanged and nothing
+# travels further than it did. It is the last few degrees being approached at
+# a tenth of the speed, which is what a cushioned cylinder does.
+const STOP_EASE_RAD := 0.12
+const STOP_EASE_FLOOR := 0.10
+
 func _advance_target(id: String, step: float) -> void:
     var band := joint_limits(id)
+    if absf(step) > 0.0:
+        var at: float = float(target_angles.get(id, 0.0))
+        var room: float = (band.y - at) if step > 0.0 else (at - band.x)
+        if room < STOP_EASE_RAD:
+            var ease: float = clampf(room / STOP_EASE_RAD, 0.0, 1.0)
+            step *= lerpf(STOP_EASE_FLOOR, 1.0, ease)
     var wanted: float = clampf(float(target_angles.get(id, 0.0)) + step,
         band.x, band.y)
     # A lever commands flow, not a position: a spool cannot bank up error
@@ -223,6 +242,42 @@ func _ready() -> void:
     for child in bucket.get_children():
         if child is CollisionShape3D and child.name != "GroundHandlingToe":
             var shell := BoxShape3D.new()
+            # The shell grew BACKWARDS from the cutting edge.
+            #
+            # It used to span exactly pin to tooth, centred on half the
+            # pin-to-tooth vector. Making it deeper about that same centre
+            # put 75 mm of collision box past the teeth on both axes, so the
+            # bucket rode on the box and the tooth never reached the soil:
+            # the dig gate went from cutting 0.45 m3 to cutting nothing.
+            # Growing it towards the pin instead leaves the cutting faces
+            # exactly where they were.
+            # The shell grows UPWARDS and nowhere else.
+            #
+            # It used to span exactly pin to tooth, centred on half the
+            # pin-to-tooth vector, so growing it about that centre put
+            # collision box past the teeth and the bucket rode on the box
+            # instead of cutting - the dig gate went from 0.45 m3 to nothing.
+            # Growing it BACKWARDS instead keeps the cutting faces, but the
+            # bucket is carried pitched, and a box that reaches further back
+            # at the same height has its rear-bottom corner swing DOWN when
+            # pitched: the shell then stood 162 mm inside the ground against
+            # a 60 mm limit, holding the whole machine up on its own
+            # collision box.
+            #
+            # Upwards looked like the one direction with nothing in it: the
+            # bottom plane stays where it is, so a pitched shell's lowest
+            # corner should be unchanged. It is not. At FULL curl the box is
+            # pitched past ninety degrees, and then what was its top edge is
+            # what reaches down and forward - so a taller box reaches
+            # further however its centre is offset. Measured: worst
+            # penetration into the bank 76 mm against the 60 mm limit, where
+            # 0.55 m of height gives 43 mm.
+            #
+            # So the box keeps its height, in every direction. The bucket is
+            # still bigger where it counts: it cuts 1.05 m wide instead of
+            # 0.65 and holds 1.15 m3 instead of 0.50, and neither of those
+            # comes from this box, which only exists so the steel can hit
+            # things.
             shell.size = Vector3(BUCKET_WIDTH,0.55,0.80)
             (child as CollisionShape3D).shape = shell
             (child as CollisionShape3D).position = BUCKET_TIP*0.5

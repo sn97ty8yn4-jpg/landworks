@@ -19,14 +19,25 @@ static func trigger(id: int, which: int) -> float:
     # Godot typically normalizes triggers to 0...1 on mapped controllers.
     return clampf(Input.get_joy_axis(id, which), 0.0, 1.0)
 
+# Keyboard only, the pair of them, and for the same reason as slew() below.
+#
+# These read the trigger axes and the left stick straight from the joypad.
+# Both are controls the player has assigned elsewhere: ZL and ZR run the
+# excavator's tracks and the left stick is its arm and its swing. So a raw
+# read here moved whichever machine happened to be listening at the same time
+# as the one being driven, and no amount of rebinding could stop it, because
+# a raw read does not go through the bindings at all.
+#
+# The sandbox's tractor has its own "drive_forward", "drive_reverse" and
+# "steer" bindings and uses those. What is left here serves the keyboard-only
+# test labs.
 static func throttle() -> float:
-    var id := joy_id()
-    var key := float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
-    return clampf(key + trigger(id, JOY_AXIS_TRIGGER_RIGHT) - trigger(id, JOY_AXIS_TRIGGER_LEFT), -1.0, 1.0)
+    return clampf(float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
+        - float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)), -1.0, 1.0)
 
 static func steering() -> float:
-    var key := float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-    return clampf(key + axis(joy_id(), JOY_AXIS_LEFT_X), -1.0, 1.0)
+    return clampf(float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))
+        - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)), -1.0, 1.0)
 
 static func stick_y(left: bool) -> float:
     var axis_id := JOY_AXIS_LEFT_Y if left else JOY_AXIS_RIGHT_Y
@@ -48,6 +59,8 @@ static func stick_x(left: bool) -> float:
 static func slew() -> float:
     return float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
 
+# Keyboard only. The pad's machine change is whatever "swap_machine" is bound
+# to - the minus button by default. This used to also read a raw face button,
+# so a face button nobody had been told about changed machine mid-dig.
 static func switch_machine() -> bool:
-    var id := joy_id()
-    return Input.is_key_pressed(KEY_TAB) or (id >= 0 and Input.is_joy_button_pressed(id, JOY_BUTTON_Y))
+    return Input.is_key_pressed(KEY_TAB)

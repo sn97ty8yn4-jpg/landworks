@@ -160,6 +160,8 @@ func _run() -> void:
 	var worst_load := 0.0
 	var drifter := ""
 	var loose_drifter := ""
+	var loose_body: Node3D = null
+	var loose_from := Vector3.ZERO
 	for body in totals:
 		var offset: float = float(totals[body]) / float(samples)
 		if body in machines:
@@ -171,9 +173,24 @@ func _run() -> void:
 				worst_load = offset
 				loose_drifter = "%s at %s" % [body.name,
 					str(body.global_position.snappedf(0.01))]
+				loose_body = body
+				loose_from = Vector3(snapshot[body].origin)
 	print("RESET_SETTLED machine_offset_m=", worst_machine, " body=", drifter,
 		" load_settle_m=", worst_load, " loose=", loose_drifter)
 	check(worst_machine < 0.12, "A machine drifted away after the reset: " + drifter)
+	# The field is the only ground there is - the landscape art carries no
+	# colliders - so a body that is under it either started off the edge of
+	# the field or fell through it. Say which.
+	if is_instance_valid(loose_body):
+		var on_field: bool = world.earth.has_position(loose_from)
+		var ground: float = world.earth.surface_height(loose_from)
+		var speed: float = 0.0
+		if loose_body is RigidBody3D:
+			speed = (loose_body as RigidBody3D).linear_velocity.length()
+		print("RESET_DRIFTER body=", loose_body.name,
+			" from=", loose_from.snappedf(0.01),
+			" now=", loose_body.global_position.snappedf(0.01),
+			" on_field=", on_field, " ground_y=", ground, " speed_mps=", speed)
 	check(worst_load < 1.0,
 		"A loose load did not stay near its start position: " + loose_drifter)
 	for failure in failures: push_error(failure)

@@ -40,6 +40,26 @@ func _run() -> void:
 	check(is_instance_valid(trailer.tailgate_joint),
 		"The tailgate is not hung on a pin")
 
+	# 0. The tyres have to be ON THE GROUND.
+	#
+	# The wheel visuals were drawn rigidly at the axle height taken off the
+	# model, while the body rides wherever the suspension spring holds it:
+	# 62 kN/m under half a tonne a side is 80 mm of compression out of 230 mm
+	# of travel, so the trailer towed along with 150 mm of daylight under both
+	# tyres. Measured here rather than looked at, because it was looked at for
+	# a long time without being seen.
+	for i in range(trailer.wheel_visuals.size()):
+		var tyre: Node3D = trailer.wheel_visuals[i]
+		var bottom: float = tyre.global_position.y - trailer.wheel_radius
+		var ground: float = world.earth.surface_height(tyre.global_position)
+		var gap_mm: float = (bottom - ground) * 1000.0
+		print("TRAILER_TYRE %d bottom=%.4f ground=%.4f gap_mm=%.1f" % [
+			i, bottom, ground, gap_mm])
+		check(gap_mm < 25.0,
+			"Trailer tyre %d floats %.0f mm above the ground" % [i, gap_mm])
+		check(gap_mm > -60.0,
+			"Trailer tyre %d is buried %.0f mm in the ground" % [i, -gap_mm])
+
 	# 1. Level, the gate hangs shut and holds.
 	var shut: float = trailer.tailgate_open_rad()
 	check(shut < deg_to_rad(8.0),
@@ -91,6 +111,27 @@ func _run() -> void:
 			"The drawn load is %.3f m deep, which is not a pile" % heap.size.y)
 		print("TRAILER_VISIBLE_LOAD shown=", shown.visible,
 			" heap_size=", str(heap.size.snappedf(0.01)))
+
+	# The HUD line has to describe THIS load.
+	#
+	# It read "400 kg trailer" whatever was in the tray - the rated payload,
+	# a number that never changes and so tells the player nothing about
+	# whether their work went in.
+	trailer.load_m3 = world.earth.container_volume_m3(world.trailer_bin)
+	trailer.load_kg = world.earth.container_mass_kg(world.trailer_bin)
+	trailer.load_kind = world.earth.container_kind(world.trailer_bin)
+	var line: String = trailer.load_text(world.TRAILER_TRAY_CAPACITY_M3)
+	print("TRAILER_READOUT ", line)
+	check(trailer.load_m3 > 0.01,
+		"Nothing is in the tray, so the readout cannot be checked")
+	check(not line.contains("empty"),
+		"The trailer says it is empty while carrying %.3f m3" % trailer.load_m3)
+	check(line.contains("m3"),
+		"The trailer readout does not say how much is in it: " + line)
+	check(trailer.load_kg > 1.0,
+		"The trailer reports %.1f kg for %.3f m3 of spoil" % [
+			trailer.load_kg, trailer.load_m3])
+
 
 	# 3. Raise the bin. The gate must fall open, and the load must leave.
 	var held_before: float = world.earth.container_volume_m3(world.trailer_bin)

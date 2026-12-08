@@ -29,6 +29,18 @@ var joint: PinJoint3D
 var partner: RigidBody3D
 var carrier: RigidBody3D
 var armed := true
+# Damping applied to a load for as long as it is hooked on, and what it had
+# before, so it can be put back exactly.
+#
+# A load on a chain is a pendulum, and a block's own damping is set for a
+# block that is being stacked or knocked over - near enough nothing. So every
+# boom movement fed the swing and there was no way to take it out again except
+# waiting. These stand in for the air, the chain's internal friction and the
+# tag line a crew would have on it.
+const CARRY_LINEAR_DAMP := 1.35
+const CARRY_ANGULAR_DAMP := 2.60
+var carried_damping := Vector2.ZERO
+var carried_damping_set := false
 # A coupling that starts armed takes hold of whatever is already inside its
 # radius on the very first tick. That is right for the tow hitch, whose
 # trailer spawns parked on the ball. It is wrong for the lifting strap: it
@@ -147,6 +159,27 @@ func _hold_length(machine: RigidBody3D) -> void:
 	machine.apply_impulse(-impulse, anchor_point - machine.global_position)
 	partner.apply_impulse(impulse, load_point - partner.global_position)
 
+# Slow a load down while it is being carried, and remember what it had.
+func _damp_carried(body: RigidBody3D) -> void:
+	if body == null or carried_damping_set:
+		return
+	carried_damping = Vector2(body.linear_damp, body.angular_damp)
+	carried_damping_set = true
+	body.linear_damp = maxf(body.linear_damp, CARRY_LINEAR_DAMP)
+	body.angular_damp = maxf(body.angular_damp, CARRY_ANGULAR_DAMP)
+
+# And give it back, so a block that has been carried behaves on the ground
+# exactly like one that never was. Leaving the carrying damping on it was the
+# first version of this, and a dropped block then settled like it was in
+# treacle and would not topple a wall it was pushed into.
+func _undamp_carried() -> void:
+	if not carried_damping_set:
+		return
+	if is_instance_valid(partner):
+		partner.linear_damp = carried_damping.x
+		partner.angular_damp = carried_damping.y
+	carried_damping_set = false
+
 func _engage(machine: RigidBody3D, body: RigidBody3D, at: Vector3, local: Vector3) -> void:
 	var machine_anchor: Vector3 = anchor_point.lerp(at, engage_mix)
 	partner = body
@@ -162,6 +195,7 @@ func _engage(machine: RigidBody3D, body: RigidBody3D, at: Vector3, local: Vector
 		joint.node_a = joint.get_path_to(machine)
 		joint.node_b = joint.get_path_to(body)
 		joint.exclude_nodes_from_collision = true
+	_damp_carried(body)
 	attach_count += 1
 	armed = false
 	coupled.emit(body)
@@ -276,6 +310,7 @@ func release() -> String:
 	if not had_chain and is_instance_valid(joint):
 		joint.queue_free()
 	joint = null
+	_undamp_carried()
 	partner = null
 	release_count += 1
 	armed = false

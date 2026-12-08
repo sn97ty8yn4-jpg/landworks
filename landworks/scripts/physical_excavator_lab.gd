@@ -15,7 +15,12 @@ const STICK_LENGTH := 1.75
 const BUCKET_TIP := Vector3(0.0, -0.5, -0.8)
 const BUCKET_LENGTH := 0.943
 # Cutting-edge width of the modelled digging bucket.
-const BUCKET_WIDTH := 0.65
+#
+# A metre wide, up from 650 mm. The machine was taking 0.5 m3 heaped, which
+# on a 140 m site is a day of work for a wheelbarrow's worth of progress per
+# pass. Width and shell depth carry the increase; the pin-to-tooth line does
+# not move, because that line IS the reach and the cylinder geometry.
+const BUCKET_WIDTH := 1.05
 
 var undercarriage: RigidBody3D
 var boom: RigidBody3D
@@ -146,7 +151,7 @@ func _build_machine() -> void:
         STICK_LENGTH, 0.34, 0.34, Color("#e97a17"))
     var bucket_pin: Vector3 = stick.to_global(Vector3(0, 0, -STICK_LENGTH))
     bucket = _make_box("Bucket_210kg", 210.0, bucket_pin, 0.24 - 0.72 - 0.24,
-        BUCKET_LENGTH, 0.44, BUCKET_WIDTH, Color("#42494a"))
+        BUCKET_LENGTH, 0.60, BUCKET_WIDTH, Color("#42494a"))
     _make_hinge("boom", undercarriage, boom, boom_pin, Vector3.RIGHT, -0.7, 1.15, 1200.0)
     _make_hinge("stick", boom, stick, stick_pin, Vector3.RIGHT, -1.5, 0.15, 700.0)
     _make_hinge("bucket", stick, bucket, bucket_pin, Vector3.RIGHT, -1.0, 0.75, 350.0)

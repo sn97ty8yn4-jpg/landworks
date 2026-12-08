@@ -18,6 +18,24 @@ func _points(node: Node, reference: Node3D, points: Array[Vector3]) -> void:
 # Just the part's own skin. Its children are the cylinders and linkage, which
 # the rig aims at their pins every frame, so including them would measure
 # hydraulics rather than the limb and would not be repeatable.
+# Every vertex of every VISIBLE mesh under a node, in the reference's frame.
+#
+# Visibility matters here and did not used to. The modelled bucket is a plain
+# shell with no teeth; its meshes are hidden and a properly modelled GP bucket
+# is fitted in their place, scaled to the cutting width the soil solver uses.
+# While the two happened to be the same size, measuring the hidden shell gave
+# the right answer by accident. Widen the bucket and it does not: the check
+# below compared a 1.05 m cut against the 0.658 m shell nobody can see and
+# called it a mismatch, while the steel on screen was the right width all
+# along. What the player can see is the only thing worth measuring.
+func _visible_points(node: Node3D, reference: Node3D,
+        points: Array[Vector3]) -> void:
+    if node is MeshInstance3D and node.mesh != null and node.is_visible_in_tree():
+        _own_points(node, reference, points)
+    for child in node.get_children():
+        if child is Node3D:
+            _visible_points(child, reference, points)
+
 func _own_points(node: Node3D, reference: Node3D, points: Array[Vector3]) -> void:
     if not (node is MeshInstance3D) or node.mesh == null:
         return
@@ -93,7 +111,9 @@ func _check() -> void:
     else:
         var bucket_scan: Array[Vector3]=[]
         _points(bucket_art,e.bucket,bucket_scan)
-        _own_points(bucket_art,e.bucket,teeth)
+        # The steel on screen, which is the fitted bucket rather than the
+        # hidden shell the rigged model ships with.
+        _visible_points(e.bucket,e.bucket,teeth)
     var lip_error := _nearest(teeth,e.BUCKET_TIP)
     if lip_error>0.055:problems.append("Visible cutting tooth differs from soil sampling point")
     # The soil solver cuts a swath of BUCKET_WIDTH. That number has to be the
@@ -105,6 +125,14 @@ func _check() -> void:
         hi_x = maxf(hi_x,p.x)
     var visible_width := hi_x-lo_x
     print("BUCKET_STEEL visible_width_m=",visible_width," cut_width_m=",e.BUCKET_WIDTH)
+    # The art layer keeps its own copy of the bucket capacity, because
+    # importing the soil model to get it dropped parked blocks through the
+    # ground. A copy only stays right if something checks it.
+    var art_capacity: float = world.rig_visuals.BUCKET_CAPACITY_M3
+    var soil_capacity: float = world.earth.MAX_BUCKET_M3
+    print("BUCKET_CAPACITY art_m3=",art_capacity," soil_m3=",soil_capacity)
+    if absf(art_capacity - soil_capacity) > 0.001:
+        problems.append("The bucket fill visual is scaled to %.2f m3 but the bucket holds %.2f m3" % [art_capacity, soil_capacity])
     if teeth.is_empty() or absf(visible_width-float(e.BUCKET_WIDTH))>0.12:
         problems.append("Soil cut width does not match the visible bucket steel")
     print("DETAILED_SKIN_CHECK max_pin_surface_distance_m=",max_pin_error," lip_surface_distance_m=",lip_error)

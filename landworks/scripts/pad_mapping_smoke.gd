@@ -40,8 +40,15 @@ func _run() -> void:
 	# 1. The shipped defaults must cover every control the setup screen walks,
 	# or a fresh install would have something silently unbound.
 	var shipped: Dictionary = PAD.defaults()
-	check(PAD.PROFILE_VERSION == 3,
+	# Not an exact number: pinning one made every later correction to the
+	# layout fail this gate. What matters is that it is past the versions
+	# that carried the wrong Plus/Minus and the stick-driven tracks, and
+	# that throwing a profile away is visible to the player rather than
+	# silently putting them back on the defaults.
+	check(PAD.PROFILE_VERSION >= 4,
 		"Older saved pad profiles can still override the requested Switch defaults")
+	check(PAD.new().get("discarded_profile") != null,
+		"Discarding a stale pad profile is silent")
 	for action in PAD.ACTIONS:
 		check(shipped.has(str(action["id"])),
 			"No default binding for %s" % str(action["id"]))
@@ -73,6 +80,25 @@ func _run() -> void:
 	print("PAD_AXIS trigger_at_rest=", PAD.reading(-1.0,
 		{"type": PAD.BIND_AXIS, "axis": JOY_AXIS_TRIGGER_LEFT, "dir": 1.0}),
 		" stick_back=", PAD.reading(-1.0, stick))
+
+	# A trigger that does not rest at zero must still read as nothing.
+	#
+	# ZL and ZR drive the tracks, and the travel brake only engages below
+	# 0.02 of commanded speed, so a trigger resting anywhere above its
+	# deadzone drives a track for as long as the game runs: the machine
+	# sets off on its own and letting go of everything does not stop it.
+	# Plenty of pads sit at 0.1 or 0.2 released.
+	var trigger_bind := {"type": PAD.BIND_AXIS,
+		"axis": JOY_AXIS_TRIGGER_LEFT, "dir": 1.0}
+	for resting in [-1.0, -0.2, 0.0, 0.12, 0.22]:
+		var read: float = PAD.reading(resting, trigger_bind)
+		check(read == 0.0,
+			"A trigger resting at %+.2f commands %.3f of track" % [resting, read])
+	check(PAD.reading(1.0, trigger_bind) > 0.9,
+		"A trigger pulled fully still only reads %.2f"
+			% PAD.reading(1.0, trigger_bind))
+	print("PAD_TRIGGER_REST released up to %.2f reads as nothing, full reads %.2f"
+		% [PAD.TRIGGER_DEADZONE, PAD.reading(1.0, trigger_bind)])
 
 	# 1c. The tracks are on the four lower front controls, and the sticks are
 	# nowhere near them. A stick axis shared with a track is how travelling
@@ -115,6 +141,7 @@ func _run() -> void:
 	# a stand-in that replaces the bindings object - a raw read goes round
 	# the stand-in by definition. So this reads the source.
 	for path in ["res://landworks/scripts/sandbox_excavator.gd",
+			"res://landworks/scripts/tractor.gd",
 			"res://landworks/scripts/sandbox_world.gd"]:
 		var text := FileAccess.get_file_as_string(path)
 		check(text != "", "Could not read %s" % path)
@@ -132,24 +159,89 @@ func _run() -> void:
 			check(not in_code,
 				"%s reads the pad directly with %s" % [path.get_file(),
 				forbidden])
+	# The shared input helper is the back door the sweep above could not
+	# see, because the sandbox calls it instead of reading the pad itself.
+	# Three of its functions leaked: throttle() and steering() read the
+	# trigger axes and the left stick - controls the player had assigned to
+	# the excavator's tracks and to its arm and swing - and switch_machine()
+	# read a raw face button, so an unannounced button changed machine in the
+	# middle of a dig. Its raw axis() and trigger() helpers may stay, because
+	# the keyboard-only test labs use them; the sandbox must not.
+	var helper := FileAccess.get_file_as_string(
+		"res://landworks/scripts/machine_input.gd")
+	check(helper != "", "Could not read machine_input.gd")
+	var helper_code := ""
+	for line in helper.split(String.chr(10)):
+		if not String(line).strip_edges().begins_with("#"):
+			helper_code += String(line) + String.chr(10)
+	check(not helper_code.contains("JOY_BUTTON"),
+		"machine_input.gd reads a pad button; every button goes through the bindings")
+	for leaked in ["func throttle", "func steering", "func switch_machine"]:
+		var at: int = helper_code.find(leaked)
+		check(at >= 0, "machine_input.gd has no %s" % leaked)
+		if at < 0:
+			continue
+		var body: String = helper_code.substr(at, 420)
+		var next: int = body.find("func ", 6)
+		if next > 0:
+			body = body.substr(0, next)
+		for reach in ["trigger(", "axis(", "joy_id()"]:
+			check(not body.contains(reach),
+				"%s in machine_input.gd still reaches for the pad with %s"
+					% [leaked, reach])
 	print("PAD_ROUTING every sandbox control goes through the bindings")
 
-	# 1e. The on-screen help must describe the layout that is actually bound.
+	# 1d-ii. The tractor has controls of its own.
 	#
-	# The bindings and the help text are written in different files and drifted
-	# apart: the pad was rebound to Plus=reset while the F1 panel and the play
-	# notes still told the player Plus switched machines and Home restored
-	# them. A control list that lies is worse than none.
+	# It used to borrow the excavator's "arm" and "swing" bindings, so the
+	# setup screen could not show them and they could not be rebound, and the
+	# player's stick drove two different services depending on which machine
+	# was in hand.
+	for own in ["drive_forward", "drive_reverse", "steer"]:
+		check(shipped.has(own), "The tractor has no %s binding of its own" % own)
+	var named := {}
+	for action in PAD.ACTIONS:
+		named[String(action["id"])] = int(action["kind"])
+	for own in ["drive_forward", "drive_reverse", "steer"]:
+		check(named.has(own),
+			"%s is bound but the setup screen never asks for it" % own)
+
+	# 1d-iii. ZL and ZR must be bindable BY HAND, not only by shipping them.
+	#
+	# The four track controls were declared button-only. Windows reports ZL
+	# and ZR as a trigger AXIS on a pad with a proper mapping, so the setup
+	# screen could not accept ZL for "left track forward" at all: it waited
+	# for a button, the trigger moved an axis, nothing was captured, and
+	# whatever got pressed next took the binding. The shipped layout was
+	# right and could not be reproduced, which is how the tracks ended up not
+	# as asked for even after the defaults were corrected.
+	for track in ["track_left_fwd", "track_left_rev", "track_right_fwd",
+			"track_right_rev", "drive_forward", "drive_reverse"]:
+		check(int(named.get(track, PAD.BIND_BUTTON)) == PAD.BIND_EITHER,
+			"%s cannot be bound to a trigger, only to a button" % track)
+	var screen := FileAccess.get_file_as_string(
+		"res://landworks/scripts/pad_setup_screen.gd")
+	check(screen.contains("BIND_EITHER"),
+		"The setup screen does not know about controls that take either kind")
+
+	# 1e. The on-screen help cannot describe a layout that is not bound.
+	#
+	# It used to be typed out by hand in sandbox_world.gd, and it drifted every
+	# time the layout moved: it promised a PlayStation pad, it spent a release
+	# saying Plus changed machines after Plus had become the reset, and it named
+	# the face buttons by Godot's Xbox-shaped position names, so "A" meant the
+	# button with B moulded into it. The panel is now built from the bindings,
+	# so the only thing to check is that it still is - a hand-written pad line
+	# is the fault itself coming back.
 	var help := FileAccess.get_file_as_string(
 		"res://landworks/scripts/sandbox_world.gd")
-	var plus_is_reset: bool = int(shipped["reset_machines"]["button"]) == JOY_BUTTON_START
-	if plus_is_reset:
-		check(help.contains("Plus (+): reset"),
-			"Plus resets the machines but the help panel does not say so")
-		check(not help.contains("Home: restore"),
-			"The help panel still offers Home as the restore button")
-	check(help.contains("ZL / ZR: each track forward"),
-		"The help panel does not describe the track controls that are bound")
+	check(help.contains("pad.human_for("),
+		"The help panel no longer reads the bindings; it is typed out again")
+	for typed in ["Plus (+):", "Minus (-):", "ZL / ZR:", "PS R2/L2", "Triangle"]:
+		check(not help.contains(typed),
+			"The help panel names \"%s\" by hand instead of reading the binding"
+				% typed)
+	print("PAD_HELP the control list is generated from the bindings")
 
 	# 2. Each stick must work the service it was asked to, the way it was
 	# asked to. Held one at a time, so a crossed binding cannot hide.
@@ -240,7 +332,8 @@ func _run() -> void:
 	for probe in [["forward", 1.0], ["back", -1.0]]:
 		var from: Vector3 = world.tractor.global_position
 		var facing: Vector3 = -world.tractor.global_transform.basis.z
-		fake.held = {"arm": float(probe[1])}
+		fake.held = {("drive_forward" if float(probe[1]) > 0.0
+		else "drive_reverse"): 1.0}
 		await _settle(240)
 		fake.held = {}
 		var along: float = (world.tractor.global_position - from).dot(facing)

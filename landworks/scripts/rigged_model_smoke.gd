@@ -69,8 +69,41 @@ func _run() -> void:
 	# caught on the way down and released again at the rear sill.
 	check(world.trailer_bin >= 0,"Trailer tray is not registered as a container")
 	world.trailer.tip_target = 0.0
-	for _n in range(360):
+	# The catch box is attached to the tray and travels with it, so the
+	# tray has to be standing still while the measurement is taken. It is
+	# not: measured, the rig crosses the field at up to 3.3 m/s with
+	# nothing touching it at all, on an unmodified tree as well as a
+	# changed one, and whether a parcel dropped from a metre up stayed in
+	# a box moving that fast was luck. Waiting for rest was tried and is
+	# no good either - with the whole heightfield collider replaced on
+	# every change to the ground (HeightMapShape3D has no partial update
+	# in 4.6.3) the rig is kicked again every time the bank is cut, and
+	# the wait timed out at 2.48 m/s after fifteen seconds.
+	#
+	# So hold the rig still for the catch. That drift is a real fault and
+	# it has its own gate - trailer_rest_smoke, which parks the rig and
+	# requires it to stay parked - so leaving it out of THIS measurement
+	# tests the tray instead of testing the same bug twice.
+	var tray_body: RigidBody3D = world.trailer.tray
+	var tractor_body: RigidBody3D = world.tractor
+	# Let the tip ram put the tray down before holding it, so the catch is
+	# measured on a level tray rather than whatever angle it happened to be
+	# passing through. It is driven to 0.0 above; this waits for it to get
+	# there instead of counting ticks.
+	var down_waited := 0
+	for _n in range(900):
 		await physics_frame
+		down_waited += 1
+		if _n > 240 and absf(world.trailer.tip_angle_rad()) < 0.02:
+			break
+	tray_body.freeze = true
+	tractor_body.freeze = true
+	await physics_frame
+	print("TRAY_HELD waited_s=",float(down_waited)/120.0,
+		" tray_mps=",tray_body.linear_velocity.length(),
+		" tip_rad=",world.trailer.tip_angle_rad())
+	check(absf(world.trailer.tip_angle_rad()) < 0.05,
+		"Tray is not down before the catch test")
 	var load_from := Vector3(pad.x-0.6,earth.surface_height(pad)-0.10,pad.z+1.0)
 	var load_to := Vector3(pad.x+0.3,earth.surface_height(pad)-0.10,pad.z+1.0)
 	earth.commit_cut(earth.propose_cut(load_from,load_to,0.65,0.24),90000.0,90000.0)
@@ -83,6 +116,11 @@ func _run() -> void:
 	var in_tray: float = earth.container_volume_m3(world.trailer_bin)
 	print("TRAY_LOAD carried_m3=",carried," caught_m3=",in_tray)
 	check(in_tray > 0.001,"Tray did not catch spoil dumped into it")
+	# Tipping needs the whole rig back under the solver: the tray rides on
+	# the trailer, which rides on the tractor, and with the tractor held the
+	# ram has nothing to push against.
+	tray_body.freeze = false
+	tractor_body.freeze = false
 	world.trailer.tip_target = 0.70
 	for _n in range(480):
 		await physics_frame

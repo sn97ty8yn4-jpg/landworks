@@ -30,6 +30,20 @@ const TRACTOR_HITCH_LOCAL := Vector3(0, -0.20, 1.30)
 # it is a different feature from the one that was asked for.
 # The registered tray volume: 1.24 x 0.42 x 2.08 m.
 const TRAILER_TRAY_CAPACITY_M3 := 1.083
+# How long holding the dump lever takes to empty a FULL bucket. A real
+# machine tips one in a second or two; this is deliberately slower than
+# that so the stream reads as soil pouring rather than a load
+# teleporting, and it is a TIME so that it keeps meaning the same thing
+# whatever the bucket holds.
+const BUCKET_EMPTY_S := 2.6
+# The z span of the guard contact profile, -0.68 to -0.32 in bucket local
+# metres: the bottom arc that actually bears on the ground, and so the
+# length of shell a downward press displaces soil under.
+const BUCKET_ARC_LENGTH_M := 0.36
+# How deep a shell still displaces the soil it is pressing into. Past
+# this it is buried rather than pressing, and the cut solver owns it.
+const SHELL_PRESS_LIMIT_M := 0.60
+var bucket_ground_press_m3 := 0.0
 const BLOCK_BAY := Vector3(7.0, 0.0, 13.0)
 const BLOCK_DROP := Vector3(3.6, 0.0, 13.0)
 const EXTRA_BLOCK_COUNTS := {"Block_Full":40, "Block_Half":40,
@@ -78,6 +92,16 @@ var camera_heading := 0.0
 var show_help := false
 var help_down := false
 var help_panel: ColorRect
+var pad_panel: ColorRect
+var pad_readout: Label
+var show_pad := false
+var pad_monitor_down := false
+var save_button: Button
+var quit_button: Button
+var quit_asked := false
+var save_key_down := false
+var quit_key_down := false
+var quit_asked_for := 0.0
 var smoke := false
 var smoke_time := 0.0
 var smoke_log_elapsed := 0.0
@@ -682,6 +706,55 @@ func _build_ui() -> void:
     build_label.add_theme_color_override("font_outline_color",Color(0,0,0,0.85))
     build_label.add_theme_constant_override("outline_size",5)
     canvas.add_child(build_label)
+    # Somewhere to press to save, and somewhere to press to leave.
+    #
+    # The site has autosaved every thirty seconds and on closing the window
+    # for a while now, and it wiped on a held F10 - but none of that is
+    # visible, and there was no way out of the game at all except the window
+    # chrome. A sandbox you cannot deliberately save and cannot close is one
+    # you do not trust, whatever it does underneath.
+    var buttons := HBoxContainer.new()
+    buttons.name = "SessionButtons"
+    buttons.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    buttons.offset_left = -214
+    buttons.offset_right = -14
+    buttons.offset_top = 44
+    buttons.offset_bottom = 76
+    buttons.alignment = BoxContainer.ALIGNMENT_END
+    buttons.add_theme_constant_override("separation", 8)
+    canvas.add_child(buttons)
+    save_button = Button.new()
+    save_button.text = "Save site  (F5)"
+    save_button.focus_mode = Control.FOCUS_NONE
+    save_button.pressed.connect(_save_site_now)
+    buttons.add_child(save_button)
+    quit_button = Button.new()
+    quit_button.text = "Quit  (Esc)"
+    quit_button.focus_mode = Control.FOCUS_NONE
+    quit_button.pressed.connect(_ask_to_quit)
+    buttons.add_child(quit_button)
+    # What the pad is ACTUALLY reporting, on F9.
+    #
+    # The layout has been corrected several times from a description of what
+    # was wrong, and corrected wrongly, because nothing in the game could say
+    # which control the pad was sending. This panel ends that: every action,
+    # the control it is bound to, and its live value. If a control does the
+    # wrong thing, this says what the pad called it.
+    pad_panel = ColorRect.new()
+    pad_panel.name = "PadMonitor"
+    pad_panel.color = Color(0.035, 0.075, 0.074, 0.91)
+    pad_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    pad_panel.offset_left = -430
+    pad_panel.offset_right = -14
+    pad_panel.offset_top = 44
+    pad_panel.offset_bottom = 520
+    pad_panel.visible = false
+    canvas.add_child(pad_panel)
+    pad_readout = Label.new()
+    pad_readout.position = Vector2(12, 10)
+    pad_readout.add_theme_font_size_override("font_size", 13)
+    pad_readout.add_theme_color_override("font_color", Color("#f9ecd5"))
+    pad_panel.add_child(pad_readout)
     help_panel = ColorRect.new()
     help_panel.name = "ControlsHelp"
     help_panel.color = Color(0.035,0.075,0.074,0.91)
@@ -700,8 +773,8 @@ func _build_ui() -> void:
     instructions.add_theme_font_size_override("font_size",15)
     instructions.add_theme_color_override("font_color",Color("#f9ecd5"))
     instructions.text = "LANDWORKS  •  CONTROLS"
-    instructions.text += "\nTab / Triangle — change machine     Z/C — orbit camera"
-    instructions.text += "\nTractor: W/S travel, A/D steer; PS R2/L2 travel + left stick"
+    instructions.text += "\nTab - change machine     Z/C - orbit camera"
+    instructions.text += "\nTractor: W/S travel, A/D steer"
     instructions.text += "\nExcavator, ISO pattern (F6 swaps to SAE):"
     instructions.text += "\n   W/X arm      8/2 or I/K boom      keypad/row 4/6 or P/; bucket"
     instructions.text += "\n   A/D slew      keypad 7/9 boom offset      S stop tracks"
@@ -712,19 +785,40 @@ func _build_ui() -> void:
     instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
     instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
     instructions.text += "\nR — dump soil      N/B — tip the trailer; the tailgate drops itself"
+    instructions.text += "\nF5 - save the site now      Esc - save and quit"
     instructions.text += "\nF12 — old yard"
     instructions.text += "\nF8 — reset all machines to start (the ground stays as dug)"
     instructions.text += "\nH — drop the hitch; reverse the ball under the ring to re-couple"
     instructions.text += "\nV — cab/follow   Arrows / right-drag — look   Home — centre"
-    instructions.text += "\nController (PowerA for Switch 2):"
-    instructions.text += "\n   Left stick: arm out/in, slew      Right stick: pull back raises boom,"
-    instructions.text += "\n      push left curls the bucket"
-    instructions.text += "\n   ZL / ZR: each track forward       L / R: that same track in reverse"
-    instructions.text += "\n      the sticks do not drive the tracks — only these four do"
-    instructions.text += "\n   D-pad up/down: blade (tractor: tip the tray)   left/right: boom offset"
-    instructions.text += "\n   A: strap on the digger, hitch on the tractor"
-    instructions.text += "\n   Plus (+): reset the machines   Minus (-): change machine   F7: bind pad"
-    instructions.text += "\n   Soil tips out when you turn the bucket over — there is no dump button"
+    # The pad section is generated from the bindings, not typed out.
+    #
+    # Written by hand it drifted every time the layout moved. It was still
+    # promising a PlayStation pad; after the reset button was moved it spent a
+    # release telling the player that Plus changed machines; and it named the
+    # face buttons by Godot's Xbox-shaped position names, so "A" meant the
+    # button with B moulded into it. A control list that lies is worse than
+    # none, so this one cannot: it prints whatever is bound, under the name
+    # printed on this pad.
+    instructions.text += "\nController - %s:" % ("as you set it up (F7)"
+        if pad.saved else "shipped layout, F7 to change it")
+    for row in [
+            ["Arm out/in", "arm"], ["Slew", "swing"],
+            ["Boom (pull back raises)", "boom"], ["Bucket curl", "bucket"],
+            ["Left track forward", "track_left_fwd"],
+            ["Left track reverse", "track_left_rev"],
+            ["Right track forward", "track_right_fwd"],
+            ["Right track reverse", "track_right_rev"],
+            ["Blade up / down", "blade_up"],
+            ["Boom offset left / right", "offset_left"],
+            ["Tractor forward / reverse", "drive_forward"],
+            ["Tractor steering", "steer"],
+            ["Strap and hitch", "couple"],
+            ["Reset the machines", "reset_machines"],
+            ["Change machine", "swap_machine"]]:
+        instructions.text += "\n   %s: %s" % [row[0], pad.human_for(row[1])]
+    instructions.text += "\n   the sticks do not drive the tracks - the four track controls do"
+    instructions.text += "\n   F7 bind the pad      F9 show what the pad is reporting"
+    instructions.text += "\n   Soil tips out when you turn the bucket over - there is no dump button"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
     # The panel is only a background; the label grows to its own text. Fit one
@@ -808,6 +902,57 @@ func _update_track_ground() -> void:
             0.45, 2.85, pressure_kpa, slip_ratio)
     previous_track_transform = current
 
+# How far under the field a loose body has to be before it is put back.
+#
+# This has to clear everything that is legitimately below the local surface,
+# and more is than you would think: measured, seven yard blocks and the
+# suspended test load sit between 0.2 and 1.0 m under it in an ordinary run,
+# because spoil heaps over them and because a block settles into the ground
+# it is standing on. Lifting those was wrong - it teleported a load that was
+# hanging off a chain.
+#
+# A body that has gone THROUGH the collider is not ambiguous: it falls to
+# bedrock at -10 m and sits there, about ten metres under. Digging lowers the
+# surface with the body, so a machine working at the bottom of a deep trench
+# never reads as sunken either. Three metres sits in the gap with room on
+# both sides.
+const SUNKEN_M := 3.00
+# Looking at every loose body every tick is wasted work; a body that has
+# fallen through is gone for good, so finding it a fifth of a second
+# later costs nothing.
+const SUNKEN_SWEEP_TICKS := 24
+var sunken_clock := 0
+var sunken_recovered := 0
+
+# Put back anything loose that has ended up under the field.
+func _lift_sunken_bodies() -> void:
+    var loose: Array = []
+    loose.append_array(props)
+    if block_yard != null:
+        loose.append_array(block_yard.blocks)
+    for body in loose:
+        if not is_instance_valid(body) or not body.is_inside_tree():
+            continue
+        if body is not RigidBody3D or body.freeze:
+            continue
+        var at: Vector3 = body.global_position
+        if not earth.has_position(at):
+            continue
+        var ground: float = earth.surface_height(at)
+        if at.y > ground - SUNKEN_M:
+            continue
+        # Back on the surface, standing still. Its own collision shape
+        # settles it from there; dropping it in at a guessed height is
+        # what the resting pass is for.
+        body.linear_velocity = Vector3.ZERO
+        body.angular_velocity = Vector3.ZERO
+        var back: Transform3D = body.global_transform
+        back.origin.y = ground + 0.45
+        body.global_transform = back
+        sunken_recovered += 1
+        print("LIFTED_FROM_UNDER_FIELD body=", body.name,
+            " was_y=", at.y, " ground_y=", ground)
+
 func _physics_process(delta: float) -> void:
     # The probe's frame is closed HERE, at the top, which closes the tick
     # before this one. Godot ticks a parent before its children, so the soil
@@ -815,6 +960,22 @@ func _physics_process(delta: float) -> void:
     # the frame at the bottom would file every soil measurement one tick late
     # and split each spike away from the frame it actually lengthened.
     PROBE.end_frame()
+    # A loose body that has gone through the soil collider is lost for
+    # good unless something puts it back, and they do go through. Change the
+    # ground and the whole collider is replaced; reset_smoke, which cuts and
+    # releases soil, loses six to eight loose bodies every run - measured on
+    # an unmodified tree as well as a changed one, while a boot that leaves
+    # the ground alone loses none. They end up at rest on
+    # bedrock at -10 m, where nothing can reach them - a heightfield has
+    # no underside - so a block simply disappears out of the yard.
+    #
+    # It read as a flaky test rather than a bug because reset_smoke only
+    # watches for drift over the last second of its run, so whether it
+    # noticed depended on when in the boot a body happened to drop.
+    sunken_clock += 1
+    if sunken_clock >= SUNKEN_SWEEP_TICKS:
+        sunken_clock = 0
+        _lift_sunken_bodies()
     # Machine and loose-body contact forces all run in the same Jolt world.
     if soil_settle_ticks > 0:
         soil_settle_ticks -= 1
@@ -990,7 +1151,17 @@ func _update_earthworks(delta: float) -> void:
     var shell_up: float = digger.bucket.global_transform.basis.y.normalized().dot(Vector3.UP)
     var tipped_out: float = smoothstep(0.80, 0.95, shell_up)
     if soil_bucket_m3 > 0.0001 and (player_dump or tipped_out > 0.0):
-        var rate: float = 0.115 if player_dump else 0.115 * tipped_out
+        # How fast it pours, set by how long a FULL bucket should take
+        # rather than by a fixed volume per second. A flat 0.115 m3/s was
+        # tuned against a 0.50 m3 bucket; at 1.15 m3 the same number is
+        # ten seconds of holding the lever to empty one load, and what
+        # the player sees meanwhile is 0.1 m3 spread over a tray 2.3 m2
+        # in area - 50 mm of dirt inside 340 mm boards, which reads as an
+        # empty trailer. Tied to the capacity so resizing the bucket
+        # cannot put the two out of step again.
+        var rate: float = earth.MAX_BUCKET_M3 / BUCKET_EMPTY_S
+        if not player_dump:
+            rate *= tipped_out
         var release_volume := minf(soil_bucket_m3, delta * rate)
         var released: float = earth.release_soil(
             lip + Vector3.UP * 0.14, digger.bucket.linear_velocity,
@@ -1069,11 +1240,94 @@ func _smooth_bucket_shell() -> void:
     if movement.length() < 0.002 or not earth.has_position(shell):
         return
     var gap: float = float(earth.surface_height(shell)) - shell.y
+    # Going DOWN into soil, before the sweep's own depth window, because the
+    # sweep gives up entirely past 130 mm and that is exactly where a plunge
+    # ends up. The shell displaces the soil it arrives in, at the rate it
+    # arrives: its own width by its bearing arc by how far it came down this
+    # tick. Self-limiting, since a shell that has stopped descending sweeps
+    # no volume, and volume-conserving - the soil goes to a berm around the
+    # tool, not into the bucket.
+    #
+    # Took playable_dig_regression's plunge phase from 205 mm of shell
+    # penetration to 45 mm. The gate's peak then moved to the CURL phase, at
+    # 76 mm against its 60 mm limit, and is still there.
+    #
+    # DO NOT drive this from the guard's per-contact descent to catch the
+    # curl as well. Tried: the arc's own points carry the bucket's
+    # rotational velocity, so removing soil at that rate digs a hole the
+    # bucket then falls into faster, which removes more - it ran away to
+    # 816 mm of penetration at 13.3 m/s. The curl needs the shell's swept
+    # VOLUME cleared along its arc, not a descent rate at a point.
+    #
+    # Nor is it worth BATCHING to spare the collider rebuilds: owing the
+    # volume and spending it in 4 litre lumps left the shell buried
+    # between flushes and took the curl from 76 mm to 97 mm.
+    var descent: float = maxf(0.0, -movement.y)
+    if descent > 0.0 and gap > 0.0 and gap < SHELL_PRESS_LIMIT_M:
+        bucket_ground_press_m3 += earth.press_surface(shell,
+            digger.BUCKET_WIDTH,
+            descent * digger.BUCKET_WIDTH * BUCKET_ARC_LENGTH_M)
     if gap < -0.04 or gap > 0.13:
         return
-    var rate_limit := minf(0.0015, movement.length() * digger.BUCKET_WIDTH * 0.035)
-    earth.displace_surface_sweep(shell_start, shell, digger.BUCKET_WIDTH, rate_limit)
+    # What the shell GEOMETRICALLY sweeps, rather than a tuned fraction of
+    # how far it travelled. The flat 0.035 m stood in for penetration and
+    # a flat 0.0015 m3 ceiling was tuned against a 0.65 m bucket; neither
+    # follows the tool. At 77 mm deep and 1.05 m wide the shell displaces
+    # twice what the old limit allowed, so the surface could not keep out
+    # of its way and the arc stayed visibly buried - 77 mm against the
+    # 60 mm playable_dig_regression allows, measured in the curl phase.
+    # Using the penetration itself needs no ceiling: a shell that is
+    # barely in the ground sweeps barely any volume.
+    var swept: float = movement.length() * digger.BUCKET_WIDTH \
+        * clampf(gap, 0.0, BUCKET_ARC_LENGTH_M)
+    earth.displace_surface_sweep(shell_start, shell, digger.BUCKET_WIDTH, swept)
 
+# WHY THE MACHINE CAN STILL STAND ITSELF UP ON ITS OWN BUCKET, and what has
+# been ruled out. Reported as "the excavator seems to lift too easily when
+# pushing boom down"; reproduced by boom_plant_smoke, which reaches out,
+# plants the bucket and drives the boom down for five seconds. It lifts the
+# whole undercarriage 1.02 m and pitches it 46 degrees.
+#
+# MEASURED, all with the shipped sandbox:
+#
+# - The machine's own tipping load is sound. A steady upward force at the
+#   bucket, 6.23 m out, with nothing else touching it, moves the machine 5
+#   degrees at 27.4 kN and 18 degrees at 29.8 kN. So the mass, the 2.85 m
+#   track boxes and the restoring moment are all in the right place; the
+#   lift is not a too-light machine.
+#
+# - The joint torque caps do not bound the arm. With the boom's cap set to
+#   500 N.m - two orders below the tens of kN.m its own arm weighs at that
+#   pose - the joint held the arm, sagging 4.6 mrad, against 0.0 mrad at the
+#   full 62000. Disabling the motor outright held it too, at 5.0 mrad. So
+#   PARAM_MOTOR_MAX_IMPULSE is not what limits the torque this arm reacts
+#   against, and BOOM_TORQUE_LIMIT_NM cannot be used to fix this: 75000 to
+#   62000 moved the measured lift by under a millimetre. Every "torque
+#   limited" conclusion anywhere in this project rests on that parameter.
+#
+# - The soil reaction is not the whole of it either. Zeroing BOTH this guard
+#   and _apply_uncut_bucket_contact, and the surface yield with them, still
+#   lifts the machine 0.881 m - and with the bucket then free to sink, the
+#   STICK comes into hard Jolt contact with MutableSoilCollider and the
+#   machine stands on that instead. Only digger.bucket is excluded from that
+#   collider; boom and stick are not.
+#
+# TRIED AND REVERTED, in this function and in _apply_uncut_bucket_contact:
+# one shared reaction budget per tick, ceilinged by the ground's bearing
+# capacity (150 kPa over a penetration-derived footprint) and by what the
+# boom can press with at the current reach, with the excess spent failing
+# the ground through a conservative surface-yield operation, which moved
+# soil from under the footprint into a berm around it. It got the lift from
+# 1.02 m only to 0.91 m, and the yield rate needed to keep the shell out of
+# sight while doing it excavated 4.07 m3 from under the bucket in five
+# seconds, taking playable_dig_regression's shell penetration from 89 mm to
+# 398 mm against its 60 mm limit. Force alone cannot serve both:
+# arresting a shell moving at 4.3 m/s inside 60 mm takes upwards of 85 kN,
+# and not standing the machine up at full reach takes less than 27.4 kN.
+#
+# What this needs is a proper arm-to-soil contact model - boom and stick
+# excluded from the heightfield and answered by bearing capacity like the
+# bucket - not another constant in here.
 func _guard_bucket_shell() -> void:
     # The soil heightfield is excluded from Jolt bucket contacts so the tooth
     # can use the force-before-cut solver. The old four points were placed
@@ -1108,6 +1362,7 @@ func _guard_bucket_shell() -> void:
     # previously let a commanded joint drive the shell 150 mm through soil.
     # Keep a high resistance ceiling, while damping only downward impact so an
     # escaping bucket is never pulled back into the ground.
+    # A flat resistance ceiling; see the note above this function.
     var scale := minf(1.0, 300000.0 / maxf(total_force, 1.0))
     for contact in contacts:
         var point: Vector3 = contact["point"]
@@ -1256,6 +1511,29 @@ func _process(delta: float) -> void:
             show_help = not show_help
             help_panel.visible = show_help
         help_down = help_pressed
+        var pad_pressed := Input.is_key_pressed(KEY_F9)
+        if pad_pressed and not pad_monitor_down:
+            show_pad = not show_pad
+            pad_panel.visible = show_pad
+        pad_monitor_down = pad_pressed
+        if Input.is_key_pressed(KEY_F5) and not save_key_down:
+            _save_site_now()
+        save_key_down = Input.is_key_pressed(KEY_F5)
+        # Escape leaves, but not while the pad setup screen is up - Escape is
+        # how that screen is closed.
+        var leave := Input.is_key_pressed(KEY_ESCAPE) and pad_setup_screen == null
+        if leave and not quit_key_down:
+            _ask_to_quit()
+        quit_key_down = leave
+        if quit_asked:
+            quit_asked_for += delta
+            if quit_asked_for > 4.0:
+                quit_asked = false
+                quit_asked_for = 0.0
+                quit_button.text = "Quit  (Esc)"
+                site_status = "Quit cancelled"
+        if show_pad:
+            _refresh_pad_monitor()
         # Tab on the keyboard, and whatever "swap_machine" is bound to on the
         # pad. CI.switch_machine() also reads a raw joypad button, so it is
         # asked only for the key.
@@ -1367,12 +1645,17 @@ func _process(delta: float) -> void:
     var wanted := focus + Vector3(sin(yaw) * dist, height, cos(yaw) * dist)
     camera.global_position = camera.global_position.lerp(wanted, clampf(delta * 4.5, 0.0, 1.0))
     camera.look_at(focus, Vector3.UP)
-    rig_visuals.update_bucket_fill(soil_bucket_m3,soil_bucket_material)
+    rig_visuals.update_bucket_fill(soil_bucket_m3,soil_bucket_material,earth.MAX_BUCKET_M3)
     if trailer_bin >= 0:
         # Drawn from the container's own ledger, so what is shown in the tray
         # is the same number the soil model is conserving.
         rig_visuals.update_tray_fill(earth.container_volume_m3(trailer_bin),
             TRAILER_TRAY_CAPACITY_M3, earth.container_kind(trailer_bin))
+        # And tell the trailer what it is carrying, so the HUD can say.
+        trailer.load_m3 = earth.container_volume_m3(trailer_bin)
+        trailer.load_kg = earth.container_mass_kg(trailer_bin)
+        trailer.load_kind = earth.container_kind(trailer_bin)
+        trailer.load_blocks = _blocks_in_tray()
     var speed: float = tractor.linear_velocity.length() * 3.6
     var ground_label: String = str(_current_surface(target.global_position.x)["name"])
     if active_machine == 0:
@@ -1383,7 +1666,8 @@ func _process(delta: float) -> void:
         var hitch_text: String = "Hitched" if coupled else (
             "READY — hold still to couple" if hitch_coupler != null and hitch_coupler.in_zone()
             else "Unhitched (H)")
-        status.text += "400 kg trailer  •  %s  •  Tab switch  •  F1 controls" % hitch_text
+        status.text += "%s  |  %s  |  Tab switch  |  F1 controls" % [
+            trailer.load_text(TRAILER_TRAY_CAPACITY_M3), hitch_text]
     else:
         status.text = "KUBOTA KX080-3  •  EARTHMOVING\n"
         status.text += "Hyd %.1f MPa  |  %.1f L/min  |  Ground %d/4\n" % [
@@ -1542,3 +1826,76 @@ func _resettle_start_state() -> void:
         if body.global_position.distance_to(Vector3(start_state[body].origin)) <= 1.0:
             start_state[body] = body.global_transform
     start_settled = true
+
+
+# Live pad readout. Only built while the panel is open.
+func _refresh_pad_monitor() -> void:
+    var pad_id: int = pad.pad_id()
+    var text := ""
+    if pad_id < 0:
+        text = "No controller found."
+    else:
+        text = "%s\n" % Input.get_joy_name(pad_id)
+        text += ("Profile: your own (F7 to redo)\n" if pad.saved
+            else "Profile: shipped layout\n")
+        if pad.discarded_profile:
+            text += "A saved profile from an older layout was discarded.\n"
+        text += "\n"
+        for action in pad.ACTIONS:
+            var id := String(action["id"])
+            var live: float = pad.value(id)
+            var bar := ""
+            if absf(live) > 0.02:
+                bar = "  <%+.2f>" % live
+            text += "%-18s %s%s\n" % [id, pad.human_for(id), bar]
+        # The raw truth underneath, so a control bound to nothing can
+        # still be identified by pressing it. Asked of the pad file,
+        # which is the only place allowed to read the joypad directly.
+        text += "\nPad is sending:%s" % pad.raw_report(pad_id)
+    pad_readout.text = text
+
+# Save now, because asked to.
+func _save_site_now() -> void:
+    if earth == null or not _playing():
+        return
+    site_saved_clock = 0.0
+    if MEMORY.save_site(earth, block_yard):
+        site_status = "Site saved"
+        print("SITE_MEMORY saved on request")
+    else:
+        site_status = "Could not save the site"
+
+# Leaving. The first press asks, the second goes - and it saves on the way
+# out, so quitting is never how a day's work is lost. Any other key cancels,
+# which is handled by the status line being rewritten the next time anything
+# else happens.
+func _ask_to_quit() -> void:
+    if not quit_asked:
+        quit_asked = true
+        quit_asked_for = 0.0
+        site_status = "Press Quit again (or Escape) to save and leave"
+        if quit_button != null:
+            quit_button.text = "Really quit?"
+        return
+    _save_site_now()
+    get_tree().quit(0)
+
+# How many blocks are sitting in the trailer tray.
+#
+# Counted by where they are rather than by anything tracked on the way in: a
+# block set down in the tray, dropped in from the chain or shoved in by the
+# bucket all count the same, and one that falls out stops counting.
+func _blocks_in_tray() -> int:
+    if block_yard == null or not is_instance_valid(trailer.tray):
+        return 0
+    var inside := 0
+    var half := Vector3(0.70, 0.60, 1.14)
+    for block in block_yard.blocks:
+        if not is_instance_valid(block) or not block.is_inside_tree():
+            continue
+        var at_local: Vector3 = trailer.tray.to_local(block.global_position) \
+            - Vector3(0.0, 0.25, -1.093)
+        if absf(at_local.x) < half.x and absf(at_local.y) < half.y \
+                and absf(at_local.z) < half.z:
+            inside += 1
+    return inside

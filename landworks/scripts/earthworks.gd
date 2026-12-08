@@ -54,7 +54,7 @@ const STRATA := [
 # Mobile volume is conserved; particles remain non-interacting proxies.
 const MAX_PARTICLES := 800
 const PARCEL_M3 := 0.00075
-const MAX_BUCKET_M3 := 0.50
+const MAX_BUCKET_M3 := 1.15
 const GRAVITY := 9.81
 # Maximum persistent tread deformation by material. These are game-scale
 # bearing/shear assumptions, not site measurements; the rut is formed by
@@ -1047,6 +1047,73 @@ func cut_sweep(start: Vector3, finish: Vector3, tool_width_m: float,
     # Compatibility entry point for controlled standalone fixtures.
     return commit_cut(propose_cut(start,finish,tool_width_m,bucket_room_m3),INF,INF)
 
+# The shell pressing DOWN into soil displaces it, which the sweep below
+# cannot see: that one smears along the direction of travel and needs
+# horizontal distance to do anything at all. A boom-down plunge has almost
+# none - measured 5.56 m of descent against 0.31 m of travel across
+# playable_dig_regression's lower phase - so nothing was clearing the soil
+# the shell was arriving in, and the only thing stopping it was the contact
+# spring, at 89 mm of penetration against the 60 mm the visual gate allows.
+#
+# Soil comes out from under the footprint and goes to the ring just outside
+# it, which is what a bucket pressed into dirt actually leaves behind. Volume
+# is conserved exactly - every parcel taken from a column is absorbed by
+# another column - and NOTHING enters the bucket here. Only real cutting
+# does that.
+#
+# Returns the volume actually moved.
+func press_surface(centre: Vector3, tool_width_m: float,
+        max_transfer_m3: float) -> float:
+    if not material_mechanics or max_transfer_m3 <= 0.0:
+        return 0.0
+    if not has_position(centre):
+        return 0.0
+    var reach: int = maxi(1, int(ceil(tool_width_m * 0.5 / CELL)))
+    var middle: Vector2i = _index_from_world(centre)
+    # Under the tool, and the ring one cell outside it.
+    var under: Array[int] = []
+    var around: Array[int] = []
+    for dz in range(-reach - 1, reach + 2):
+        for dx in range(-reach - 1, reach + 2):
+            var cx: int = middle.x + dx
+            var cz: int = middle.y + dz
+            if cx < 0 or cz < 0 or cx >= N or cz >= N:
+                continue
+            var id: int = _idx(cx, cz)
+            if absi(dx) <= reach and absi(dz) <= reach:
+                under.append(id)
+            else:
+                around.append(id)
+    if under.is_empty() or around.is_empty():
+        return 0.0
+    # Take from the highest column under the tool first: that is the one in
+    # the shell's way, and lowering it is what lets the tool down.
+    under.sort_custom(func(a, b): return height_values[a] > height_values[b])
+    var moved := 0.0
+    var next_out := 0
+    for id in under:
+        if moved >= max_transfer_m3:
+            break
+        if columns[id].volume() <= 1e-8:
+            continue
+        var parcel_m3: float = minf(max_transfer_m3 - moved,
+            minf(columns[id].volume() * 0.08, CELL * CELL * 0.06))
+        if parcel_m3 <= 1e-8:
+            continue
+        # Spread outward evenly, so the berm goes round the tool instead of
+        # piling against one side of it.
+        var dest: int = around[next_out % around.size()]
+        next_out += 1
+        var parcel: MaterialBatch = columns[id].split(parcel_m3)
+        columns[dest].absorb(parcel)
+        _sync_column(id)
+        _sync_column(dest)
+        moved += parcel_m3
+    if moved > 0.0:
+        terrain_dirty = true
+        terrain_revision += 1
+    return moved
+
 # The bucket shell may press, smear and smooth the surface, but this operation
 # never adds material to the bucket. It transfers a small amount between
 # neighbouring surface columns along the contact path, conserving the soil
@@ -1496,6 +1563,13 @@ func container_kind(index: int) -> String:
 func container_volume_m3(index: int) -> float:
     if index < 0 or index >= containers.size(): return 0.0
     return float(containers[index]["inventory"].volume())
+
+# What a container is carrying, in kilogrammes. Asked for by the trailer HUD:
+# a cubic metre of dry clay and a cubic metre of saturated gravel are not the
+# same load, and the batch already knows which it is holding.
+func container_mass_kg(index: int) -> float:
+    if index < 0 or index >= containers.size(): return 0.0
+    return float(containers[index]["inventory"].mass())
 
 # Tip material back out of a container. Returns the volume actually released.
 func discharge_container(index: int, world_point: Vector3, direction: Vector3,

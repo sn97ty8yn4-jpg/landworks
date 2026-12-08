@@ -49,7 +49,12 @@ func _refresh() -> void:
 		body.text = "Every control is bound and saved.\n\nEnter or Escape to close."
 		return
 	var action: Dictionary = PAD.ACTIONS[step]
-	var kind := "Push the stick" if int(action["kind"]) == PAD.BIND_AXIS else "Press the button"
+	var kind := "Press the button"
+	match int(action["kind"]):
+		PAD.BIND_AXIS:
+			kind = "Push the stick"
+		PAD.BIND_EITHER:
+			kind = "Press the button or squeeze the trigger"
 	title.text = "%s  (%d of %d)" % [str(action["label"]), step + 1, PAD.ACTIONS.size()]
 	var lines := [
 		"%s you want for this." % kind,
@@ -83,19 +88,22 @@ func _input(event: InputEvent) -> void:
 	if step >= PAD.ACTIONS.size():
 		return
 	var action: Dictionary = PAD.ACTIONS[step]
-	if int(action["kind"]) == PAD.BIND_AXIS:
-		if event is InputEventJoypadMotion:
-			var motion := event as InputEventJoypadMotion
-			# Ignore the D-pad and triggers, which some pads report as axes:
-			# this step wants a stick.
-			if absf(motion.axis_value) < 0.25:
-				armed = true
-				return
-			if not armed:
-				return
-			pad.bind_axis(str(action["id"]), motion.axis, motion.axis_value)
-			_advance()
-	elif event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+	var wants := int(action["kind"])
+	if event is InputEventJoypadMotion and wants != PAD.BIND_BUTTON:
+		# An axis counts for a stick step, and also for a track or drive step,
+		# where ZL and ZR may arrive as a trigger axis rather than as buttons.
+		# Arming on a reading near zero first is what stops a trigger that
+		# rests at -1, or a stick sitting slightly off centre, from binding
+		# itself to the step the moment it opens.
+		var motion := event as InputEventJoypadMotion
+		if absf(motion.axis_value) < 0.25:
+			armed = true
+			return
+		if not armed or absf(motion.axis_value) < 0.6:
+			return
+		pad.bind_axis(str(action["id"]), motion.axis, motion.axis_value)
+		_advance()
+	elif event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed 			and wants != PAD.BIND_AXIS:
 		pad.bind_button(str(action["id"]), (event as InputEventJoypadButton).button_index)
 		_advance()
 

@@ -19,12 +19,49 @@ const CHASSIS_SIZE := Vector3(1.32, 0.30, 2.05)
 const JOCKEY_FOOT := Vector3(-0.30, 0.0, -1.86)
 const TIP_LIMIT_RAD := 0.785
 const TIP_TORQUE_LIMIT_NM := 26000.0
-# The tailgate: hung from the top of the rear sill so it swings out and down
-# under the load as the bin goes up, and hangs shut against the tray when it
-# is level. A real one is a drop-side on a top hinge, and so is this - it is
-# not scripted open, it is a body on a pin that gravity and the load work.
+# The tailgate: hung along the BOTTOM of the rear sill, standing up to retain
+# the load and dropping out and down to let it leave, which is what a farm
+# tipper carrying anything bulky has.
+#
+# It was hung from the TOP of the sill, and that cannot work here. A top hinge
+# sweeps the panel back and up THROUGH the opening as it opens, and the blocks
+# are 0.80 m tall in a tray with 0.34 m sideboards - half a metre of load
+# standing proud of the sill. Measured: with the bin at its stop and the gate
+# driven to 100 degrees, a block slid down the tray and stopped against the
+# gate, pinned by its own upper corner. No opening angle clears it.
 const TAILGATE_MASS_KG := 46.0
 const TAILGATE_SWING_RAD := 1.75
+# Which way round the pin is "outward and down". Settled by measurement.
+const TAILGATE_OPEN_SIGN := -1.0
+# Past this much tip, the latch arms have the gate and it is swung clear.
+const TAILGATE_RELEASE_RAD := 0.26
+# How hard the arms work. Enough to swing 46 kg of steel out of the way
+# briskly; not enough to lift a block resting on the gate, so a load leaning
+# against it still holds it and still shoves it wider.
+const TAILGATE_ARM_NM := 900.0
+
+# What is in the tray right now, in cubic metres and kilogrammes, and what it
+# is. Set by the sandbox from the soil model's own ledger plus anything resting
+# in the tray, so the readout and the physics cannot disagree.
+var load_m3 := 0.0
+var load_kg := 0.0
+var load_kind := ""
+var load_blocks := 0
+
+# A line for the HUD: what this trailer is carrying, not what it could carry.
+# It used to read "400 kg trailer" whatever was in it, which is the rated
+# payload - a number that never changes and so says nothing.
+func load_text(capacity_m3: float) -> String:
+	var parts: Array[String] = []
+	if load_m3 > 0.005:
+		parts.append("%.2f m3 %s (%.0f kg)" % [load_m3,
+			load_kind if load_kind != "" else "spoil", load_kg])
+	if load_blocks > 0:
+		parts.append("%d block%s" % [load_blocks, "" if load_blocks == 1 else "s"])
+	if parts.is_empty():
+		return "Trailer empty  •  %.0f kg rated" % payload_capacity_kg
+	var full: float = clampf(load_m3 / maxf(capacity_m3, 0.01), 0.0, 9.0)
+	return "Carrying %s  •  %d%% full" % [", ".join(parts), int(round(full * 100.0))]
 
 @export var payload_kg := 400.0
 @export var payload_capacity_kg := 400.0
@@ -34,6 +71,17 @@ const TAILGATE_SWING_RAD := 1.75
 @export var wheel_travel := 0.23
 
 var wheel_visuals: Array[Node3D] = []
+# Where each wheel hangs when the suspension is at full droop. The tyre is
+# drawn AT THE GROUND, not at this point.
+#
+# It used to be drawn rigidly at the axle height off the model, and the body
+# rides however high the spring holds it: 62 kN/m under about half a tonne a
+# side is 80 mm of compression out of 230 mm of travel, so the body sat 150 mm
+# higher than the drawn tyre could reach and the trailer floated along behind
+# the tractor with daylight under its wheels. The tractor has always hung its
+# wheel visuals at the measured contact for exactly this reason; the trailer
+# never did.
+var wheel_mounts: Array[Vector3] = []
 var last_contact_count := 0
 var tray: RigidBody3D
 var tray_joint: HingeJoint3D
@@ -79,6 +127,7 @@ func _ready() -> void:
 	for side in [-HALF_TRACK, HALF_TRACK]:
 		var wheel_root := Node3D.new()
 		wheel_root.position = Vector3(side, WHEEL_RADIUS, 0)
+		wheel_mounts.append(wheel_root.position)
 		wheel_root.name = "TrailerWheelVisual"
 		add_child(wheel_root)
 		M.tyre(wheel_root, wheel_radius, 0.22, Vector3.ZERO, true)
@@ -120,7 +169,21 @@ func build_tray(container: Node) -> void:
 		panel.position = Vector3(part["at"])
 		tray.add_child(panel)
 		M.block(tray, box.size, panel.position, Color("#1f7f82"))
+	# Painted steel, not the default.
+	#
+	# With no material on it the tray took the engine's default friction of
+	# 1.0, which against the blocks' concrete 0.74 combines to about 0.86 -
+	# an angle of repose of 41 degrees against a bin that tips to 45. So a
+	# block sat in a fully raised tray with the tailgate swung right out of
+	# the way and did not move, measured. A steel trailer floor is nothing
+	# like that grippy.
+	var steel := PhysicsMaterial.new()
+	steel.friction = 0.30
+	steel.bounce = 0.0
+	tray.physics_material_override = steel
 	_build_tailgate(container, mid, wall, side_h)
+	if is_instance_valid(tailgate):
+		tailgate.physics_material_override = steel
 	tray_joint = HingeJoint3D.new()
 	tray_joint.name = "TrayTipPin"
 	container.add_child(tray_joint)
@@ -150,7 +213,12 @@ func _build_tailgate(container: Node, mid: float, wall: float,
 	# The sill the load leaves over is the end nearest the tip pin: the tray
 	# swings about that pin, so that end stays put while the front rises.
 	var sill_z: float = mid + TRAY_SIZE.z * 0.5 - wall * 0.5
-	var hinge_y: float = 0.20 + side_h * 0.5
+	# The pin is at the floor, not at the top of the boards.
+	# Low enough that the standing panel OVERLAPS the floor slab rather than
+	# meeting it edge to edge. Pinned level with the floor top it left a seam
+	# at the sill, and loose spoil found it: the tray caught 43 per cent of
+	# what was tipped in where it used to catch all of it.
+	var hinge_y: float = 0.02
 	tailgate = RigidBody3D.new()
 	tailgate.name = "TrayTailgate"
 	tailgate.mass = TAILGATE_MASS_KG
@@ -161,8 +229,9 @@ func _build_tailgate(container: Node, mid: float, wall: float,
 	tailgate.collision_layer = 1
 	tailgate.collision_mask = 3
 	container.add_child(tailgate)
+	# Standing up from the pin, so the panel is ABOVE the hinge.
 	tailgate.global_transform = Transform3D(tray.global_transform.basis,
-		tray.to_global(Vector3(0.0, hinge_y - side_h * 0.5, sill_z)))
+		tray.to_global(Vector3(0.0, hinge_y + side_h * 0.5, sill_z)))
 	var panel := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	# Narrower than the tray by both side walls, so it swings in the opening
@@ -172,7 +241,14 @@ func _build_tailgate(container: Node, mid: float, wall: float,
 	box.size = Vector3(TRAY_SIZE.x - wall * 2.0 - 0.02, side_h, wall)
 	panel.shape = box
 	tailgate.add_child(panel)
-	M.block(tailgate, box.size, Vector3.ZERO, Color("#1f7f82"))
+	# Trailer steel, not the teal the tray panels are built in.
+	#
+	# Those panels are primitives that the modelled trailer covers, so their
+	# colour is never seen; the tailgate has no modelled part to hide behind
+	# and is the one thing on the trailer drawn from its own primitive. In a
+	# render it came out as a bright turquoise slab hanging off the back of an
+	# otherwise weathered trailer, which is exactly where the eye goes.
+	M.block(tailgate, box.size, Vector3.ZERO, Color("#46514f"))
 
 	tailgate_joint = HingeJoint3D.new()
 	tailgate_joint.name = "TailgatePin"
@@ -191,8 +267,17 @@ func _build_tailgate(container: Node, mid: float, wall: float,
 	# Which sign swings it outward is settled by the gate rather than by
 	# reasoning about the pin, because getting it backwards gives a tailgate
 	# that opens into the load and looks almost right.
-	tailgate_joint.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, 0.0)
-	tailgate_joint.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, TAILGATE_SWING_RAD)
+	tailgate_joint.set_param(HingeJoint3D.PARAM_LIMIT_LOWER,
+		minf(0.0, TAILGATE_SWING_RAD * TAILGATE_OPEN_SIGN))
+	tailgate_joint.set_param(HingeJoint3D.PARAM_LIMIT_UPPER,
+		maxf(0.0, TAILGATE_SWING_RAD * TAILGATE_OPEN_SIGN))
+	# Latch arms. Without them the gate is a flap on a pin and gravity is the
+	# only thing opening it, so it hangs vertical - about forty degrees off a
+	# tray tipped to its stop. Soil pours through that; a block slides down
+	# and stops against it.
+	tailgate_joint.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
+	tailgate_joint.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE,
+		TAILGATE_ARM_NM / float(Engine.physics_ticks_per_second))
 
 # How far the tailgate has swung off shut, in radians. Zero is closed.
 func tailgate_open_rad() -> float:
@@ -223,6 +308,14 @@ func _physics_process(delta: float) -> void:
 		# to drive the hinge negative to lift the front.
 		tray_joint.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY,
 			-clampf(1.8 * (tip_target - tip_angle_rad()), -0.4, 0.4))
+	if is_instance_valid(tailgate_joint):
+		# Shut while the bin is near level, swung clear once it is up. The
+		# target is a velocity, so a load leaning on the gate can still hold
+		# it part way and shove it wider - arms on a gate, not a lock.
+		var wanted: float = TAILGATE_SWING_RAD 			if tip_angle_rad() > TAILGATE_RELEASE_RAD else 0.0
+		tailgate_joint.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY,
+			clampf(2.6 * (wanted - tailgate_open_rad()), -2.2, 2.2)
+				* TAILGATE_OPEN_SIGN)
 	_support_on_jockey()
 	last_contact_count = 0
 	var forward := -global_transform.basis.z
@@ -236,6 +329,10 @@ func _physics_process(delta: float) -> void:
 		query.exclude = [get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if hit.is_empty():
+			# Off the ground: the wheel hangs down on its spring.
+			if i < wheel_mounts.size():
+				wheel_visuals[i].position = wheel_mounts[i] \
+					- Vector3(0.0, wheel_travel, 0.0)
 			continue
 		last_contact_count += 1
 		var compression := clampf(wheel_travel - (world_origin.distance_to(hit["position"]) - wheel_radius),
@@ -263,6 +360,11 @@ func _physics_process(delta: float) -> void:
 		if support is RigidBody3D:
 			support.apply_force(-wheel_force, hit["position"] - support.global_position)
 		wheel_visuals[i].rotate_x(longitudinal_speed * delta / wheel_radius)
+		# Hang the tyre where the ground actually is. The body rides on the
+		# spring; the wheel does not.
+		if i < wheel_mounts.size():
+			wheel_visuals[i].position = wheel_mounts[i] \
+				- Vector3(0.0, wheel_travel - compression, 0.0)
 
 func _support_on_jockey() -> void:
 	# Parked on its stand, the trailer rests on the jockey foot at the
