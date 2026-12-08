@@ -83,6 +83,26 @@ def check_case(case: str, r: dict[str, float]) -> list[str]:
         if r["hold_drift_m"] > 0.20:
             problems.append("load drifts during HOLD phase")
         if case in GROUND_HANDLING:
+            # A GAP, LEFT OPEN DELIBERATELY AND MEASURED: nothing here bounds
+            # peak_lift_m. The lift_1000 branch below holds the machine down to
+            # 0.25 m, but a ground-handling case may raise the whole machine as
+            # far as it likes and still pass.
+            #
+            # It does. drag_clay_1000 lifts the machine 0.368 m dragging a
+            # tonne through clay, and that is the same fault the sandbox shows
+            # as the boom standing the machine up on its own bucket - see the
+            # note above sandbox_world._guard_bucket_shell, and
+            # boom_plant_smoke, which measures 1.016 m of rise and 46 degrees
+            # of pitch in the playable world.
+            #
+            # No check is added here yet because it would turn all five
+            # ground-handling trials red in one go while the cause is known,
+            # understood and not yet fixed, and a battery that is red for a
+            # reason already recorded elsewhere stops being read. Measured
+            # A/B at both bucket widths, the rise is bit-identical - 0.368 m
+            # at 0.65 m wide and at 1.05 - so it is not from the bucket, and
+            # the fix is the arm-to-soil contact model, not a number here.
+            # Add the bound as part of THAT work, so it goes green with it.
             if r["object_displacement_m"] < 0.40:
                 problems.append("grounded object did not translate 0.4 m")
             if case == "roll_1000" and r["object_roll_deg"] < 45:

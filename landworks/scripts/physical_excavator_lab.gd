@@ -150,8 +150,20 @@ func _build_machine() -> void:
     stick = _make_box("Stick_400kg", 400.0, stick_pin, 0.24 - 0.72,
         STICK_LENGTH, 0.34, 0.34, Color("#e97a17"))
     var bucket_pin: Vector3 = stick.to_global(Vector3(0, 0, -STICK_LENGTH))
+    # WIDTH follows the game bucket, HEIGHT deliberately does not.
+    #
+    # The width is here because the game cuts 1.05 m now and this rig is
+    # what the thirteen field trials measure, so it has to be the same
+    # bucket. The height was raised to 0.60 with it, and is put back: the
+    # game rig never grew its box at all. sandbox_excavator records why -
+    # a taller box reaches further at full curl however its centre is
+    # offset, and it took the dig gate to 76 mm against a 60 mm limit - so
+    # a lab rig taller than the machine it stands for would calibrate the
+    # trials against a bucket that does not exist. The capacity the bigger
+    # bucket carries lives in earthworks.MAX_BUCKET_M3, not in this box,
+    # which only exists so the steel can hit things.
     bucket = _make_box("Bucket_210kg", 210.0, bucket_pin, 0.24 - 0.72 - 0.24,
-        BUCKET_LENGTH, 0.60, BUCKET_WIDTH, Color("#42494a"))
+        BUCKET_LENGTH, 0.44, BUCKET_WIDTH, Color("#42494a"))
     _make_hinge("boom", undercarriage, boom, boom_pin, Vector3.RIGHT, -0.7, 1.15, 1200.0)
     _make_hinge("stick", boom, stick, stick_pin, Vector3.RIGHT, -1.5, 0.15, 700.0)
     _make_hinge("bucket", stick, bucket, bucket_pin, Vector3.RIGHT, -1.0, 0.75, 350.0)
