@@ -480,12 +480,20 @@ func _stock_block_bay() -> void:
     var full: Vector3 = BLOCK_KIT.size_of("Block_Full")
     # Two courses in a running bond, so the cross-link is there to see: the
     # upper blocks each bridge two below them.
+    #
+    # Stocked from the ground that is THERE rather than from y = 0, which is
+    # 30 mm above the untouched soil and anything up to metres off a dug bay.
+    # The 20 mm clearance is deliberate: a box made inside the heightfield's
+    # contact margin is kicked sideways by several kilonewtons on its first
+    # step (measured 6.8 to 7.2 kN at 4 mm, against 1.9 kN landing from
+    # 20 mm), and the yard only interlocks a block once it has landed.
+    var base: float = _ground_under(BLOCK_BAY, Vector2(full.x * 1.5, full.z * 0.5))
     for offset in [-full.x, 0.0, full.x]:
         block_yard.add_block("Block_Full",
-            BLOCK_BAY + Vector3(offset, full.y * 0.5 + 0.02, 0.0))
+            Vector3(BLOCK_BAY.x + offset, base + full.y * 0.5 + 0.02, BLOCK_BAY.z))
     for offset in [-full.x * 0.5, full.x * 0.5]:
         block_yard.add_block("Block_Full",
-            BLOCK_BAY + Vector3(offset, full.y * 1.5 + 0.03, 0.0))
+            Vector3(BLOCK_BAY.x + offset, base + full.y * 1.5 + 0.03, BLOCK_BAY.z))
     # Loose stock, one of each, a couple of metres clear of the wall.
     var along := 0.0
     for kind in BLOCK_KIT.SERIES:
@@ -497,6 +505,18 @@ func _stock_block_bay() -> void:
     for block in block_yard.blocks:
         if not block in props:
             props.append(block)
+
+# The highest the drawn ground stands anywhere under a footprint, so a block
+# stood on it touches down without falling.
+func _ground_under(centre: Vector3, half: Vector2) -> float:
+    if earth == null or not earth.has_position(centre):
+        return centre.y
+    var top := -INF
+    for ix in range(-4, 5):
+        for iz in range(-2, 3):
+            top = maxf(top, earth.surface_height_mesh(centre
+                + Vector3(half.x * ix / 4.0, 0.0, half.y * iz / 2.0)))
+    return top
 
 func _stock_extra_blocks() -> void:
     # A fixed seed makes the yard reproducible on startup and after U resets it.

@@ -82,11 +82,19 @@ const PLAY_TWIST := deg_to_rad(2.5)
 #   1,700 N push, which the wall must carry:   2,669 N per joint
 #   2,600 N push, which must put it over:      5,050 N per joint
 #
-# So the rating sits between them, with roughly a third of margin either way.
-# The first attempt at 11,000 N was never reached by anything, which meant
-# the force rule never fired and the lean backstop was quietly doing all the
-# work - the gates passed and the feature did not exist.
-const SHEAR_RATING_N := 3800.0
+# So the rating sat between them at 3,800 N, with roughly a third of margin
+# either way. The first attempt at 11,000 N was never reached by anything,
+# which meant the force rule never fired and the lean backstop was quietly
+# doing all the work - the gates passed and the feature did not exist.
+#
+# Those figures were for 950 kg/m3 blocks. 918e017 made them 550 kg/m3
+# hollow-core and left the rating alone, which put it back in exactly that
+# state: re-measured on the four-high cube column (141 kg a block), a push
+# the column carries loads a joint to at most 213 N, and every push that
+# topples it peaks between 2,687 and 3,324 N - none of them near 3,800, so
+# every break was the lean backstop again. 2,000 N is a third under the
+# lowest topple peak and nine times the most a standing column carries.
+const SHEAR_RATING_N := 2000.0
 # A joint shares the load with any other joint on the same block - a block in
 # a running bond bridges two below it and each carries about half - so the
 # rating is per joint and the measured load is divided between them.
@@ -226,6 +234,14 @@ func locks_on(body: RigidBody3D) -> int:
 	var found := 0
 	for entry in locks:
 		if entry["a"] == body or entry["b"] == body:
+			found += 1
+	return found
+
+# Joints in which `body` is the upper block, sitting on another.
+func _rests_on(body: RigidBody3D) -> int:
+	var found := 0
+	for entry in locks:
+		if entry["b"] == body:
 			found += 1
 	return found
 
@@ -409,9 +425,16 @@ func _lattice_pose(block: RigidBody3D, support: RigidBody3D) -> Dictionary:
 		"bearing": minf(bearing_x, bearing_z),
 	}
 
+# Settled means slow AND standing on something. Speed alone also passes a
+# block at the top of a bounce, or one just made in mid-air: the stocked wall
+# is created at rest a few centimetres up, so it was interlocked before it
+# had landed, dropped as one welded piece, and the landing went through the
+# joints as 4 to 7 kN of shear - the starting wall came up a joint short on
+# every boot.
 func _at_rest(block: RigidBody3D) -> bool:
 	return block.linear_velocity.length() <= SNAP_SPEED \
-		and block.angular_velocity.length() <= SNAP_SPIN
+		and block.angular_velocity.length() <= SNAP_SPIN \
+		and (not block.contact_monitor or block.get_contact_count() > 0)
 
 # Lines a block up with the world lattice when it is sitting on the ground with
 # nothing under it. Height is left exactly where the block settled: the yard
@@ -467,7 +490,13 @@ func _settle_into(block: RigidBody3D, xform: Transform3D) -> void:
 
 # Tries to place `block`. Returns true if it was snapped this tick.
 func _try_place(block: RigidBody3D) -> bool:
-	if block == _held or locks_on(block) > 0:
+	# Only a block that already SITS on something is placed. Being the lower
+	# half of a joint says nothing about what this block rests on: checked
+	# against every lock, a block that had something interlock on top of it
+	# first could never itself lock to the one beneath, so whether a column
+	# of four came out with two joints or three depended on which order the
+	# staggered search happened to visit its blocks in.
+	if block == _held or _rests_on(block) > 0:
 		return false
 	if not _at_rest(block) or _tilt_of(block) > SNAP_TILT:
 		return false

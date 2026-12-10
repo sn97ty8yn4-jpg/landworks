@@ -268,16 +268,20 @@ func _run() -> void:
 		" locked_top_m=", _tallest(locked), " loose_top_m=", _tallest(loose))
 
 	# The two forces below are worked out from the column, not picked to make
-	# the gate pass. Four cubes at 243 kg is 973 kg, 0.80 m wide and 1.60 m
-	# tall, so:
+	# the gate pass, and from the catalogue's own masses so a density change
+	# moves them with it. For four cubes of mass m, w wide and h high each:
 	#   tipping the whole column about its base edge needs
-	#     973 * 9.81 * 0.40 / 1.60 = 2,387 N at the top;
+	#     4m * g * (w/2) / 4h   at the top;
 	#   sliding the top block off a LOOSE stack needs
-	#     0.74 * 243 * 9.81 = 1,764 N.
+	#     0.74 * m * g.
 	# A push between those two figures separates the cases exactly: the loose
 	# column loses its top block and the interlocked one must not move,
-	# because an interlocked block cannot slide off on its own.
-	var hold := Vector3(0.0, 0.0, 2000.0)
+	# because an interlocked block cannot slide off on its own. At 550 kg/m3
+	# that is 1,022 N to slide and 1,381 N to tip, so the hold is 1,202 N.
+	var cube_kg: float = KIT.mass_of(kind)
+	var tip_n: float = 4.0 * cube_kg * 9.81 * (cube.x * 0.5) / (cube.y * 4.0)
+	var slide_n: float = 0.74 * cube_kg * 9.81
+	var hold := Vector3(0.0, 0.0, (tip_n + slide_n) * 0.5)
 	await _push(yard, [locked[3]], hold, 120)
 	await _push(yard, [loose[3]], hold, 120)
 	await _step(yard, 180)
@@ -300,7 +304,9 @@ func _run() -> void:
 	# ----------------------------------- topple: it still goes over ---
 	# Past the tipping moment. It must go over, and it must come APART on the
 	# way down rather than landing as one casting.
-	var shove := Vector3(0.0, 0.0, 3100.0)
+	# Thirty per cent past the tipping force, as 3,100 N was on the 950 kg/m3
+	# blocks this was first written for.
+	var shove := Vector3(0.0, 0.0, tip_n * 1.3)
 	yard.peak_load_n = 0.0
 	var locks_before: int = yard.lock_count()
 	var broken_before_topple: int = yard.broken
@@ -373,6 +379,7 @@ func _run() -> void:
 		"%d of %d blocks are missing from the loose-load list, so the strap"
 			% [bay.blocks.size() - in_props, bay.blocks.size()]
 			+ " cannot see them")
+	var stocked: int = bay.blocks.size()
 	print("BLOCK_SANDBOX blocks=", bay.blocks.size(), " interlocks=", bay.lock_count(),
 		" in_prop_list=", in_props, " props_total=", world.props.size())
 
@@ -386,14 +393,15 @@ func _run() -> void:
 		"A spawned block was never added to the loose-load list")
 	print("BLOCK_SPAWN said=\"", said, "\" blocks=", bay.blocks.size())
 
-	# Clearing the bay. The starting wall and stock come back, and the new
+	# Clearing the bay. The starting wall and stock come back - all of it, the
+	# wall, the loose four and the extra stock round the field - and the new
 	# blocks have to rejoin the reset snapshot: without that, clearing once
 	# quietly took the blocks out of the global reset for the rest of the
 	# session.
 	var cleared: String = world._clear_blocks()
-	check(bay.blocks.size() == 9,
-		"Clearing the bay left %d blocks, not the 9 it starts with"
-			% bay.blocks.size())
+	check(bay.blocks.size() == stocked,
+		"Clearing the bay left %d blocks, not the %d it starts with"
+			% [bay.blocks.size(), stocked])
 	var snapshotted := 0
 	var listed := 0
 	for block in bay.blocks:
@@ -439,6 +447,19 @@ func _run() -> void:
 	# be more than a number: placement stopped scanning every block against
 	# every other, settled blocks sleep, and the interlock bookkeeping has to
 	# hold up. Fill the bay and check all three.
+	#
+	# The yard now starts with 109 blocks, nearly all of them loose stock
+	# spread round the field, which leaves room for only eleven more. The
+	# stock is taken away first - joints cut, out of the strap's list - so
+	# the wall laid here is most of the cap and the interlock count means
+	# something.
+	for block in bay.blocks.duplicate():
+		bay.release(block, false)
+		world.props.erase(block)
+		block.queue_free()
+	await _step(null, 5)
+	check(bay.blocks.is_empty(), "%d blocks survived clearing the bay for the wall"
+		% bay.blocks.size())
 	var wall_at: Vector3 = world.BLOCK_BAY + Vector3(0.0, 0.0, 4.0)
 	var course_size: Vector3 = KIT.size_of("Block_Low")
 	var want: int = bay.MAX_BLOCKS - bay.blocks.size()

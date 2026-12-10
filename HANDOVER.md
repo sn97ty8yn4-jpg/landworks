@@ -8,6 +8,38 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-11 — the three old reds are green; full suite 34/34
+
+- **`below_grade_smoke`** rewritten for the full-world soil: production
+  scenery plus soil (material mechanics on), a trench dug in 0.3 m passes
+  (one sweep 1.5 m down leaves an overhang, correctly), ray reaches the
+  trench floor at -1.547 m, the world-edge apron is flat, volume balances
+  to 0.5 mL, and digging stops at bedrock (-10.0 m).
+- **`block_kit_smoke`** — three real faults under it, not just stale counts:
+  1. `block_yard._try_place` skipped any block with ANY lock, including
+     being the lower half; if the block above locked first, a block could
+     never lock to the one beneath. Column joints were 2 or 3 by visit
+     order. Now only a block that already rests on something is skipped.
+  2. `_at_rest` passed blocks made at rest in mid-air, so the starting wall
+     was welded before it landed and the drop put 4-7 kN through the
+     joints. It now also needs a contact. The wall is stocked from the
+     ground under it (`_ground_under`), still with 20 mm clearance: a box
+     spawned 4 mm over the heightfield is kicked 6.8-7.2 kN sideways.
+  3. `SHEAR_RATING_N` 3800 was calibrated on 950 kg/m3 blocks; `918e017`
+     made them 550 and the rating was never reached by a topple again (the
+     lean backstop did every break). Re-measured: standing column <= 213 N
+     per joint, toppling 2,687-3,324 N. Now 2000 N. The test's push forces
+     are derived from the catalogue masses; the clear check uses the real
+     stock count; the full-bay wall clears the 109 stock blocks first
+     (120 laid, 207 interlocks, all asleep).
+- **`earthwork_machine_smoke`** drove target angles with the machine neither
+  operated nor scripted, so `_bucket_cut_intent` refused every cut; and it
+  slid the whole 140 m soil node under the machine. It now digs with the
+  keyboard levers in front of the start position: 0.372 m3 cut, 238 cut
+  events, peak 22.5 kN, mass error 0.0000007 kg, all 0.419 m3 dumped.
+
+Field trials were not rerun: nothing touched tracks, tyres or hydraulics.
+
 ## Update 2026-12-10 (2) — bucket–soil engagement; the dig gate is green
 
 `playable_dig_regression` **passes**: 45–52 mm of shell penetration over
