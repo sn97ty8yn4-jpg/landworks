@@ -190,7 +190,16 @@ func _ready() -> void:
     # planted, loaded bucket unable to break free. Keep the same soil forces,
     # but let the sandbox use the hydraulic relief ceiling much more fully.
     stalled_torque_fraction_override = 0.82
-    torque_limit_overrides = {"boom": 100000.0, "stick": 58000.0}
+    # Boom-down is the rod side of the same cylinder at the same relief
+    # pressure, about three quarters of the head side's 100 kN.m (an assumed
+    # 115 mm bore and 55 mm rod; not an OEM figure). Measured at
+    # boom_plant_smoke's planted reach, anything above 77 kN.m stands the
+    # machine up; 74 stalls there (rise 3 mm) while keeping as much down
+    # force for the dig as the head side's limit allows. 68 stalled too, but
+    # took playable_dig_regression's curl penetration from 91 mm at HEAD to
+    # 100 mm. See _drive_hydraulics.
+    torque_limit_overrides = {"boom": 100000.0, "stick": 58000.0,
+        "boom_down": 74000.0}
     # Steel digging edges do not rebound off compacted ground. Keep the
     # physical bucket contact overdamped so soil reaction controls response.
     var bucket_contact := PhysicsMaterial.new()

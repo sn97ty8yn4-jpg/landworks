@@ -5,18 +5,18 @@
 # is how easily, and whether the machine comes back down. Reported as
 # measurements first, because "lifts too easily" is not a number.
 #
-# THIS IS CURRENTLY A FAILING DIAGNOSTIC, NOT A SUITE GATE, and is left out
-# of RUN_INTEGRATION_TESTS.ps1 on purpose. What it reports today:
+# Was a failing diagnostic, kept out of the suite, reporting
 #
 #   BOOM_PLANT_PUSH peak_rise_m=1.016 held_rise_m=1.015 peak_pitch_deg=46.0
-#   BOOM_PLANT_BACK rise_m=-0.003
 #
-# so the machine does come back down, but it goes up a metre first. The
-# thresholds below are what the behaviour SHOULD be, not what it is. Do not
-# move them to make this green. The note above
-# sandbox_world._guard_bucket_shell records what was measured about the
-# cause, including that the hinge motor torque caps do not bound the arm, so
-# the fix is a new arm-to-soil contact model rather than a constant.
+# The cause was the playable boom's 100 kN.m cap applied in the down
+# direction too; a boom presses down on its cylinder's rod side. With the
+# rod-side "boom_down" cap (excavator_work_lab._drive_hydraulics) it reads
+#
+#   BOOM_PLANT_PUSH peak_rise_m=0.003 held_rise_m=0.000 peak_pitch_deg=0.2
+#
+# and is now a suite gate. The thresholds below were written as what the
+# behaviour SHOULD be before it was; they were not moved to make this pass.
 extends SceneTree
 
 const WORLD = preload("res://landworks/scenes/sandbox_world.tscn")

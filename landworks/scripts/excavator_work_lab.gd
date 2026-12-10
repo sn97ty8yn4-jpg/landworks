@@ -64,20 +64,18 @@ const TRACK_BRAKE_N := 20000.0
 const LATERAL_GRIP_FRACTION := 0.18
 # Engineering assumption, NOT an OEM value.
 #
-# LOWERED TO 62000 AND PUT BACK. It was lowered because the boom can pick
-# the whole machine up without the operator working for it, and 13 kN.m is
-# a sixth of the number. It changed the measured self-lift by less than a
-# millimetre: 1.016 m of rise and 46.0 degrees of pitch, both times.
-#
-# The reason is that this constant does not reach the solver as a limit at
-# all. It is fed to PARAM_MOTOR_MAX_IMPULSE, and that parameter does not
-# bound the torque this arm reacts against: set to 500 N.m - two orders
-# below the tens of kN.m the arm's own weight asks of it - the boom still
-# held the arm, sagging 4.6 mrad against 0.0 mrad at the full value, and
-# disabling the motor outright held it too, at 5.0 mrad. So nothing here
-# can be tuned to fix the self-lift, and a calibrated number the thirteen
-# field trials are measured against is not worth moving for no effect.
-# sandbox_world._guard_bucket_shell carries the rest of the measurements.
+# LOWERED TO 62000 AND PUT BACK, with no effect on the playable machine's
+# self-lift - but NOT for the reason first recorded here. This constant does
+# reach the solver (PARAM_MOTOR_MAX_IMPULSE is torque / tick rate, and Jolt
+# turns it back into a torque cap). It never reached the PLAYABLE machine,
+# because sandbox_excavator replaces it with torque_limit_overrides["boom"]
+# = 100000. The "500 N.m still held the arm" and "motor disabled still held
+# it" readings were taken through that override, and _drive_hydraulics
+# rewrites the impulse every tick, so a value poked in between ticks never
+# reaches a step. Measured through the override instead, a symmetric 75 kN.m
+# stalls boom_plant_smoke's planted bucket with no rise; 80 kN.m stands the
+# machine up 1.0 m. The playable fix is the rod-side "boom_down" cap in
+# _drive_hydraulics. This lab value stays as calibrated for the trials.
 const BOOM_TORQUE_LIMIT_NM := 75000.0
 # Both were tried higher — 60000 and 28000 — on the theory that the arm and
 # bucket were short of torque. Neither changed any measurement: the travel
@@ -86,6 +84,10 @@ const BOOM_TORQUE_LIMIT_NM := 75000.0
 const STICK_TORQUE_LIMIT_NM := 45000.0
 const BUCKET_TORQUE_LIMIT_NM := 35000.0
 const SLEW_TORQUE_LIMIT_NM := 25000.0
+# See _drive_hydraulics: a boom-down request below this is holding, not
+# pressing, and the margin keeps a lowered load braked rather than dropped.
+const BOOM_DOWN_REQUEST_RADS := 0.02
+const BOOM_LOWERING_MARGIN := 1.15
 # How far out from a stop a service starts easing off, in radians.
 # A service asked for less than this is not being worked hard enough to judge
 # whether it is stalling. Above it, a joint following at less than this
@@ -837,6 +839,28 @@ func _drive_hydraulics(_delta: float) -> void:
         "bucket": _gravity_moment_nm(bucket.global_position, [bucket])
             + suspended_kg * 9.81 * 0.3
     }
+    # A boom cylinder pushes the boom DOWN on its rod side, whose annulus is
+    # well short of the head side that lifts it, so at the same relief
+    # pressure a boom presses down with much less torque than it lifts with.
+    # The Jolt hinge motor has one symmetric cap, so while the lever asks for
+    # boom-down the cap is taken from the rod side - but never below what it
+    # takes to keep the arm's own weight (and any soil in the bucket) from
+    # falling faster than commanded, since lowering a load is braked on the
+    # head side. Only the playable machine sets "boom_down"; the lab rigs and
+    # the thirteen field trials keep the one symmetric cap they were measured
+    # with.
+    #
+    # This, not the soil contact, is what stood the machine up on its bucket.
+    # The sandbox raises the boom cap to 100 kN.m (torque_limit_overrides), so
+    # lowering BOOM_TORQUE_LIMIT_NM never reached the solver there. Measured
+    # with boom_plant_smoke's manoeuvre: a symmetric cap of 75 kN.m or below
+    # stalls on the planted bucket with no rise at all; 80 kN.m or above tips
+    # the machine 1.0 m and 46 degrees, all the way to the boom's stop.
+    if torque_limit_overrides.has("boom_down") \
+            and float(speed_requests["boom"]) < -BOOM_DOWN_REQUEST_RADS:
+        limit_nm["boom"] = minf(limit_nm["boom"], maxf(
+            float(torque_limit_overrides["boom_down"]),
+            float(estimated["boom"]) * BOOM_LOWERING_MARGIN))
     # A cylinder that is asked to move and does not is sitting on its relief
     # valve, and the gauge has to say so. The estimate above is gravity and
     # payload only, so a boom pressing down on a planted bucket — or trying

@@ -1282,52 +1282,41 @@ func _smooth_bucket_shell() -> void:
         * clampf(gap, 0.0, BUCKET_ARC_LENGTH_M)
     earth.displace_surface_sweep(shell_start, shell, digger.BUCKET_WIDTH, swept)
 
-# WHY THE MACHINE CAN STILL STAND ITSELF UP ON ITS OWN BUCKET, and what has
-# been ruled out. Reported as "the excavator seems to lift too easily when
-# pushing boom down"; reproduced by boom_plant_smoke, which reaches out,
-# plants the bucket and drives the boom down for five seconds. It lifts the
-# whole undercarriage 1.02 m and pitches it 46 degrees.
-#
-# MEASURED, all with the shipped sandbox:
+# WHY THE MACHINE STOOD ITSELF UP ON ITS OWN BUCKET, and what fixed it.
+# Reported as "the excavator seems to lift too easily when pushing boom
+# down"; reproduced by boom_plant_smoke, which reaches out, plants the bucket
+# and drives the boom down for five seconds. It lifted the whole
+# undercarriage 1.02 m and pitched it 46 degrees.
 #
 # - The machine's own tipping load is sound. A steady upward force at the
 #   bucket, 6.23 m out, with nothing else touching it, moves the machine 5
-#   degrees at 27.4 kN and 18 degrees at 29.8 kN. So the mass, the 2.85 m
-#   track boxes and the restoring moment are all in the right place; the
-#   lift is not a too-light machine.
+#   degrees at 27.4 kN and 18 degrees at 29.8 kN.
 #
-# - The joint torque caps do not bound the arm. With the boom's cap set to
-#   500 N.m - two orders below the tens of kN.m its own arm weighs at that
-#   pose - the joint held the arm, sagging 4.6 mrad, against 0.0 mrad at the
-#   full 62000. Disabling the motor outright held it too, at 5.0 mrad. So
-#   PARAM_MOTOR_MAX_IMPULSE is not what limits the torque this arm reacts
-#   against, and BOOM_TORQUE_LIMIT_NM cannot be used to fix this: 75000 to
-#   62000 moved the measured lift by under a millimetre. Every "torque
-#   limited" conclusion anywhere in this project rests on that parameter.
+# - The cause was the boom's torque cap after all. The playable machine runs
+#   the boom at torque_limit_overrides["boom"] = 100 kN.m, not the lab's
+#   BOOM_TORQUE_LIMIT_NM, so an earlier round that lowered that constant (and
+#   concluded the cap "does not bound the arm") never touched this machine.
+#   Measured through the override at boom_plant_smoke's pose: a symmetric
+#   cap of 75 kN.m or less stalls on the planted bucket with NO rise; 80 kN.m
+#   or more tips the machine all the way to the boom stop (1.0 m, 46 deg) -
+#   once it starts, the restoring moment falls as it pitches. A real boom
+#   presses down on the rod side of its cylinder, about three quarters of the
+#   head side that lifts, so excavator_work_lab._drive_hydraulics now caps
+#   boom-down at torque_limit_overrides["boom_down"] = 74 kN.m. Lifting and
+#   holding keep the full 100. Tucked in close the shorter lever still lets
+#   the operator lift the machine on purpose (0.89 m with the stick at -1.8).
 #
-# - The soil reaction is not the whole of it either. Zeroing BOTH this guard
-#   and _apply_uncut_bucket_contact, and the surface yield with them, still
-#   lifts the machine 0.881 m - and with the bucket then free to sink, the
-#   STICK comes into hard Jolt contact with MutableSoilCollider and the
-#   machine stands on that instead. Only digger.bucket is excluded from that
-#   collider; boom and stick are not.
+# - The STICK still takes hard Jolt contact with MutableSoilCollider if the
+#   bucket sinks far enough, because only digger.bucket is excluded from that
+#   collider. Not the cause of the self-lift, but still true.
 #
-# TRIED AND REVERTED, in this function and in _apply_uncut_bucket_contact:
-# one shared reaction budget per tick, ceilinged by the ground's bearing
-# capacity (150 kPa over a penetration-derived footprint) and by what the
-# boom can press with at the current reach, with the excess spent failing
-# the ground through a conservative surface-yield operation, which moved
-# soil from under the footprint into a berm around it. It got the lift from
-# 1.02 m only to 0.91 m, and the yield rate needed to keep the shell out of
-# sight while doing it excavated 4.07 m3 from under the bucket in five
+# TRIED AND REVERTED earlier, in this function and _apply_uncut_bucket_contact:
+# one shared reaction budget per tick, ceilinged by bearing capacity (150 kPa
+# over a penetration-derived footprint), with the excess spent failing the
+# ground into a berm. It got the lift from 1.02 m only to 0.91 m, and the
+# yield rate it needed excavated 4.07 m3 from under the bucket in five
 # seconds, taking playable_dig_regression's shell penetration from 89 mm to
-# 398 mm against its 60 mm limit. Force alone cannot serve both:
-# arresting a shell moving at 4.3 m/s inside 60 mm takes upwards of 85 kN,
-# and not standing the machine up at full reach takes less than 27.4 kN.
-#
-# What this needs is a proper arm-to-soil contact model - boom and stick
-# excluded from the heightfield and answered by bearing capacity like the
-# bucket - not another constant in here.
+# 398 mm. Soil reaction was never what lifted the machine.
 func _guard_bucket_shell() -> void:
     # The soil heightfield is excluded from Jolt bucket contacts so the tooth
     # can use the force-before-cut solver. The old four points were placed

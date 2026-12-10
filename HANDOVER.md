@@ -1,218 +1,319 @@
-# Landworks — handover
+# Landworks / Durham Park Sandbox — handover
 
-Machinery sandbox: a Kubota-style KX080-3 tracked excavator and a B7100
-tractor with a tipping trailer, on Jolt physics at 120 Hz, in Godot 4.6.3.
-The machines are driven through real joint motors and contact forces, not
-animation — every arm pose, track slip and load transfer is solved.
+Repository: `https://github.com/sn97ty8yn4-jpg/landworks.git`, branch `main`.
+Phase start `8137e7a` → phase end `32229d2`, both pushed. 31 files,
++1868/−91.
 
-- **Repository:** https://github.com/sn97ty8yn4-jpg/landworks (branch `main`)
-- **Version:** 0.9.0, shown on the HUD top-right with the live commit and date
-- **Renderer:** GL Compatibility (deliberate — see *Constraints* below)
-- **Licence:** AGPL-3.0-or-later for the original sources in `landworks/`
-  (`docs/COPYING-NOTES.md`)
+Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
+is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
+or the repository.
 
-## Playing it
+## Update 2026-12-10 — the boom self-lift is fixed (supersedes §3)
 
-Double-click **`PLAY_WINDOWS.bat`**, or either shortcut in the project root
-(`Play Landworks.lnk` / `Durham Park Sandbox.lnk` — both point at the same
-batch file; copy one to the Desktop if you want it there). The first launch
-runs an asset import and takes a minute.
+**The diagnosis in §3 below was wrong about the cause.** The playable
+machine does not use `BOOM_TORQUE_LIMIT_NM`: `sandbox_excavator.gd` sets
+`torque_limit_overrides["boom"] = 100000`, so lowering the constant to 62000
+(or 500) never reached it. The "disabling the motor held it too" reading is
+also an artefact: `_drive_hydraulics` rewrites `PARAM_MOTOR_MAX_IMPULSE`
+every tick, so a value set between ticks never reaches a step. The motor
+cap *does* bound the arm.
 
-Controls are in **`PLAY_README.md`**, and **F1** shows the same list in game.
+Measured through the override, boom_plant_smoke's manoeuvre:
 
-> **A fresh clone will not run straight away.** `runtime/` is in
-> `.gitignore`, so the bundled engine is *not* in the repository. On a new
-> machine either drop `Godot_v4.6.3-stable_win64.exe` and the `_console`
-> build into `runtime/`, or install Godot 4.6.3 so `godot.exe` is on PATH —
-> the batch file looks for both, in that order, and explains itself if it
-> finds neither. The art *is* committed, so nothing needs downloading.
+| symmetric boom cap | rise | pitch |
+|---|---|---|
+| 62 / 70 / 75 kN·m | 0.000 m | 0.0° (boom stalls on the planted bucket) |
+| 80 / 88 / 100 kN·m | 1.01 m | 46° (tips all the way to the boom stop) |
 
-## Layout
+**Fix:** a real boom presses *down* on the rod side of its cylinder, which
+has less area than the head side that lifts. `excavator_work_lab._drive_hydraulics`
+now uses `torque_limit_overrides["boom_down"]` while the boom is asked to go
+down (request beyond 0.02 rad/s), floored at 1.15× the arm's gravity
+moment so a lowered load stays braked. Only the playable machine sets it
+(74 kN·m); the lab rigs and field trials are untouched.
 
-| Path | What is in it |
-|---|---|
-| `landworks/scripts/` | All gameplay and physics code — 60 GDScript files |
-| `landworks/scenes/` | `sandbox_world.tscn` is the main scene |
-| `landworks/assets/engineered/` | The rigged GLB machines and their textures |
-| `docs/` | Design, physics and integration notes |
-| `tools/` | Python test runners and model utilities |
-| `tools/windows/` | Double-clickable wrappers for the above |
-| `vendor/licenses/` | Third-party asset licence records |
-| `.github/workflows/` | Three CI workflows |
+- `boom_plant_smoke`: 1.018 m / 46.0° at HEAD → **0.003 m / 0.2°**, now
+  registered in `RUN_INTEGRATION_TESTS.ps1`. Thresholds unchanged.
+- With the stick tucked in (−1.8) the machine can still lift itself on
+  purpose: 0.89 m — "only with intentional effort".
+- `playable_dig_regression` stays red, as it was: curl shell penetration
+  **91 mm at HEAD** (not the 76 mm in §3/test_results) → 93 mm. The plunge
+  phase now cuts ~0.01 m³ instead of 0.30; at HEAD that came from the
+  machine tipping onto its bucket. Cut per cycle 0.377 m³ (0.674 at HEAD).
+  68 kN·m was tried first: 100 mm, so 74 was taken.
+- Field trials: all 13 pass; summaries bit-identical to the 32229d2 run.
+- `drag_clay_1000`'s 0.368 m lift is in the *lab* rig, which keeps its
+  symmetric 75 kN·m cap. Not addressed here.
 
-The pieces worth knowing about first:
+**Pre-existing reds found in the full sweep, all identical at HEAD:**
 
-- `excavator_work_lab.gd` — the excavator: track forces, hydraulics,
-  joint bands, the field-trial harness. The long comments in here record
-  what was tried and reverted, and why; read them before changing grip or
-  joint limits.
-- `sandbox_world.gd` — world build, soil, camera, HUD, environment grading.
-- `rigged_machine_art.gd` — binds GLB parts onto the physics bodies.
-- `machine_finish.gd` — the weathering pass (mottle, mud, worn steel).
-- `machine_plumbing.gd`, `machine_bodywork.gd` — geometry added on top of
-  the model: hose runs, counterweight shoulder.
-- `earthworks.gd` — the 54 m dig site: conserved heightfield, strata by
-  depth, incremental slope failure, chunked surface. `docs/DIG_SITE.md`.
-- `frame_probe.gd`, `frame_profile.gd` — where a frame actually goes, in the
-  real renderer with the machine digging. Run it before and after anything
-  that touches the soil or the block count.
-- `block_kit.gd`, `block_yard.gd`, `block_body.gd` — the interlocking site blocks: the
-  catalogue and geometry, then placement and the interlocks. Written up in
-  `docs/INTERLOCKING_BLOCKS.md`, including the figures the topple gates are
-  derived from.
+- `below_grade_smoke` calls `sandbox_world._build_terrain`, removed in
+  `918e017`; it errors and hangs until timeout. Needs rewriting against the
+  full-world soil.
+- `block_kit_smoke` expects 9 bay blocks; `918e017` stocks 109. Wall
+  interlock checks also fail (3 joints, not 4).
+- `earthwork_machine_smoke` (already known, fails at 8137e7a).
+- `RUN_INTEGRATION_TESTS.ps1` expected `BLOCK_YARD_STOCK PASS`; the test
+  prints `BLOCK_STOCK PASS`. Fixed.
 
-## Tests
+## What this phase set out to do
 
-Two separate suites. **Both** matter: the first does not cover the second.
+Four questions were asked of the build, and one correction accepted:
 
-```powershell
-.\RUN_INTEGRATION_TESTS.ps1
+1. Is the soil subtracting properly when dug? It seemed not.
+2. Is the larger bucket also larger volume and capacity?
+3. The excavator seems to lift too easily when pushing the boom down.
+4. Soil still not visible in the trailer.
+5. *"also the weight to lift would be more than the undercarriage, also a
+   portion of the whole machine?"* — accepted, and it is correct.
+
+Two decisions were taken on the bucket and the lift:
+
+- Bucket width: **keep 1.05 m, fix the soil** (rather than shrink it back).
+- Boom lift: **some of both** — lower the lifting force somewhat, let the
+  soil yield, and have the machine lift only with intentional effort.
+
+## Answers, with the measurements behind them
+
+### 1. Soil subtraction — it was working, and now works on a plunge too
+
+Soil *was* being removed: 0.55 m³ per dig cycle, ground dropping
+0.12–0.16 m. What looked like "not subtracting" was the bucket shell
+sinking into the ground instead of pushing soil aside.
+
+Cause: `earthworks.displace_surface_sweep` only moves soil **along the
+direction of travel**, and requires 2 mm of horizontal distance to do
+anything at all. A boom-down plunge is almost entirely vertical —
+measured **5.56 m of descent against 0.31 m of travel** across the dig
+regression's lower phase — so a plunge displaced nothing.
+
+Fix: `earthworks.press_surface` moves soil out from under the tool's
+footprint to the ring just outside it, volume-conserving, with **nothing
+entering the bucket** (only real cutting does that). The rate is the
+shell's own width × its bearing arc × how far it came down this tick, so
+it is self-limiting: a shell that has stopped descending sweeps nothing.
+
+Result: shell penetration in the plunge phase **205 mm → 45 mm**.
+`_smooth_bucket_shell`'s tuned rate limit was also replaced by what the
+shell geometrically sweeps.
+
+Two things were tried here and reverted, both documented in the code as
+"DO NOT", because they will look like good ideas again:
+
+- **Driving the press from the guard's per-contact descent**, to catch the
+  curl as well as the plunge. The arc's own points carry the bucket's
+  *rotational* velocity, so removing soil at that rate digs a hole the
+  bucket falls into faster, which removes more. It ran away to **816 mm of
+  penetration at 13.3 m/s**.
+- **Batching the press** to spare collider rebuilds. Owing the volume and
+  spending it in 4-litre lumps left the shell buried between flushes and
+  took the curl from 76 mm to **97 mm**.
+
+### 2. Bucket capacity — yes, genuinely bigger
+
+`earthworks.MAX_BUCKET_M3 = 1.15` (1150 L, up from 500 L). A single pass
+loads 0.479 m³, filling to 1.15 m³ over repeated cuts. The art and the
+solver are tied together by a drift check in `detailed_skin_smoke`:
+`BUCKET_CAPACITY art_m3=1.15 soil_m3=1.15`.
+
+The **collision box** did not grow with the capacity, and must not. See
+"the bucket box" below — this is the single most misleading thing in the
+codebase and it has now caught two people.
+
+### 3. The boom self-lift — diagnosed, NOT fixed (superseded: see the 2026-12-10 update)
+
+The machine stands itself up on its own bucket: **1.016 m of rise and
+46.0° of pitch**. Three things were established by instrumentation, and
+all three are recorded in the note above
+`sandbox_world._guard_bucket_shell`:
+
+- **The machine's own tipping load is sound.** A steady upward force at
+  the bucket 6.23 m out, nothing else touching it, moves the machine 5° at
+  **27.4 kN** and 18° at **29.8 kN**. Correct for 8260 kg. So the answer to
+  question 5 is yes, and the physics already knows it.
+- **`PARAM_MOTOR_MAX_IMPULSE` does not bound the arm's reaction torque.**
+  With the boom's cap set to **500 N·m** — two orders below the tens of
+  kN·m the arm's own weight asks of it — the joint still held the arm,
+  sagging 4.6 mrad against 0.0 mrad at the full 75000. **Disabling the
+  motor outright held it too**, at 5.0 mrad. This is the important one:
+  **every "torque limited" conclusion in this project rests on a parameter
+  that does not do that**, and no hydraulic constant can fix the self-lift.
+  `BOOM_TORQUE_LIMIT_NM` was lowered to 62000 and put back to its
+  calibrated 75000 for exactly this reason — it changed the measured
+  self-lift by less than a millimetre.
+- **The bucket's soil reaction is not the lifter either.** Zeroing *both*
+  reaction paths (`_guard_bucket_shell` and `_apply_uncut_bucket_contact`)
+  and the surface yield with them **still lifts the machine 0.881 m** — and
+  with the bucket then free to sink, the **stick** takes hard Jolt contact
+  with `MutableSoilCollider`, because only `digger.bucket` is excluded from
+  the heightfield (`sandbox_world.gd:393`).
+
+The field trials corroborate it in a second, independent rig: the machine
+rises **0.368 m dragging a tonne through clay** (`drag_clay_1000`), and
+that is identical at both bucket widths, so it is not from the bucket.
+
+**What this needs** is a proper arm-to-soil contact model — boom and stick
+excluded from the heightfield and answered by bearing capacity the way the
+bucket already is — not another constant. Force alone cannot serve both
+ends: arresting a 4.3 m/s shell inside 60 mm needs upwards of **85 kN**,
+while not standing the machine up at full reach needs under **27.4 kN**.
+That is the next real piece of work and it was not started.
+
+Also tried and reverted, with measurements, so they are not re-tried:
+
+- A **57 kN bearing cap** on the guard: no effect, because the guard never
+  reaches 17 kN, so the cap never binds.
+- A **shared reaction budget** across the arm: got the lift from 1.016 m to
+  0.984 m only, and took `shell_pen_m` from 0.089 to 0.213.
+- **`BUCKET_YIELD_SINK_MPS = 3.00`** (letting the soil yield faster): far
+  worse — `shell_pen_m` 0.398, and it excavated **4.07 m³ in five seconds**
+  from under the bucket.
+
+### 4. Trailer soil visibility — fixed
+
+The pour rate was never tied to the new capacity, so a 1.15 m³ bucket
+emptied at the old rate never filled the tray visibly.
+`BUCKET_EMPTY_S = 2.6` now drives it from capacity
+(`rate = earth.MAX_BUCKET_M3 / BUCKET_EMPTY_S`).
+
+Gated by the new `trailer_soil_visible_smoke`:
+`TRAILER_SOIL_SEEN full=93% proud_m=0.471 board_m=0.34` — the heap stands
+proud of the 0.34 m sideboards.
+
+## Two traps in this codebase
+
+### The bucket box
+
+`sandbox_excavator.gd` sets `shell.size = Vector3(BUCKET_WIDTH, 0.55, 0.80)`
+and it has been **0.55 m high since before this phase**. It must stay that
+way. The history, which is in a comment there:
+
+- Growing it **backwards** from the cutting edge put the shell **162 mm**
+  into the ground, because the bucket is carried pitched and a box reaching
+  further back has its rear-bottom corner swing *down*.
+- Growing it **upwards** looked like the one safe direction — the bottom
+  plane doesn't move. But at **full curl the box is pitched past 90°**, so
+  what was its top edge is what reaches down and forward. Measured **76 mm**
+  against the 60 mm limit, where 0.55 m of height gives 43 mm.
+- Growing it **deeper about its own centre** put 75 mm of box past the teeth
+  on both axes, so the bucket rode on the box and the tooth never reached
+  soil: the dig gate went from cutting 0.45 m³ to cutting **nothing**.
+
+**This phase fell into it.** The lab rig's bucket box
+(`physical_excavator_lab.gd`) was raised 0.44 → 0.60 m alongside the width,
+on the assumption that a bigger bucket means a bigger box. It does not. It
+was reverted in `32229d2`. A lab rig taller than the machine it stands for
+would have calibrated all thirteen field trials against a bucket that does
+not exist. **The capacity lives in `earthworks.MAX_BUCKET_M3`, never in a
+collision box**, which exists only so the steel can hit things.
+
+### The heightfield collider rebuild
+
+`HeightMapShape3D` has **no partial update** in Godot 4.6.3. Every change
+to the ground replaces the *whole* collider, and every body resting on it
+is resolved afresh. Two visible faults come from this one cause:
+
+- **The rig gets kicked.** Measured crossing the field at up to **3.3 m/s
+  with nothing touching it**, on an unmodified tree as well as a changed
+  one. `rigged_model_smoke` now freezes the tray and tractor for its catch
+  measurement (and releases both for the tip, since the ram needs something
+  to push against) so it tests the tray rather than this bug.
+  Waiting for rest was tried: it timed out at **2.48 m/s after 15 s**.
+- **Loose bodies sink into the bedrock.** `sandbox_world._lift_sunken_bodies`
+  (`SUNKEN_M = 3.00`) fishes them back out, gated by
+  `sunken_recovery_smoke`.
+
+`trailer_rest_smoke` owns the drift and its header records what it does
+*not* cover: nothing is dug in that test, which is why it is green. Adding
+a cut would turn it red today.
+
+## State of the gates
+
+### The 13 field trials — all pass
+
+`validate_physics`: *"All 13 measured behaviour gates passed (provisional
+thresholds; not OEM validation)"*. Raw telemetry is in
+`field_trials/run_1.05m_bucket/`.
+
+`analyse_work_tests` flags two for REVIEW. **Both are its generic rules
+misapplied, not faults:**
+
+- `lift_1000` is a deliberate **stall reference** — 1000 kg is meant not to
+  lift at this geometry. The analyser wants slew and travel; the case is
+  designed to have neither. Measured lift 0.152 m against the 0.25 m it is
+  held *down* to, slew 0.03°, travel 0.14 m. Exactly as designed.
+- `lift_pivot_500` is a **neutral turn**. The analyser reads `base_travel`
+  0.085 m as DID_NOT_TRAVEL; a pivot is supposed not to travel. It yawed
+  **120°** against the 35 required, drifting 0.139 m of its allowed 0.9.
+
+**The wider bucket did not disturb the trials.** A/B on `drag_clay_1000` at
+both widths (`field_trials/ab_baseline_0.65m_bucket/`):
+
+| field | 0.65 m wide | 1.05 m wide |
+|---|---|---|
+| peak lift | 0.368 m | 0.368 m |
+| peak soil drag | 2675 N | 2675 N |
+| chassis tilt | 1.906° | 1.950° |
+| object displacement | 1.773 m | 1.836 m |
+| base travel | 3.285 m | 3.290 m |
+
+**A gate gap, left open deliberately.** Nothing in the battery bounds
+`peak_lift_m` for the five ground-handling cases — the 0.25 m hold-down
+applies *only* to `lift_1000`. So the 0.368 m machine lift passes unchecked.
+No check was added, because it would turn five trials red at once over a
+cause already recorded and understood, and a battery that is red for a
+known reason stops being read. The gap is written into
+`validate_physics.GROUND_HANDLING`; **the bound belongs with the
+arm-to-soil contact model that fixes it**, so it goes green with it.
+
+## How to run things
+
+The Windows batch runner `tools/windows/RUN_FIELD_TESTS_WINDOWS.bat` ends
+with `pause` and will block. Run the three Python steps directly instead.
+`python` is not on PATH on this machine; use `py`.
+
+```
+py tools/run_work_tests.py --godot runtime/Godot_v4.6.3-stable_win64_console.exe --out field_test_results
+py tools/analyse_work_tests.py --dir field_test_results
+py tools/validate_physics.py --dir field_test_results
 ```
 
-22 checks — import, visual smokes, controls, coupling, dig regression,
-earthworks, hydraulics, the interlocking block kit. Minutes.
+`run_work_tests.py` has a **240 s timeout per case**, so do not run it
+concurrently with anything heavy — CPU contention produces false timeouts.
+`field_test_results/` is gitignored, which is why the telemetry is in this
+zip and not in the repository.
 
-```powershell
-py tools\run_work_tests.py --godot runtime\Godot_v4.6.3-stable_win64_console.exe --out "$PWD\field_test_results"
-py tools\validate_physics.py --dir "$PWD\field_test_results"
+`RUN_INTEGRATION_TESTS.ps1` **throws and halts on the first failure**, so it
+cannot show the whole picture in one pass. To sweep every case, extract the
+list and run them individually:
+
+```
+grep -oE "^    [a-z_]+ = '[^']+'" RUN_INTEGRATION_TESTS.ps1 | sed "s/^    //" | sed "s/ = '/|/" | tr -d "'"
 ```
 
-The 13-case field battery and the gate that judges it. `run_work_tests`
-only produces numbers; `validate_physics` is what passes or fails, and it
-is the gate CI rejects on. Run this after **any** change to the track,
-tyre, hydraulic or joint models.
+## Conventions worth knowing
 
-The whole battery is slow. When one case fails, re-run just that one with
-`--case lift_1000` (or any name the `--help` list gives) while you work on
-it, then run the full set before pushing — several cases are calibrated
-relative to each other, so a single green case proves less than it looks. `tools\windows\RUN_FIELD_TESTS_WINDOWS.bat`
-does both, but note it must be launched from `cmd`, not from a PowerShell
-wrapper, which mangles it.
+- **Never relax a physics limit to accommodate a change.** The dig gate is
+  red at 76 mm against its 60 mm limit and the limit was not moved.
+- Indentation differs per file. **4 spaces**: `sandbox_world.gd`,
+  `sandbox_excavator.gd`, `earthworks.gd`, `machine_input.gd`, `tractor.gd`,
+  `excavator_work_lab.gd`, `physical_excavator_lab.gd`,
+  `detailed_skin_smoke.gd`, `playable_dig_regression.gd`. **Tabs**:
+  `pad_bindings.gd`, `pad_setup_screen.gd`, `work_trailer.gd`, `coupler.gd`,
+  `rigged_machine_art.gd`, `block_kit.gd`, `reset_smoke.gd`,
+  `rigged_model_smoke.gd`, and all newer smoke tests.
+- Surface variation must be **albedo**: the GL Compatibility renderer has no
+  SSAO and no reflections.
+- Bash heredocs mangle backslashes here; build escapes with `chr(92)` or use
+  an editor tool.
 
-### A standing rule about pad controls
+## What is in this zip
 
-**Every pad control goes through `pad_bindings.gd`.** Nothing else may read a
-joypad button or axis directly.
-
-This was broken in three places at once and the machine became undriveable:
-the left stick drove the tracks through a raw axis read while the same stick
-was bound to the arm and the swing; L and R slewed the house through a raw
-button read while they were also bound to the tracks; and a second raw button
-worked the strap. None of it was visible to the pad gate, which drives a
-stand-in that replaces the bindings object — a raw read goes round the
-stand-in by definition. `pad_mapping_smoke.gd` now reads the source of
-`sandbox_excavator.gd` and `sandbox_world.gd` and fails on
-`get_joy_axis`, `is_joy_button_pressed`, `stick_x(` or `stick_y(`.
-
-It also checks how a raw axis is interpreted, which nothing covered: a
-released trigger reports **-1** on plenty of pads, and read as if it were a
-stick that is a full deflection which never goes away. ZL and ZR drive the
-tracks, so that is a machine that sets off on its own and cannot be stopped —
-the track brake only engages once the commanded speed is near zero.
-
-### A standing rule about these gates
-
-The thresholds were set from measurements, and several of them have caught
-real regressions. **Do not relax a limit to let a change through.** During
-this work a narrowed arm band made `lift_1000` — a reference *stall* case,
-whose whole point is that 1000 kg cannot be lifted — start lifting it. The
-gate was right: the change had quietly moved the pose the trials are posed
-at. The fix was to decouple the pose from the limit, not to re-ground the
-case.
-
-## CI
-
-Three workflows run on push, all currently green:
-
-| Workflow | What it covers |
-|---|---|
-| `godot-ci.yml` | Import, parse, the 13-case field battery, the measured-behaviour gate |
-| `earthwork-ci.yml` | Machine coupling |
-| `visual-ci.yml` | Renders **real frames** under xvfb/Mesa and validates them |
-
-`visual-ci` is the one that catches bad geometry; the physics suites will
-not. `gh` is not authenticated in this working copy, so CI was read through
-the public REST API — fine for reading, but re-running a workflow or
-touching a PR needs `gh auth login` first.
-
-## Constraints worth knowing before changing the look
-
-**GL Compatibility has no reflection probes, no screen-space reflection and
-no SSAO.** This is not a setting to flip; a lot follows from it.
-
-- A **roughness map modulates almost nothing** here. A noise roughness map
-  plus a faint normal map was added, measured, and found to be completely
-  invisible — the difference between it on and off was indistinguishable
-  from run-to-run framing noise. Surface variation has to be **albedo**.
-- **Metallic reads as dark**, because a metal is dark except where it
-  reflects something and there is nothing to reflect. Bright worn steel is
-  a high albedo and a low roughness, with metallic kept *down*.
-- There is **no contact shadow** under the machine.
-
-Two further lessons the code carries, both learned the hard way:
-
-- Measure geometry against the **skin**, never the bounding box. These
-  meshes are rounded, so a box-derived position puts parts in mid air.
-  `machine_plumbing.gd` and `machine_bodywork.gd` both sample vertices.
-- Judge a visual change at **playing distance as well as close up**. Mud
-  tuned on one close shot shipped as DPM camouflage on the tracks.
-
-## Known open items
-
-Honest list of what is unfinished or unexplained.
-
-1. **Frame pacing — found and fixed.** The cause was two whole-grid sweeps
-   in the soil: the slope-failure pass cost 23 ms at p95 and the terrain mesh
-   rebuild 50 ms, each in the single tick it ran. Both are incremental now,
-   and two more whole-grid costs found while scaling the pad up (a mass
-   diagnostic at 143 ms, and the ground volume summed every tick) are gone.
-   Physics mean went 38.6 to 20.8 ms. What remains is a ~25 ms tail on
-   chunk-mesh and heightfield upload, which sits inside the engine call and
-   did not move when the work budgets were halved. `docs/DIG_SITE.md` has the
-   measurements and `frame_profile.gd` reproduces them.
-2. **Engine vent.** An added louvre block was built and then **removed**:
-   the only face on that flank flat enough to mount one is the face
-   carrying the Kubota decal, which is not where a vent belongs. Placing
-   it properly needs the model edited, not geometry laid over the top.
-   `machine_bodywork.gd` records this.
-3. **Asset licences.** Only the downloaded bucket has a record in
-   `vendor/licenses/` (CC-BY-4.0, Alloyzy). The KX080-3, B7100 and trailer
-   GLBs are described in `docs/RIGGED_MODEL_INTEGRATION.md` but have no
-   licence file. **Do this before any public release.** Note also that
-   `docs/ASSET_SOURCES.md` documents the older CC0 donor meshes, which are
-   not what the game now uses.
-4. **Trademarks.** The machines carry Kubota branding and model numbers.
-   CC0 geometry says nothing about trademark; review before release.
-5. **`lift_pivot_500` and `drag_clay_1000`** are calibrated around a flat
-   quarter. Several reasonable improvements to track grip and load-share
-   break them and have been reverted — see the recorded comments in
-   `_drive_tracks`. Re-grounding these two cases is what unblocks that work.
-6. **Collision is simplified.** Physics proxies, not the detailed meshes.
-   Track shoes are visual instances, not individual links. Hoses, the
-   counterweight shoulder and the fitted bucket carry **no collision**.
-7. **Not OEM-validated.** Torque, flow and mass figures are engineering
-   assumptions for a machine of this class, labelled as such in the code.
-   The gate thresholds are provisional, not manufacturer data.
-8. **Interlocking blocks.** Only vertically adjacent blocks join, so a
-   single course on the ground is a row of loose boxes until something is
-   laid across it; the clearance test uses world AABBs and can refuse a
-   placement beside a block left at an odd angle; and nothing bonds a block
-   to the terrain. See `docs/INTERLOCKING_BLOCKS.md`.
-9. **The strap cannot measure a lift limit.** It is a rigid pin, so a hooked
-   load pendulums rather than hanging, and a load resting on the ground locks
-   the boom through the ground. `block_lift_calibration.gd` records both dead
-   ends. The block catalogue's density is therefore grounded on the gated
-   `lift_1000` case rather than on a measured limit. A sling with slack would
-   make it answerable.
-10. **A few decorative meshes still stand inside the dig footprint** and
-    would hang over a deep trench. The grass, flower and pebble scatters are
-    correctly excluded; four anonymous meshes are not yet traced.
-11. **`MAX_PARTICLES` is still 800** across nine times the ground, so a large
-    discharge on one side of the site competes with one on the other.
-12. **The trailer load cycle is not driven end to end.** `trailer_load_smoke`
-    checks that the tray catches a tipped load, that the tailgate hangs shut,
-    opens on tip and reshuts, and that the tray rim is 2 m inside the
-    machine's reach. It does not drive the excavator up to the trailer and
-    load it: parking a machine beside a towed trailer in a script and keeping
-    it there is its own piece of work, and an attempt measured the machine
-    nine metres from where it had been put.
+- `HANDOVER.md` — this file.
+- `source_at_head/` — every tracked file at `32229d2` (411 files).
+- `diffs/full_phase.diff` — the complete `8137e7a..32229d2` diff.
+- `diffs/commit_log.txt` — both commit messages with per-file stats. The
+  messages carry the measurements; they are worth reading.
+- `field_trials/run_1.05m_bucket/` — telemetry and summaries, all 13 cases.
+- `field_trials/ab_baseline_0.65m_bucket/` — the A/B run at the old width.
+- `test_results/` — the integration suite sweep, case by case.

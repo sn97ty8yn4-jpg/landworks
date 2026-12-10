@@ -28,7 +28,7 @@ $cases = [ordered]@{
     block_kit_smoke = 'BLOCK_KIT PASS'
     block_traction_smoke = 'BLOCK_TRACTION PASS'
     trailer_load_smoke = 'TRAILER_LOAD PASS'
-    block_yard_stock_smoke = 'BLOCK_YARD_STOCK PASS'
+    block_yard_stock_smoke = 'BLOCK_STOCK PASS'
     chain_limit_smoke = 'CHAIN_LIMIT PASS'
     site_memory_smoke = 'SITE_MEMORY PASS'
     overhang_smoke = 'OVERHANG PASS'
@@ -37,6 +37,7 @@ $cases = [ordered]@{
     trailer_rest_smoke = 'TRAILER_REST PASS'
     sunken_recovery_smoke = 'SUNKEN_RECOVERY PASS'
     trailer_soil_visible_smoke = 'TRAILER_SOIL_VISIBLE PASS'
+    boom_plant_smoke = 'BOOM_PLANT PASS'
 }
 # Most checks are well inside a minute. Two drive several seconds of real
 # physics over and over and legitimately need longer, so they are named here
