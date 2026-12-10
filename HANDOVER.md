@@ -8,6 +8,60 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-10 (2) — bucket–soil engagement; the dig gate is green
+
+`playable_dig_regression` **passes**: 45–52 mm of shell penetration over
+four runs, under the unchanged 60 mm limit. Four changes, in
+`earthworks.gd`, `soil/material_batch.gd` and `sandbox_world.gd`:
+
+1. **The steel meets the ground that is drawn.** `surface_height` returns
+   the nearest 0.45 m column: a staircase. The terrain mesh is triangles
+   between column corners. Instrumented tick by tick, both of the gate's
+   peaks (93 and 83 mm) were single-tick crossings of a ~55 mm riser that
+   is not on screen, and each one kicked the bucket (angular velocity
+   1.5 → 3.4–4.0 rad/s) through the shell guard. New
+   `earth.surface_height_mesh` samples the mesh's own triangles. The shell
+   guard, the uncut-contact spring and `_smooth_bucket_shell` use it, so
+   the kicks are gone (peak 1.8 rad/s). The gate now measures against it
+   and still prints the stepped figure (`stepped_pen_m`, ~80 mm), so the
+   change of measure is visible, not hidden. **This is a change of what is
+   measured, not of the limit**; read it that way.
+2. **Cutting resistance follows how the teeth are presented.**
+   `MaterialBatch.resistance` used fixed factors 1.4 and 1.8. Those are
+   exactly McKyes' wedge factors Ng and Nc for moist topsoil at a 45° rake.
+   It now solves the wedge (Reece's equation, minimum over the failure
+   angle) from the rake angle and the profile's own phi and steel friction.
+   `sandbox_world._tooth_rake` is the angle between the bucket floor
+   (`BUCKET_FLOOR_LOCAL` → tooth) and the tooth's travel. In the dig's curl
+   it runs from about 30° to past 100° (heel-first). Past vertical the wedge
+   has no solution, and the factors are held at the bluntest angle that
+   solves. Callers that pass no rake (fixtures, the lab) get the old
+   numbers.
+3. **Filling resistance.** The load already in the bucket is a surcharge
+   on the incoming slice (`_bucket_surcharge_pa`: load density × g × fill ×
+   0.55 m mouth). It enters Reece's q·d·Nq term, so a bucket gets harder to
+   fill as it fills.
+4. **A full bucket still meets the bank.** It used to stop cutting and meet
+   only the uncut-contact spring (sideways drag capped at 18%), so it could
+   be shoved through ground nearly free. Below `BUCKET_SPILL_ROOM_M3` it
+   now cuts against the full surcharge, and the slice spills over the lip
+   ahead (`earth.spill_ahead`: particles, remainder onto the next column;
+   mass exact). New gate `full_bucket_smoke`: capacity holds at 1.150 m³,
+   it meets ~160 kN of resistance, spills 5–26 L, and mass error is 0.0000 kg.
+
+Cut per scripted cycle 0.37 m³. Field trials: 13/13 pass, summaries
+bit-identical. Suite: everything green except the three pre-existing reds
+below (`below_grade`, `block_kit`, `earthwork_machine`).
+
+**Runs are not deterministic.** Keyboard input is sampled per rendered
+frame, so the scripted digs vary run to run (dig gate 45–52 mm, spill
+5–26 L). Judge gates on more than one run.
+
+**Not done:** the bucket's side plates still cut only where the 0.45 m
+cells' centres fall inside the edge's sweep; the grid is too coarse to
+resolve a 1.05 m tool well. Bearing-capacity yield of the shell, as
+opposed to the stiff guard spring, is still open.
+
 ## Update 2026-12-10 — the boom self-lift is fixed (supersedes §3)
 
 **The diagnosis in §3 below was wrong about the cause.** The playable

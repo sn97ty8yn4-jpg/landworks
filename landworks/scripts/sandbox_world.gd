@@ -43,6 +43,14 @@ const BUCKET_ARC_LENGTH_M := 0.36
 # How deep a shell still displaces the soil it is pressing into. Past
 # this it is buried rather than pressing, and the cut solver owns it.
 const SHELL_PRESS_LIMIT_M := 0.60
+# Middle row of the shell's bottom arc in bucket-local metres (the guard's
+# profile), so the floor runs from here out to the cutting edge.
+const BUCKET_FLOOR_LOCAL := Vector3(0.0, -0.37, -0.50)
+# Height of the bucket mouth the load heaps up to, matching the shell box.
+const BUCKET_MOUTH_M := 0.55
+# Below this much room the bucket is treated as full: it still cuts, against
+# the full heap, and the slice spills ahead rather than entering.
+const BUCKET_SPILL_ROOM_M3 := 0.02
 var bucket_ground_press_m3 := 0.0
 const BLOCK_BAY := Vector3(7.0, 0.0, 13.0)
 const BLOCK_DROP := Vector3(3.6, 0.0, 13.0)
@@ -160,6 +168,8 @@ var restore_lip := Vector3.ZERO
 var restore_lip_valid := false
 var maximum_excavated_m3 := 0.0
 var maximum_dumped_m3 := 0.0
+# Cut by a full bucket and spilled over its lip ahead (see spill_ahead).
+var bucket_spilled_m3 := 0.0
 var tip_previous_m3 := 0.0
 # Default false. The physics test sets this like holding R; independent of
 # the bucket's automatic curl-angle spill condition.
@@ -1213,7 +1223,7 @@ func _apply_uncut_bucket_contact(point: Vector3, arm: Vector3,
     # The mutable terrain is excluded from Jolt contacts. This spring-damper
     # reaction gives the non-cutting shell and a badly presented tooth a firm
     # stop instead of letting the rigid bucket bury itself without excavation.
-    var penetration: float = float(earth.surface_height(point)) - point.y
+    var penetration: float = float(earth.surface_height_mesh(point)) - point.y
     if penetration <= 0.0:
         return
     # Use a true spring-damper: downward motion increases resistance, while
@@ -1239,7 +1249,7 @@ func _smooth_bucket_shell() -> void:
     previous_bucket_shell = shell
     if movement.length() < 0.002 or not earth.has_position(shell):
         return
-    var gap: float = float(earth.surface_height(shell)) - shell.y
+    var gap: float = float(earth.surface_height_mesh(shell)) - shell.y
     # Going DOWN into soil, before the sweep's own depth window, because the
     # sweep gives up entirely past 130 mm and that is exactly where a plunge
     # ends up. The shell displaces the soil it arrives in, at the rate it
@@ -1250,7 +1260,9 @@ func _smooth_bucket_shell() -> void:
     #
     # Took playable_dig_regression's plunge phase from 205 mm of shell
     # penetration to 45 mm. The gate's peak then moved to the CURL phase, at
-    # 76 mm against its 60 mm limit, and is still there.
+    # 76-93 mm against its 60 mm limit. Those curl peaks turned out to be the
+    # stepped nearest-column ground (see earth.surface_height_mesh); against
+    # the drawn surface the curl reads 45-52 mm.
     #
     # DO NOT drive this from the guard's per-contact descent to catch the
     # curl as well. Tried: the arc's own points carry the bucket's
@@ -1335,7 +1347,7 @@ func _guard_bucket_shell() -> void:
             var point: Vector3 = digger.bucket.to_global(Vector3(x, row.y, row.x))
             if not earth.has_position(point):
                 continue
-            var penetration := float(earth.surface_height(point)) - point.y
+            var penetration := float(earth.surface_height_mesh(point)) - point.y
             if penetration <= 0.004:
                 continue
             var arm: Vector3 = point - digger.bucket.global_position
@@ -1372,6 +1384,32 @@ func _cutting_edge_local() -> Vector3:
         return toe.position + Vector3(0.0, -0.5*size.y, -0.5*size.z)
     return digger.BUCKET_TIP
 
+# The angle between the bucket floor, where it runs out to the teeth, and the
+# direction the teeth are travelling: the rake angle of soil-cutting theory.
+# Near zero the floor slices along its own line; 90 degrees is a flat plate
+# shoved square into the bank; past that the bucket is going heel-first.
+# MaterialBatch.resistance turns it into the wedge factors.
+func _tooth_rake(motion: Vector3) -> float:
+    if motion.length_squared() < 1e-12:
+        return -1.0
+    var tip := _cutting_edge_local()
+    var face: Vector3 = digger.bucket.global_basis * (Vector3(0.0, tip.y, tip.z) - BUCKET_FLOOR_LOCAL)
+    if face.length_squared() < 1e-6:
+        return -1.0
+    return acos(clampf(face.normalized().dot(motion.normalized()), -1.0, 1.0))
+
+# What the load already in the bucket bears on the slice coming in under it.
+# A new slice has to shoulder its way in against everything cut before it,
+# which is why a bucket gets harder to fill the fuller it is and why a full
+# one stops filling and starts pushing. Taken as the loaded soil's own
+# weight over a heap that rises with the fill to the height of the mouth.
+func _bucket_surcharge_pa() -> float:
+    var held: float = earth.bucket_inventory.volume()
+    if held <= 1e-6:
+        return 0.0
+    var fill: float = clampf(held / earth.MAX_BUCKET_M3, 0.0, 1.0)
+    return earth.bucket_inventory.mass() / held * 9.81 * fill * BUCKET_MOUTH_M
+
 func _bucket_cut_intent() -> bool:
     if not digger.operated and not digger.scripted_test:
         return false
@@ -1392,24 +1430,39 @@ func _update_material_mechanics(delta: float) -> void:
         return
     var movement := lip-previous_bucket_lip
     var room := maxf(0.0,earth.MAX_BUCKET_M3-earth.bucket_inventory.volume())
+    # A full bucket still has to get through the bank. It used to stop
+    # cutting altogether and meet only the uncut-contact spring, whose
+    # sideways drag is capped at 18% of a vertical push - so a full bucket
+    # could be shoved through solid ground for next to nothing. Now it keeps
+    # cutting against the full heap's surcharge, and what it cuts spills over
+    # the lip ahead of it (earth.spill_ahead) instead of entering.
+    var overflowing := room < BUCKET_SPILL_ROOM_M3
+    var cut_room := maxf(room, BUCKET_SPILL_ROOM_M3)
     # Previous tick applied resistance. Commit only the measured solved path,
     # never the predicted path, and never backward/unpowered/stalled motion.
     if not pending_soil_contact.is_empty() and movement.length()>0.00001 \
             and _bucket_cut_intent():
         var direction: Vector3 = pending_soil_contact["direction"]
         if movement.normalized().dot(direction)>0.5 and _bucket_cut_pose_valid(movement):
-            var proposal: Dictionary = earth.propose_cut(previous_bucket_lip,lip,digger.BUCKET_WIDTH,room)
+            var proposal: Dictionary = earth.propose_cut(previous_bucket_lip,lip,digger.BUCKET_WIDTH,cut_room,
+                _tooth_rake(movement),_bucket_surcharge_pa())
+            var spill: MaterialBatch = MaterialBatch.new() if overflowing else null
             var result: Dictionary = earth.commit_cut(proposal,
-                float(pending_soil_contact["force"]),float(pending_soil_contact["work"]))
+                float(pending_soil_contact["force"]),float(pending_soil_contact["work"]),
+                0, spill)
             maximum_excavated_m3 += float(result["volume_m3"])
+            if spill != null:
+                bucket_spilled_m3 += earth.spill_ahead(spill, lip,
+                    movement / maxf(delta, 0.0001))
     # Predict only to establish the next contact reaction; nothing is removed.
     var arm: Vector3 = lip-digger.bucket.global_position
     var velocity: Vector3 = digger.bucket.linear_velocity+digger.bucket.angular_velocity.cross(arm)
     pending_soil_contact.clear()
-    if _bucket_cut_intent() and velocity.length()>0.001 and earth.has_position(lip) and room>0.00001 \
+    if _bucket_cut_intent() and velocity.length()>0.001 and earth.has_position(lip) \
             and _bucket_cut_pose_valid(velocity*delta):
         var direction := velocity.normalized()
-        var proposal: Dictionary = earth.propose_cut(lip,lip+velocity*delta,digger.BUCKET_WIDTH,room)
+        var proposal: Dictionary = earth.propose_cut(lip,lip+velocity*delta,digger.BUCKET_WIDTH,cut_room,
+            _tooth_rake(velocity),_bucket_surcharge_pa())
         var resistance := float(proposal.get("force_n",0.0))
         if resistance>0.0:
             pending_soil_contact = _cut_budget(lip,direction,delta)

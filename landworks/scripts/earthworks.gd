@@ -988,6 +988,37 @@ func surface_height(world_pos: Vector3) -> float:
     var coordinates := _index_from_world(world_pos)
     return position.y + height_values[_idx(coordinates.x, coordinates.y)]
 
+# The ground as it is DRAWN: the same two triangles per cell that
+# _rebuild_chunk emits (a,c,b and b,c,d, split on the b-c diagonal),
+# interpolated between the column heights at the cell corners.
+#
+# surface_height above answers with the NEAREST column, a staircase of
+# 0.45 m treads. That is right for anything that means "this column", and
+# wrong for steel touching the ground: a side plate crossing from a dug
+# cell into its neighbour met a 55 mm riser that is not on screen, the shell
+# guard answered it with ~50 kN in one tick, and the bucket was kicked from
+# 1.5 to 3.4 rad/s. Measured in playable_dig_regression's curl, both of its
+# penetration peaks (93 and 83 mm) were single-tick crossings of exactly
+# that kind.
+func surface_height_mesh(world_pos: Vector3) -> float:
+    var p := to_local(world_pos)
+    var gx: float = clampf((p.x - GRID_MIN.x) / CELL, 0.0, float(N - 1) - 0.0001)
+    var gz: float = clampf((p.z - GRID_MIN.y) / CELL, 0.0, float(N - 1) - 0.0001)
+    var i: int = int(floor(gx))
+    var j: int = int(floor(gz))
+    var fx: float = gx - float(i)
+    var fz: float = gz - float(j)
+    var ha: float = height_values[_idx(i, j)]
+    var hb: float = height_values[_idx(i + 1, j)]
+    var hc: float = height_values[_idx(i, j + 1)]
+    var hd: float = height_values[_idx(i + 1, j + 1)]
+    var h: float
+    if fx + fz <= 1.0:
+        h = ha + (hb - ha) * fx + (hc - ha) * fz
+    else:
+        h = hd + (hc - hd) * (1.0 - fx) + (hb - hd) * (1.0 - fz)
+    return position.y + h
+
 # Kept as a running total rather than summed on demand.
 #
 # The sandbox asks for this EVERY TICK to show the conservation figure, which
@@ -1172,8 +1203,12 @@ func displace_surface_sweep(start: Vector3, finish: Vector3,
         terrain_revision += 1
     return moved
 
+# rake_rad and surcharge_pa feed MaterialBatch.resistance: how the tooth is
+# presented to its own travel, and what the soil already in the bucket bears
+# on the slice. Left at their defaults the cut resists as it was calibrated.
 func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
-        bucket_room_m3: float) -> Dictionary:
+        bucket_room_m3: float, rake_rad: float = -1.0,
+        surcharge_pa: float = 0.0) -> Dictionary:
     # Read-only: the machine applies this reaction BEFORE the next Jolt step.
     # Sample the actual moving bucket lip; no removal if motion stalls.
     var horizontal := Vector2(finish.x - start.x, finish.z - start.z)
@@ -1234,7 +1269,7 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
             cut_kinds[cut_kind] = float(cut_kinds.get(cut_kind, 0.0)) + parcel_volume
             var soil: Dictionary = SOIL_TYPES[cut_kind]
             var hardness: float = float(CUT_HARDNESS.get(cut_kind, 1.0))
-            pressure_sum += hardness * (columns[id].resistance(tool_width_m,minf(penetrated,0.5)) if material_mechanics else float(soil["cut_pressure_pa"]) * removed * tool_width_m)
+            pressure_sum += hardness * (columns[id].resistance(tool_width_m,minf(penetrated,0.5),rake_rad,surcharge_pa) if material_mechanics else float(soil["cut_pressure_pa"]) * removed * tool_width_m)
             candidate_count += 1
     var force := pressure_sum/maxf(1.0,float(candidate_count)*(1.0 if material_mechanics else 0.25))
     if not material_mechanics: force = minf(22000.0,force)
@@ -1405,6 +1440,31 @@ func mass_error_kg() -> float:
     for key in initial_mass:
         largest = maxf(largest,absf(float(current.get(key,0.0))-float(initial_mass[key])))
     return largest
+
+# Soil a FULL bucket cuts has nowhere to go but over the lip ahead of it.
+# It leaves as loose parcels where the particle budget allows, and whatever
+# is left over is laid on the column just ahead of the tooth, so the
+# conserved batch always lands somewhere and the ground stays exact.
+func spill_ahead(batch: MaterialBatch, world_tip: Vector3, velocity: Vector3) -> float:
+    var volume: float = batch.volume()
+    if volume <= 1e-10:
+        return 0.0
+    var ahead := Vector3(velocity.x, 0.0, velocity.z)
+    ahead = ahead.normalized() if ahead.length_squared() > 1e-8 else Vector3.ZERO
+    release_soil(world_tip + ahead * 0.15 + Vector3.UP * 0.10, velocity,
+        volume, batch.kind(), batch)
+    if batch.volume() > 1e-10:
+        var landing := world_tip + ahead * CELL
+        if not has_position(landing):
+            landing = world_tip
+        var cell := _index_from_world(landing)
+        var id := _idx(cell.x, cell.y)
+        columns[id].absorb(batch)
+        _sync_column(id)
+        terrain_dirty = true
+        terrain_revision += 1
+    spill_events += 1
+    return volume
 
 func release_soil(world_tip: Vector3, direction: Vector3,
         amount_m3: float, kind: String = "gravel",

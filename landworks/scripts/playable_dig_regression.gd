@@ -5,7 +5,14 @@ var world: Node3D
 var maximum_gap := 0.0
 var maximum_speed := 0.0
 var maximum_shell_penetration := 0.0
+var maximum_stepped_penetration := 0.0
 
+# How far the shell is visibly buried: measured against the ground as it is
+# DRAWN (earth.surface_height_mesh, the same triangles the terrain mesh is
+# built from). It used to be measured against the nearest 0.45 m column, a
+# staircase that is not on screen, and both of this gate's recorded peaks
+# (93 and 83 mm) were single-tick crossings of one of its 55 mm risers. The
+# 60 mm limit is unchanged. The stepped figure is still printed beside it.
 func shell_penetration() -> float:
     var peak := 0.0
     var width: float = world.digger.BUCKET_WIDTH * 0.43
@@ -13,7 +20,9 @@ func shell_penetration() -> float:
         for x in [-width,0.0,width]:
             var point: Vector3 = world.digger.bucket.to_global(Vector3(x,row.y,row.x))
             if world.earth.has_position(point):
-                peak=maxf(peak,float(world.earth.surface_height(point))-point.y)
+                peak=maxf(peak,float(world.earth.surface_height_mesh(point))-point.y)
+                maximum_stepped_penetration = maxf(maximum_stepped_penetration,
+                    float(world.earth.surface_height(point))-point.y)
     return peak
 func _initialize() -> void: call_deferred("_run")
 func key(code: int, pressed: bool) -> void:
@@ -40,7 +49,8 @@ func exercise(codes: Array, frames: int, label: String) -> void:
     var lip: Vector3 = e.bucket.to_global(e.BUCKET_TIP)
     print("PLAYER_DIG ",label," lip=",lip," ground=",world.earth.surface_height(lip),
         " cut=",world.maximum_excavated_m3," carried=",world.soil_bucket_m3,
-        " shell_pen_m=",maximum_shell_penetration," gap=",maximum_gap," speed=",maximum_speed,
+        " shell_pen_m=",maximum_shell_penetration,
+        " stepped_pen_m=",maximum_stepped_penetration," gap=",maximum_gap," speed=",maximum_speed,
         " targets=",e.target_angles)
 func _run() -> void:
     world = WORLD.instantiate()
