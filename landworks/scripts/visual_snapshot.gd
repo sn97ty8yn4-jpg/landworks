@@ -72,4 +72,34 @@ func _capture(sandbox: Node3D) -> void:
         var name := "landworks_cab_controls.png" if look_down else "landworks_cab.png"
         root.get_texture().get_image().save_png(output.path_join(name))
         print("RENDERED_FRAME_OK ",output.path_join(name))
+    cab.set_seated(false)
+    # The tractor on its rear blade. Set up as a fixture: the trailer is
+    # dropped and the tractor stood with its links at the blade's headstock,
+    # and the blade couples itself on the next ticks, as it does in play.
+    var blade: RigidBody3D = sandbox.rear_blade
+    if blade != null:
+        sandbox.hitch_coupler.release()
+        # Let the pin go before moving the tractor, or it drags the trailer.
+        for frame in range(10): await physics_frame
+        var tractor: RigidBody3D = sandbox.tractor
+        var at: Vector3 = blade.hitch_world() - sandbox.THREE_POINT_LOCAL
+        tractor.global_transform = Transform3D(Basis(), Vector3(at.x, tractor.global_position.y, at.z))
+        tractor.linear_velocity = Vector3.ZERO
+        tractor.angular_velocity = Vector3.ZERO
+        for frame in range(90): await physics_frame
+        print("BLADE_SHOT tractor=", tractor.global_position, " target=", at, " gap=", blade.last_gap,
+            " frozen=", tractor.freeze, " sleeping=", tractor.sleeping)
+        blade.set_meta("scripted_lift", true)
+        blade.lift_command = 1.0
+        for frame in range(50): await physics_frame
+        blade.lift_command = 0.0
+        sandbox._select_machine(0)
+        sandbox.inspection_view = true
+        sandbox.camera_zoom = 1.25
+        sandbox.orbit_yaw = 2.35
+        for frame in range(30): await process_frame
+        await RenderingServer.frame_post_draw
+        var blade_shot := output.path_join("landworks_tractor_blade.png")
+        root.get_texture().get_image().save_png(blade_shot)
+        print("RENDERED_FRAME_OK ", blade_shot, " coupled=", blade.coupled)
     quit(0)

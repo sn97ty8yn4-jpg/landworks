@@ -8,6 +8,72 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-14 (2) — rear grader blade on the B7100's three-point linkage
+
+`rear_blade.gd` is a 165 kg, 1.52 m rear blade, parked at (−16.5, 13), left
+of the tractor's start.
+
+How to use it in play:
+1. Drop the trailer (H).
+2. Line up in front of the blade and reverse slowly and roughly square.
+   It couples when the ball ends are within 0.38 m of the headstock, the
+   relative speed is under 1 m/s, and the yaw is within 20°.
+3. Q and E raise and lower it, over about 0.8 m of travel
+   (`LIFT_MIN` −0.30 to `LIFT_MAX` +0.50).
+4. H drops it again.
+
+The drawbar and the blade lock each other out: the trailer will not couple
+while the blade is on, and the blade will not couple while the trailer is.
+
+**The linkage is a spring and damper, not a weld.** It runs from the
+tractor's `THREE_POINT_LOCAL` (plus lift) to the blade's hitch, plus an
+angular spring that keeps the blade square. Its force is applied equally and
+oppositely to both bodies. The limits are those of a real three-point
+linkage:
+- `LIFT_N` 4.4 kN up.
+- `DOWN_N` only 650 N down, because the lift is single acting and the blade
+  bites by its own weight.
+- `PULL_N` 15 kN.
+
+A Generic6DOF joint was not used because Godot freezes whatever relative
+pose exists at the moment the joint is created. Coupling ramps the
+stiffness in over 0.7 s.
+
+**Cutting.** The edge sits 35 mm below the plate's collision box, so it
+shaves the high spots and levels the ground. It cuts through the same
+`earth.blade_push` the excavator's dozer uses, with the tractor's available
+HST force, and the cut force is applied back on the blade.
+
+**Tractor art.**
+- `three_point_art.gd` draws the lower links, lift arms and top link,
+  following the blade.
+- The B7100 parts now get `field_finish` (the warm-orange shift, plus dust
+  on the tyres and castings).
+- `visual_snapshot` adds `landworks_tractor_blade.png`.
+
+**Test.** `rear_blade_smoke` checks the following:
+- Reversing couples the blade.
+- The lift holds its weight (1618 N against 1619 N) with 0.30 m of
+  clearance.
+- A lowered pass cuts about 0.11 m³ and travels 2.3 m against 4.4 m with
+  the blade carried.
+- A dropped blade stays put.
+
+Placing the tractor in a test: release the drawbar and wait a few ticks
+before moving the tractor, otherwise the pin drags it back.
+
+**Two findings to keep:**
+- **Do not turn on `contact_monitor` casually.** With it enabled on the
+  parked blade, `machine_controls_smoke`'s drawbar pull varied from 0.13 to
+  0.26 m between identical runs, against a 0.20 m gate. With it off, the
+  pull is steady at 0.24 m, the same as with no blade at all. The excavator
+  is nowhere near the blade, so this is solver-level run-to-run variation,
+  not a contact. The blade's test checks leg clearance instead.
+- **Machine audio is not built headless.** `machine_audio.gd` skips the
+  player when there is no real audio output. The generator stream was
+  intermittently segfaulting Godot on exit after tests had already printed
+  PASS (`trailer_rest`, `build_stamp`, `detailed_skin`).
+
 ## Update 2026-12-14 — painted look, grading jobs, machine sound, dust
 
 **Painted look** (`earthworks.gd` soil shader, `sandbox_world._build_environment`).

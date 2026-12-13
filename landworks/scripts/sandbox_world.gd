@@ -24,6 +24,14 @@ const BUILD = preload("res://landworks/scripts/build_info.gd")
 const GRADING = preload("res://landworks/scripts/grading_jobs.gd")
 const DUST = preload("res://landworks/scripts/dust_fx.gd")
 const VOICE = preload("res://landworks/scripts/machine_audio.gd")
+const REAR_BLADE = preload("res://landworks/scripts/rear_blade.gd")
+const THREE_POINT_ART = preload("res://landworks/scripts/three_point_art.gd")
+# The three-point linkage's lower-link ball ends, at lift zero, in the
+# tractor's frame: just behind and below the drawbar, between the rear tyres.
+const THREE_POINT_LOCAL := Vector3(0, -0.40, 1.12)
+# Where the rear blade is parked: its hitch point, facing the way the tractor
+# starts, so the tractor reverses straight back onto it.
+const REAR_BLADE_PARK := Vector3(-16.5, 0.0, 13.0)
 const TRACTOR_HITCH_LOCAL := Vector3(0, -0.20, 1.30)
 # The block bay: where the started wall stands, and where loose stock and
 # anything spawned is put down. Both on the excavator's own side of the yard
@@ -100,6 +108,9 @@ var tractor_voice: Node3D
 var _fx_cut_m3 := 0.0
 var _fx_dump_m3 := 0.0
 var _digger_quiet_s := 0.0
+var rear_blade: RigidBody3D
+var three_point: Node3D
+var blade_dust: GPUParticles3D
 var build_label: Label
 var active_machine := 1
 var toggle_down := false
@@ -236,6 +247,7 @@ func _ready() -> void:
     _build_painted_world()
     _build_machines()
     _build_earthworks()
+    _build_rear_blade()
     _build_loose_objects()
     _build_block_bay()
     _build_environment()
@@ -743,12 +755,51 @@ func _build_environment() -> void:
     camera.far = 2800.0
     camera.position = tractor.position + Vector3(7, 5, 8)
 
+# The rear grader blade, parked on its leg and plate. See rear_blade.gd.
+func _build_rear_blade() -> void:
+    rear_blade = REAR_BLADE.new()
+    rear_blade.name = "RearGraderBlade"
+    add_child(rear_blade)
+    var ground := _ground_under(REAR_BLADE_PARK + Vector3(0, 0, 0.6), Vector2(0.8, 0.6))
+    rear_blade.global_position = Vector3(REAR_BLADE_PARK.x,
+        ground - REAR_BLADE.PLATE_BOTTOM + 0.02, REAR_BLADE_PARK.z)
+    three_point = THREE_POINT_ART.new()
+    three_point.name = "ThreePointLinkage"
+    tractor.add_child(three_point)
+    _pose_three_point()
+
+func _pose_three_point() -> void:
+    if three_point == null:
+        return
+    if rear_blade != null and rear_blade.coupled:
+        three_point.pose(tractor.to_local(rear_blade.hitch_world()),
+            tractor.to_local(rear_blade.to_global(THREE_POINT_ART.TOP_CLEVIS)))
+    else:
+        var lift: float = rear_blade.lift if rear_blade != null else 0.0
+        var ends := THREE_POINT_LOCAL + Vector3(0, lift, 0)
+        # Nothing on: the top link swings down and hangs in its keeper.
+        three_point.pose(ends, three_point.TOP_PIVOT + Vector3(0, -0.30, 0.30))
+
+func _update_rear_blade(delta: float) -> void:
+    if rear_blade == null:
+        return
+    var trailer_on: bool = hitch_coupler != null and hitch_coupler.is_coupled()
+    var lifting := 0.0
+    if active_machine == 0 and not smoke:
+        lifting = float(Input.is_key_pressed(KEY_Q)) - float(Input.is_key_pressed(KEY_E))
+    if lifting != 0.0 or not rear_blade.get_meta("scripted_lift", false):
+        rear_blade.lift_command = lifting
+    rear_blade.step(tractor, THREE_POINT_LOCAL, trailer_on, delta)
+    rear_blade.cut(earth, tractor.last_hst_power_limit_n, soil_settle_ticks > 0)
+    _pose_three_point()
+
 func _build_fx() -> void:
     lip_dust = DUST.make("BucketLipDust", 0.7)
     dump_dust = DUST.make("DischargeDust", 0.9)
     track_dust = DUST.make("TrackDust", 0.8)
     wheel_dust = DUST.make("WheelDust", 0.6)
-    for plume in [lip_dust, dump_dust, track_dust, wheel_dust]:
+    blade_dust = DUST.make("RearBladeDust", 0.8)
+    for plume in [lip_dust, dump_dust, track_dust, wheel_dust, blade_dust]:
         add_child(plume)
     digger_voice = VOICE.new()
     digger_voice.name = "ExcavatorVoice"
@@ -805,6 +856,11 @@ func _update_fx(delta: float) -> void:
     wheel_dust.global_position = Vector3(behind.x, behind.y - 0.5, behind.z)
     wheel_dust.raise(wheel_speed / 4.0 * float(under_wheels[1]),
         str(under_wheels[0]), _dust_tint(str(under_wheels[0])))
+    if rear_blade != null:
+        var blade_edge: Vector3 = rear_blade.edge_world()
+        blade_dust.global_position = blade_edge + Vector3.UP * 0.2
+        var blade_kind: String = str(_ground_dust(blade_edge)[0])
+        blade_dust.raise(rear_blade.last_cut_force_n / 1500.0, blade_kind, _dust_tint(blade_kind))
     _update_voices(delta)
 
 func _update_voices(delta: float) -> void:
@@ -829,6 +885,8 @@ func _update_voices(delta: float) -> void:
     digger_voice.volume_db = -3.0 if active_machine == 1 else -14.0
     var tractor_rpm: float = float(tractor.engine_rpm)
     var tractor_load := clampf(absf(float(tractor.throttle_request)), 0.0, 1.0)
+    if rear_blade != null:
+        tractor_load = maxf(tractor_load, clampf(rear_blade.last_cut_force_n / T.DRIVE_FORCE, 0.0, 1.0))
     tractor_voice.rpm = lerpf(950.0, tractor_rpm, 0.35 + 0.65 * tractor_load)
     tractor_voice.load = tractor_load * 0.8
     tractor_voice.volume_db = -3.0 if active_machine == 0 else -14.0
@@ -1007,6 +1065,7 @@ func _build_ui() -> void:
     instructions.text += "\n   the sticks do not drive the tracks - the four track controls do"
     instructions.text += "\n   F7 bind the pad      F9 show what the pad is reporting"
     instructions.text += "\n   Soil tips out when you turn the bucket over - there is no dump button"
+    instructions.text += "\n   Rear blade: drop the trailer (H), reverse the links onto the blade; Q/E lift, H drops it"
     instructions.text += "\n   F3 next grading job      F4 cut/fill overlay on or off"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
@@ -1185,6 +1244,7 @@ func _physics_process(delta: float) -> void:
     tractor.ground_mu_override = 0.53 if tractor.global_position.x > CLAY_START_X else T.GROUND_MU
     PROBE.enter("world physics")
     _update_hitch()
+    _update_rear_blade(delta)
     PROBE.enter("  strap search")
     digger.update_strap(props)
     PROBE.leave("  strap search")
@@ -1806,7 +1866,10 @@ func _process(delta: float) -> void:
         hook_down = hook_pressed
         var drop_pressed := Input.is_key_pressed(KEY_H) or (
             active_machine == 0 and couple_pad)
-        if drop_pressed and not drop_down and hitch_coupler != null:
+        if drop_pressed and not drop_down and rear_blade != null and rear_blade.coupled:
+            rear_blade.release()
+            hook_status = "Blade dropped: drive clear, then reverse back onto it"
+        elif drop_pressed and not drop_down and hitch_coupler != null:
             if hitch_coupler.is_coupled():
                 hitch_coupler.release()
                 hook_status = "Hitch dropped: drive clear, then reverse back on"
@@ -1892,6 +1955,8 @@ func _process(delta: float) -> void:
             else "Unhitched (H)")
         status.text += "%s  |  %s  |  Tab switch  |  F1 controls" % [
             trailer.load_text(TRAILER_TRAY_CAPACITY_M3), hitch_text]
+        if rear_blade != null:
+            status.text += "\n%s" % rear_blade.status()
     else:
         status.text = "KUBOTA KX080-3  •  EARTHMOVING\n"
         status.text += "Hyd %.1f MPa  |  %.1f L/min  |  Ground %d/4\n" % [
@@ -1961,13 +2026,17 @@ func _update_hitch() -> void:
     # driving past, because the pair must be near rest relative to each other.
     if hitch_coupler == null or not is_instance_valid(trailer):
         return
+    # The lower links and a blade on them are in the way of the drawbar.
+    if rear_blade != null and rear_blade.coupled:
+        trailer.hitched = hitch_coupler.is_coupled()
+        return
     hitch_coupler.update_capture(tractor.to_global(TRACTOR_HITCH_LOCAL), tractor,
         [{"body":trailer,"point":trailer.to_global(trailer.HITCH_POINT)}])
     trailer.hitched = hitch_coupler.is_coupled()
 
 func _resettable_bodies() -> Array[RigidBody3D]:
     var bodies: Array[RigidBody3D] = []
-    for body in [tractor, trailer, trailer.tray, trailer.tailgate,
+    for body in [tractor, trailer, trailer.tray, trailer.tailgate, rear_blade,
             digger.undercarriage,
             digger.upper, digger.king_post, digger.boom, digger.stick,
             digger.bucket, digger.dozer_blade]:
@@ -1997,6 +2066,8 @@ func reset_machines() -> String:
         digger.strap.release()
     if hitch_coupler != null:
         hitch_coupler.release()
+    if rear_blade != null:
+        rear_blade.release()
     # Every interlock goes before anything is placed back. The restore only
     # knows about bodies that existed at startup, so a wall built since then is
     # part restored and part left where it stands — and a block teleported home

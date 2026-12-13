@@ -41,7 +41,7 @@ func _load_part(parent: Node3D, filename: String) -> Node3D:
         # tooth (-Z) axis, but put the shell behind the inward-facing cavity.
         # This is cosmetic only: contact, fill and linkage use the live rig.
         part.rotation.z = PI
-    if filename.begins_with("kx080_"):
+    if filename.begins_with("kx080_") or filename.begins_with("b7100_"):
         _refine_finish(part,filename)
     parent.add_child(part)
     custom_parts_loaded += 1
@@ -55,6 +55,12 @@ func _refine_finish(node: Node, part_name: String) -> void:
             var paint := "Orange" in original.resource_name
             var worn := part_name in ["kx080_bucket","kx080_undercarriage"] and (
                 "Graphite" in original.resource_name or "Track_Steel" in original.resource_name)
+            # The tractor works the same yard: dust on its tyres and its
+            # lower castings, the way the concept art has it.
+            var farm_worn := part_name.begins_with("b7100_") and (
+                "Rubber" in original.resource_name or "Tread" in original.resource_name
+                or "Graphite" in original.resource_name)
+            worn = worn or farm_worn
             if not paint and not worn: continue
             var finish := ShaderMaterial.new()
             finish.shader = preload("res://landworks/assets/engineered/field_finish.gdshader")
@@ -62,7 +68,7 @@ func _refine_finish(node: Node, part_name: String) -> void:
             finish.set_shader_parameter("has_texture",original.albedo_texture != null)
             finish.set_shader_parameter("base_tint",original.albedo_color)
             finish.set_shader_parameter("orange_paint",paint)
-            finish.set_shader_parameter("wear",0.65 if worn else 0.0)
+            finish.set_shader_parameter("wear",(0.45 if part_name.begins_with("b7100_") else 0.65) if worn else 0.0)
             node.set_surface_override_material(surface,finish)
     for child in node.get_children(): _refine_finish(child,part_name)
 

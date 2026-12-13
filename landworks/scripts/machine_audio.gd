@@ -54,6 +54,12 @@ var _hiss_low := 0.0
 var _noise := 22222
 
 func _ready() -> void:
+	# No speaker, no voice. Headless runs (every smoke test) have the dummy
+	# audio driver, and a generator stream being torn down mid-push there
+	# crashed Godot on exit now and then, after the test had passed. synth()
+	# is still exercised directly by machine_audio_smoke.
+	if DisplayServer.get_name() == "headless" or AudioServer.get_output_device() == "":
+		return
 	player = AudioStreamPlayer3D.new()
 	player.name = "MachineVoice"
 	var stream := AudioStreamGenerator.new()
@@ -66,6 +72,13 @@ func _ready() -> void:
 	add_child(player)
 	player.play()
 	playback = player.get_stream_playback()
+
+func _exit_tree() -> void:
+	# Stop feeding the stream before it goes, rather than during.
+	set_process(false)
+	playback = null
+	if player != null:
+		player.stop()
 
 func _process(_delta: float) -> void:
 	if playback == null:
