@@ -21,6 +21,9 @@ const PROBE = preload("res://landworks/scripts/frame_probe.gd")
 const PAD = preload("res://landworks/scripts/pad_bindings.gd")
 const PAD_SETUP = preload("res://landworks/scripts/pad_setup_screen.gd")
 const BUILD = preload("res://landworks/scripts/build_info.gd")
+const GRADING = preload("res://landworks/scripts/grading_jobs.gd")
+const DUST = preload("res://landworks/scripts/dust_fx.gd")
+const VOICE = preload("res://landworks/scripts/machine_audio.gd")
 const TRACTOR_HITCH_LOCAL := Vector3(0, -0.20, 1.30)
 # The block bay: where the started wall stands, and where loose stock and
 # anything spawned is put down. Both on the excavator's own side of the yard
@@ -83,6 +86,20 @@ var block_spawn_down := false
 var block_clear_down := false
 var camera: Camera3D
 var status: Label
+# The grading job in hand, and its panel at the foot of the screen.
+var grading: Node3D
+var job_label: Label
+# Dust and sound, both driven from the physics. See dust_fx.gd and
+# machine_audio.gd.
+var lip_dust: GPUParticles3D
+var dump_dust: GPUParticles3D
+var track_dust: GPUParticles3D
+var wheel_dust: GPUParticles3D
+var digger_voice: Node3D
+var tractor_voice: Node3D
+var _fx_cut_m3 := 0.0
+var _fx_dump_m3 := 0.0
+var _digger_quiet_s := 0.0
 var build_label: Label
 var active_machine := 1
 var toggle_down := false
@@ -223,6 +240,8 @@ func _ready() -> void:
     _build_block_bay()
     _build_environment()
     _build_ui()
+    _build_grading()
+    _build_fx()
     _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
     excavator_start = digger.undercarriage.global_position
@@ -662,20 +681,42 @@ func _build_environment() -> void:
     var sun := DirectionalLight3D.new()
     sun.name = "WarmAfternoonKeyLight"
     sun.rotation_degrees = Vector3(-49, -34, 0)
-    sun.light_color = Color("#fff1df")
-    sun.light_energy = 1.04
+    # Golden, and soft-edged. Shadows from a low late sun have a
+    # penumbra; a hard-edged shadow map reads as a render, not a painting.
+    sun.light_color = Color("#ffe5c0")
+    sun.light_energy = 1.02
     sun.shadow_enabled = true
+    sun.shadow_blur = 1.6
     add_child(sun)
     var world := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_SKY
     env.sky = ART.BACKDROP.make_sky()
+    # The shadow side is COOL. Painted landscapes put blue-violet in the
+    # shade and gold in the light, and that temperature split carries far
+    # more of the look than any texture. Part sky, part a fixed soft blue.
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-    env.ambient_light_energy = 0.43
+    env.ambient_light_color = Color("#8ea4d8")
+    env.ambient_light_sky_contribution = 0.55
+    env.ambient_light_energy = 0.50
+    # Air between the camera and the far side of the yard. The painted
+    # backdrop already carries its own distance and is fog_disabled, so this
+    # only softens the near world into it.
     env.fog_enabled = true
-    env.fog_light_color = Color("#d3d8c2")
-    env.fog_density = 0.00035
+    env.fog_light_color = Color("#cfdbe0")
+    env.fog_density = 0.0011
+    env.fog_aerial_perspective = 0.35
     env.fog_sky_affect = 0.0
+    # A gentle bloom on sunlit highlights and the sky: the slight glow that
+    # makes a painted afternoon look warm rather than clinical.
+    env.glow_enabled = true
+    env.glow_intensity = 0.35
+    env.glow_strength = 1.0
+    env.glow_bloom = 0.03
+    env.glow_hdr_threshold = 1.0
+    # Screen, not soft light: soft light also deepens the darks, which
+    # turned the dug ground to mud.
+    env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
     # Filmic rather than linear, and graded. Against the concept art the
     # machine rendered as pale salmon where the painting has a deep saturated
     # orange-red, and the whole image sat in a narrow band of middle values
@@ -702,6 +743,103 @@ func _build_environment() -> void:
     camera.far = 2800.0
     camera.position = tractor.position + Vector3(7, 5, 8)
 
+func _build_fx() -> void:
+    lip_dust = DUST.make("BucketLipDust", 0.7)
+    dump_dust = DUST.make("DischargeDust", 0.9)
+    track_dust = DUST.make("TrackDust", 0.8)
+    wheel_dust = DUST.make("WheelDust", 0.6)
+    for plume in [lip_dust, dump_dust, track_dust, wheel_dust]:
+        add_child(plume)
+    digger_voice = VOICE.new()
+    digger_voice.name = "ExcavatorVoice"
+    digger_voice.cylinders = 4
+    digger.upper.add_child(digger_voice)
+    tractor_voice = VOICE.new()
+    tractor_voice.name = "TractorVoice"
+    # A three-cylinder Kubota, no service hydraulics worth hearing, wheels.
+    tractor_voice.cylinders = 3
+    tractor_voice.has_hydraulics = false
+    tractor_voice.has_tracks = false
+    tractor.add_child(tractor_voice)
+
+# What the ground at a point gives up as dust: its kind, and how bare it is.
+# Grass holds the soil down.
+func _ground_dust(at: Vector3) -> Array:
+    if not earth.has_position(at):
+        return ["topsoil", 0.0]
+    var cell: Vector2i = earth._index_from_world(at)
+    var id: int = earth._idx(cell.x, cell.y)
+    var cover: float = earth._grass_cover(cell.x, cell.y, id, earth._cell_normal(cell.x, cell.y))
+    return [earth._surface_kind(id), 1.0 - cover]
+
+func _dust_tint(kind: String) -> Color:
+    return earth.SOIL_TYPES[kind]["tint"] if earth.SOIL_TYPES.has(kind) else Color("#b39a78")
+
+func _update_fx(delta: float) -> void:
+    if lip_dust == null or delta <= 0.0:
+        return
+    # Cut at the lip, in m3/s. A bucketful a minute is about 0.02.
+    var lip: Vector3 = digger.bucket.to_global(_cutting_edge_local())
+    var cut_rate := maxf(0.0, maximum_excavated_m3 - _fx_cut_m3) / delta
+    _fx_cut_m3 = maximum_excavated_m3
+    var cut_kind: String = soil_bucket_material if soil_bucket_material != "" else "topsoil"
+    lip_dust.global_position = lip + Vector3.UP * 0.15
+    lip_dust.raise(cut_rate / 0.03, cut_kind, _dust_tint(cut_kind))
+    # Discharge raises its dust where it lands, not at the lip.
+    var dump_rate := maxf(0.0, maximum_dumped_m3 - _fx_dump_m3) / delta
+    _fx_dump_m3 = maximum_dumped_m3
+    if earth.has_position(lip):
+        dump_dust.global_position = Vector3(lip.x, earth.surface_height(lip) + 0.2, lip.z)
+    dump_dust.raise(dump_rate / 0.05, cut_kind, _dust_tint(cut_kind))
+    # Tracks over bare ground. Behind the machine, where the plates lift off.
+    var under: RigidBody3D = digger.undercarriage
+    # Ground speed: settling onto the ground, or bouncing on it, is not travel.
+    var speed: float = Vector2(under.linear_velocity.x, under.linear_velocity.z).length()
+    var rear: Vector3 = under.global_position - under.global_basis.z * 1.5
+    var ground := _ground_dust(rear)
+    track_dust.global_position = rear + Vector3.UP * 0.1
+    track_dust.raise(speed / 1.4 * float(ground[1]), str(ground[0]), _dust_tint(str(ground[0])))
+    var wheel_speed: float = Vector2(tractor.linear_velocity.x, tractor.linear_velocity.z).length()
+    var behind: Vector3 = tractor.global_position - tractor.global_basis.z * 1.0
+    var under_wheels := _ground_dust(behind)
+    wheel_dust.global_position = Vector3(behind.x, behind.y - 0.5, behind.z)
+    wheel_dust.raise(wheel_speed / 4.0 * float(under_wheels[1]),
+        str(under_wheels[0]), _dust_tint(str(under_wheels[0])))
+    _update_voices(delta)
+
+func _update_voices(delta: float) -> void:
+    if digger_voice == null:
+        return
+    # Kubota auto-idle: on any lever or track the engine goes to work speed,
+    # and after a few seconds of nothing it drops back to idle.
+    var busy := false
+    for key in ["boom", "stick", "bucket", "slew", "left_track", "right_track"]:
+        if absf(float(digger.cab_commands.get(key, 0.0))) > 0.05:
+            busy = true
+    _digger_quiet_s = 0.0 if busy else _digger_quiet_s + delta
+    var state: Dictionary = digger.hydraulic_state
+    var power_kw: float = float(state.get("hydraulic_power_kw", 0.0))
+    var digger_load := clampf(power_kw / 55.0, 0.0, 1.0)
+    var work_rpm := 2000.0 if _digger_quiet_s < 3.0 else 1150.0
+    digger_voice.rpm = work_rpm - 220.0 * digger_load
+    digger_voice.load = digger_load
+    digger_voice.pressure_mpa = float(state.get("pressure_mpa", 2.0))
+    digger_voice.flow_lpm = float(state.get("flow_lpm", 0.0))
+    digger_voice.travel_mps = digger.undercarriage.linear_velocity.length()
+    digger_voice.volume_db = -3.0 if active_machine == 1 else -14.0
+    var tractor_rpm: float = float(tractor.engine_rpm)
+    var tractor_load := clampf(absf(float(tractor.throttle_request)), 0.0, 1.0)
+    tractor_voice.rpm = lerpf(950.0, tractor_rpm, 0.35 + 0.65 * tractor_load)
+    tractor_voice.load = tractor_load * 0.8
+    tractor_voice.volume_db = -3.0 if active_machine == 0 else -14.0
+
+# Something to dig FOR. See grading_jobs.gd.
+func _build_grading() -> void:
+    grading = GRADING.new()
+    grading.name = "GradingJobs"
+    add_child(grading)
+    grading.setup(earth)
+
 func _build_ui() -> void:
     var canvas := CanvasLayer.new()
     canvas.name = "GameHUD"
@@ -718,6 +856,26 @@ func _build_ui() -> void:
     status.add_theme_font_size_override("font_size",17)
     status.add_theme_color_override("font_color",Color("#fff3dc"))
     canvas.add_child(status)
+    # The job panel: bottom-left, out of the way of the machine.
+    var job_bg := ColorRect.new()
+    job_bg.name = "GradingJobPanel"
+    job_bg.color = Color(0.045,0.085,0.084,0.70)
+    job_bg.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+    job_bg.offset_left = 14
+    job_bg.offset_right = 860
+    job_bg.offset_top = -98
+    job_bg.offset_bottom = -14
+    canvas.add_child(job_bg)
+    job_label = Label.new()
+    job_label.name = "GradingJobStatus"
+    job_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+    job_label.offset_left = 25
+    job_label.offset_right = 850
+    job_label.offset_top = -92
+    job_label.offset_bottom = -18
+    job_label.add_theme_font_size_override("font_size",16)
+    job_label.add_theme_color_override("font_color",Color("#fff3dc"))
+    canvas.add_child(job_label)
     # Which build this is, in the top-right corner where it is always on
     # screen. Anchored rather than placed, so it stays in the corner at any
     # window size, and outlined rather than panelled, so it reads over sky,
@@ -849,6 +1007,7 @@ func _build_ui() -> void:
     instructions.text += "\n   the sticks do not drive the tracks - the four track controls do"
     instructions.text += "\n   F7 bind the pad      F9 show what the pad is reporting"
     instructions.text += "\n   Soil tips out when you turn the bucket over - there is no dump button"
+    instructions.text += "\n   F3 next grading job      F4 cut/fill overlay on or off"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
     # The panel is only a background; the label grows to its own text. Fit one
@@ -883,6 +1042,8 @@ func _unhandled_input(event: InputEvent) -> void:
             cab.set_seated(not cab.seated)
             if not cab.seated: camera.current = true
         if event.keycode == KEY_HOME: cab.reset_look()
+        if event.keycode == KEY_F3 and grading != null: grading.next_job()
+        if event.keycode == KEY_F4 and grading != null: grading.toggle_overlay()
     if cab.seated:
         if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
             cab.look(-event.relative.x*0.12,-event.relative.y*0.12)
@@ -1090,6 +1251,7 @@ func _physics_process(delta: float) -> void:
         watching.append(tractor.global_position)
     earth.set_focus(watching)
     _update_earthworks(delta)
+    _update_fx(delta)
     PROBE.leave("  cut and discharge")
     PROBE.leave("world physics")
     if not smoke:
@@ -1745,6 +1907,8 @@ func _process(delta: float) -> void:
         status.text += "\nV: cab/follow  |  Soil %.0f kg" % earth.bucket_inventory.mass()
         if block_yard != null:
             status.text += "  |  Blocks %s" % block_yard.status()
+    if grading != null and job_label != null:
+        job_label.text = grading.hud_text()
 
 func _update_blade_push() -> void:
     # The dozer blade cuts below grade and pushes the spoil ahead of itself.

@@ -453,20 +453,95 @@ func _make_visuals() -> void:
     # stratification, then broken up with small-scale world-space pigment
     # variation in a cheap Compatibility-renderer spatial shader.
     var soil_shader := Shader.new()
+    # Painted, not printed. The ground is the largest thing on screen and it
+    # was the one surface still drawn as a photograph's noise: a per-pixel
+    # hash speckle that shimmered at distance and fought the hand-painted
+    # backdrop behind it. This paints it instead -
+    #   - broad, soft washes of colour, so a meadow drifts between warm
+    #     sunlit yellow-green and cool blue-green the way a painted field does;
+    #   - brush strokes, value noise stretched along a slowly turning angle;
+    #   - cloud shadows that drift across the whole field;
+    #   - a soft painted terminator instead of the hard toon step, with the
+    #     shadow side left to the environment's cool ambient.
+    # Blades of grass are in the same mesh: their vertex alpha carries how far
+    # up the blade a vertex is (1 on the ground, 0.5 at a tip), which is what
+    # the wind bends. Grass and soil are told apart by the cell colour itself,
+    # so the soil types, strata and ruts still read exactly as before.
     soil_shader.code = """
 shader_type spatial;
-render_mode cull_disabled, diffuse_toon, specular_disabled;
+render_mode cull_disabled, specular_disabled;
+uniform vec3 cloud_shadow_tint = vec3(0.70, 0.76, 0.93);
+uniform vec3 meadow_sun = vec3(0.60, 0.68, 0.26);
+uniform vec3 meadow_cool = vec3(0.22, 0.40, 0.19);
 varying vec3 soil_world;
+varying float sway;
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float amount = 0.5;
+    float total = 0.0;
+    for (int k = 0; k < 4; k++) {
+        total += amount * vnoise(p);
+        p = p * 2.03 + vec2(17.3, 9.1);
+        amount *= 0.5;
+    }
+    return total;
+}
 void vertex() {
     soil_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    sway = clamp((1.0 - COLOR.a) * 2.0, 0.0, 1.0);
+    if (sway > 0.001) {
+        float wave = sin(TIME * 1.3 + soil_world.x * 0.45 + soil_world.z * 0.31);
+        float gust = fbm(soil_world.xz * 0.05 + vec2(TIME * 0.12, TIME * 0.05));
+        float bend = (wave * 0.30 + gust * 1.15) * 0.055 * sway * sway;
+        VERTEX.xz += vec2(0.85, 0.40) * bend;
+    }
 }
 void fragment() {
-    vec2 grain_coord = floor(soil_world.xz * 31.0);
-    float grain = fract(sin(dot(grain_coord, vec2(127.1, 311.7))) * 43758.5453);
-    float fine = fract(sin(dot(floor(soil_world.xz * 87.0),
-        vec2(73.19, 21.71))) * 19871.331);
-    ALBEDO = COLOR.rgb * (0.82 + 0.22 * grain + 0.12 * fine);
+    vec2 p = soil_world.xz;
+    vec3 base = COLOR.rgb;
+    float grassy = smoothstep(0.0, 0.07, base.g - base.r);
+    float wash = fbm(p * 0.045);
+    float mid = fbm(p * 0.35 + 3.1);
+    float turn = fbm(p * 0.03) * 6.2832;
+    vec2 q = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * p;
+    float stroke = vnoise(vec2(q.x * 1.6, q.y * 4.0));
+    float dab = fbm(p * 2.2 + 7.7);
+    vec3 meadow = mix(meadow_cool, meadow_sun,
+        smoothstep(0.30, 0.72, wash * 0.7 + mid * 0.3));
+    meadow = mix(base, meadow, 0.65) * (0.90 + 0.14 * stroke + 0.08 * dab) * (1.0 + 0.12 * sway);
+    vec3 soil = base * (0.88 + 0.12 * mid + 0.05 * stroke + 0.10 * dab);
+    // The odd darker clod or stone, as single dabs of a darker brush.
+    soil *= 1.0 - 0.10 * smoothstep(0.66, 0.80, fbm(p * 9.0 + 2.3));
+    soil = mix(soil, soil * vec3(1.06, 0.98, 0.90), smoothstep(0.4, 0.8, wash));
+    vec3 colour = mix(soil, meadow, grassy);
+    float cloud = smoothstep(0.50, 0.68,
+        fbm(p * 0.012 + vec2(TIME * 0.006, TIME * 0.0025)));
+    ALBEDO = colour * mix(vec3(1.0), cloud_shadow_tint, cloud);
+    // The chunk triangles are wound so the ground is drawn BACK-facing from
+    // above, and with culling off Godot turns a back face's normal round -
+    // every ground normal pointed into the earth and the sun never reached
+    // it. The toon diffuse this replaced happened to hide that. Turn it back
+    // so the normal is the one the chunk supplied, whichever side is drawn.
+    if (!FRONT_FACING) { NORMAL = -NORMAL; }
     ROUGHNESS = 1.0;
+}
+void light() {
+    float facing = dot(NORMAL, LIGHT);
+    // Ground: a soft painted edge. Blades: lit through, so a sunlit meadow
+    // glows rather than showing the dark backs of half its blades.
+    float painted = smoothstep(-0.05, 0.45, facing);
+    float through = 0.45 + 0.40 * abs(facing);
+    float lit = mix(painted, through, step(0.001, sway));
+    DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * lit / PI;
 }
 """
     var soil_mat := ShaderMaterial.new()
@@ -540,7 +615,10 @@ func _cell_colour(i: int, j: int, id: int, normal: Vector3) -> Color:
         tint = Color("#789354").lerp(tint, 1.0 - grass_cover)
     var steepness: float = 1.0 - normal.y
     var band: float = 0.035 * sin(height_values[id] * 15.0)
-    var mottling: float = 0.045 * sin(float(i) * 1.83 + float(j) * 2.31)
+    # No per-cell mottling: it was one plane wave, sin(1.83 i + 2.31 j), and
+    # painted the whole field in regular diagonal stripes. The ground shader
+    # paints the variation now, as noise rather than a wave.
+    var mottling := 0.0
     if material_ids[id] == 1 and steepness > 0.18:
         tint = tint.darkened(clampf(0.10 + steepness * 0.35, 0, 0.39))
     # Compacted, damp-looking soil reads darker than the loose shoulder. The
@@ -704,10 +782,13 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var face := _cell_normal(i, j)
             if _grass_cover(i, j, id, face) < 0.70:
                 continue
-            var hash := posmod(i * 73856093 + j * 19349663, 2147483647)
+            # A real hash of the cell. The linear one this replaced, taken mod a
+            # small number, picks cells on regular diagonals - the meadow came
+            # out in rows, like a planted crop.
+            var hash: int = hash(Vector2i(i, j)) & 0x7fffffff
             # Denser clumps, with varied curved blades, read as meadow grass
             # at game distance instead of a field of identical triangle flags.
-            if hash % 5 != 0:
+            if hash % 2 != 0:
                 continue
             var here := _grid_local(i, j)
             var offset_x := (float(hash % 101) / 100.0 - 0.5) * CELL * 0.60
@@ -715,6 +796,9 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var centre := Vector3(here.x + CELL * 0.5 + offset_x,
                 height_values[id] + 0.012, here.y + CELL * 0.5 + offset_z)
             var blade_count := 3 + int(posmod(hash * 7 + 19, 3))
+            # About one clump in twenty-five carries a flower: white, butter
+            # yellow or pale pink, on a stem a little above the grass.
+            var bloom := posmod(hash * 13 + 5, 25) == 0
             for blade_index in range(blade_count):
                 var seed := int(posmod(hash * (blade_index * 37 + 101) + 7919, 2147483647))
                 var azimuth := float(posmod(seed * 31 + 17, 6283)) * 0.001
@@ -722,7 +806,7 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
                 var side_axis := Vector3(-lean_axis.z, 0.0, lean_axis.x)
                 var lean := lean_axis * (0.025 + float(posmod(seed * 13 + 9, 100)) * 0.00055)
                 lean += side_axis * (float(posmod(seed * 19 + 3, 81)) - 40.0) * 0.0008
-                var blade_height := 0.085 + float(posmod(seed * 29 + 7, 100)) * 0.00135
+                var blade_height := 0.10 + float(posmod(seed * 29 + 7, 100)) * 0.0019
                 var blade_width := 0.010 + float(posmod(seed * 11 + 3, 30)) * 0.00045
                 var blade_base := centre + side_axis * (float(blade_index) - float(blade_count - 1) * 0.5) * 0.012
                 var mid_centre := blade_base + Vector3.UP * blade_height * 0.58 + lean * 0.42
@@ -739,9 +823,19 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
                     normal.append(blade_normal)
                 var base_colour: Color = [Color("#567842"), Color("#6f914a"),
                     Color("#819b50")][int(posmod(seed, 3))]
-                colour.append_array(PackedColorArray([base_colour, base_colour,
-                    base_colour.lightened(0.06), base_colour.lightened(0.12),
-                    base_colour.lightened(0.20)]))
+                # Dark at the root, sunlit at the tip, and the alpha says how
+                # far up the blade each vertex is so the shader bends the top.
+                var root_colour: Color = base_colour.darkened(0.18)
+                var tip_colour: Color = base_colour.lightened(0.24)
+                if bloom and blade_index == 0:
+                    tip_colour = [Color("#f6efd9"), Color("#f2d77a"),
+                        Color("#efb7b4")][int(posmod(hash, 3))]
+                root_colour.a = 1.0
+                var mid_colour: Color = base_colour.lightened(0.08)
+                mid_colour.a = 0.71
+                tip_colour.a = 0.5
+                colour.append_array(PackedColorArray([root_colour, root_colour,
+                    mid_colour, mid_colour, tip_colour]))
                 triangles.append_array(PackedInt32Array([
                     vertex_start, vertex_start + 2, vertex_start + 1,
                     vertex_start + 1, vertex_start + 2, vertex_start + 3,

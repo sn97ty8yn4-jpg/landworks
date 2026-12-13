@@ -8,6 +8,56 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-14 — painted look, grading jobs, machine sound, dust
+
+**Painted look** (`earthworks.gd` soil shader, `sandbox_world._build_environment`).
+The soil is painted with broad fbm washes, rotated brush strokes, clod dabs and
+drifting cloud shadows. The grass is denser, sways in the wind, has the odd
+flower, and carries a translucent lighting term. The sun is warm (`#ffe5c0`),
+the ambient light is cool and comes from the sky, and there is a little
+aerial fog and SCREEN glow. Two things to know in the Compatibility renderer:
+- The terrain chunks are back-facing, so the fragment shader flips `NORMAL`
+  when `!FRONT_FACING`.
+- A custom `light()` must divide by PI, or the ground is overexposed.
+
+The grass hash is now `hash(Vector2i)`. The old linear hash drew rows.
+
+**Grading jobs** (`grading_jobs.gd`, built by `_build_grading`).
+There are three design surfaces: a footing pad cut to RL −0.40, a swale
+0.55 m deep with 1.5:1 batters, and a bund filled to +0.32. The cells are
+scored against design every 0.4 s:
+- A cell is on grade within ±50 mm.
+- A job is complete at 90% on grade.
+- Stars come from the share of cells within ±25 mm.
+
+The overlay is a red/blue/green drape, and pink-ribboned stakes read
+`C 0.37` (cut) or `F 0.20` (fill). F3 moves to the next job and F4 toggles
+the overlay. The overlay rebuilds when a checksum of the job's own heights
+changes, because `terrain_revision` does not advance on every height write.
+The score only reads soil; it never moves it.
+
+**Machine sound** (`machine_audio.gd`, an AudioStreamGenerator in a 3D player).
+It is synthesised from the physics:
+- Diesel firing at rpm/60 × cylinders/2.
+- Kubota auto-idle: 1150 rpm, 2000 rpm when working, with droop under
+  hydraulic load.
+- Pump whine scaled by flow and pressure, and a relief hiss above 88% of
+  29.4 MPa.
+- One track clank per 171 mm link.
+
+The tractor is a 3-cylinder engine with no pump and no tracks. `synth()` is
+deterministic and is tested without a sound card.
+
+**Dust** (`dust_fx.gd`, GPUParticles3D, whose `amount_ratio` sets the rate).
+The emitters are at the bucket lip (driven by the cut rate), at the
+discharge (driven by the dump rate), and behind the tracks and wheels
+(driven by ground speed × bare ground, where grass cover holds dust down).
+Each soil kind has its own dustiness: clay gives 0.3 of topsoil's dust.
+
+New tests: `grading_jobs_smoke`, `machine_audio_smoke` and `site_fx_smoke`
+(standing still raises no dust and idles the engine, the levers raise the
+revs, cutting raises lip dust, and driving raises track dust).
+
 ## Update 2026-12-11 — the three old reds are green; full suite 34/34
 
 - **`below_grade_smoke`** rewritten for the full-world soil: production
