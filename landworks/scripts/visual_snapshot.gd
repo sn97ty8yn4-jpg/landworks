@@ -102,4 +102,19 @@ func _capture(sandbox: Node3D) -> void:
         var blade_shot := output.path_join("landworks_tractor_blade.png")
         root.get_texture().get_image().save_png(blade_shot)
         print("RENDERED_FRAME_OK ", blade_shot, " coupled=", blade.coupled)
+        # The countryside: the shed behind the blade, the south paddocks, the
+        # ranges to the north and the river valley to the east. A free camera: the sandbox stops
+        # steering it for these.
+        sandbox.set_process(false)
+        for view in [["landworks_countryside_shed.png", Vector3(-8.5, 2.4, 4.5), Vector3(-17.0, 1.6, 19.0)],
+                ["landworks_countryside_south.png", Vector3(4.0, 7.0, 30.0), Vector3(-6.0, 1.0, 95.0)],
+                ["landworks_countryside_north.png", Vector3(12.0, 11.0, -40.0), Vector3(-45.0, 9.0, -125.0)],
+                ["landworks_countryside_river.png", Vector3(66.0, 6.0, 8.0), Vector3(135.0, 2.0, -20.0)]]:
+            sandbox.camera.global_position = view[1]
+            sandbox.camera.look_at(view[2], Vector3.UP)
+            for frame in range(20): await process_frame
+            await RenderingServer.frame_post_draw
+            var country_shot: String = output.path_join(view[0])
+            root.get_texture().get_image().save_png(country_shot)
+            print("RENDERED_FRAME_OK ", country_shot)
     quit(0)

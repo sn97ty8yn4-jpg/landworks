@@ -101,8 +101,10 @@ func _add_transition() -> void:
     for side in range(4):
         var a: Vector2 = corners[side]
         var b: Vector2 = corners[(side+1)%4]
-        var points := [Vector3(a.x*70,-0.01,a.y*70),
-            Vector3(b.x*70,-0.01,b.y*70),
+        # Starts well below the ground: at -0.01 it stood 2 cm proud of the
+        # world's edge where that is flat, a dark strip along the seam.
+        var points := [Vector3(a.x*70,-0.6,a.y*70),
+            Vector3(b.x*70,-0.6,b.y*70),
             Vector3(b.x*1800,-100,b.y*1800),
             Vector3(a.x*1800,-100,a.y*1800)]
         for index in [0,1,2,0,2,3]:

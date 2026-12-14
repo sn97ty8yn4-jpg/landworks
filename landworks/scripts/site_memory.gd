@@ -38,6 +38,8 @@ static func _shape(earth) -> Dictionary:
 		"origin_x": float(earth.GRID_MIN.x),
 		"origin_z": float(earth.GRID_MIN.y),
 		"bedrock": float(earth.BEDROCK_HEIGHT),
+		# The rolling paddocks: a save from the flat-edged world is not this site.
+		"landform": int(earth.LANDFORM),
 	}
 
 static func save_site(earth, yard) -> bool:

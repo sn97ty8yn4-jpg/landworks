@@ -8,6 +8,52 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-14 (3) — the countryside: Hunter Valley paddocks, gums, river, ranges
+
+New `countryside.gd` (tabs), built by `sandbox_world._build_countryside()`
+last in `_ready`; `countryside_smoke.gd` gates it (`COUNTRYSIDE PASS`).
+Style follows the Hunter Valley NSW concept paintings (a first pass drifted
+Tuscan - terracotta, cypress, dry-stone - and was redone).
+
+- **Rolling ground inside the world, outside the yard.** `earthworks.
+  landform_rise(x, z)` adds up to ~1.2 m of gentle roll (<= 9.9 deg) past
+  |x| 46 and south of local z 68 (world z 48), feathered over 14 m, and
+  eased back to the flat apron 2.5-16 m in from the world's edge
+  (`below_grade_smoke` holds that apron level - nothing drives off a bank).
+  Inside the yard box it is exactly zero; the smoke test checks cell by cell.
+- **The earthworks node is at world z -20.** Its grid, `GRID_MIN` and the
+  landform are in its own frame; `countryside.gd` reads `origin` from the
+  node and converts.
+- **`meadow_level`** (per cell, the untouched height) replaces
+  `BASE_HEIGHT` in the grass test and in `_surface_kind`, so a hillside is
+  grass and topsoil, not a "heap".
+- **Site saves carry `landform`**: a save from the old world is refused
+  (the paddocks would be poured back flat). Existing saves are lost once.
+- **`machine_controls`' drawbar is flaky at HEAD - not caused by this.**
+  Measured on `36e12fc` with this work stashed: 0.257, 0.258, 0.132,
+  0.215 m (gate 0.20). Same spread with the countryside on, off, its
+  colliders streamed, or none in the space at all. It can fail any sweep.
+  The earlier write-up blaming the blade's `contact_monitor` (update (2)
+  below) was very likely this same run-to-run spread; the setting is
+  harmless either way. The limit is not moved. Root cause not found: the
+  physics has no frame-rate-dependent step that I could see, so it may be
+  Jolt-side nondeterminism in the long soil run. Worth its own look.
+- **Past the edge**, a visual-only ring of country (same height function at
+  the edge, so no seam) out to 430 m: paddocks in green and dry gold, a
+  river with reeds and river gums east of the yard, and timbered ranges
+  going blue. ~3100 gums (near ones cast shadows), granite outcrops,
+  ~4.5 km of post-and-wire fence on star pickets, homesteads (weatherboard,
+  iron roof, verandah, tank, jacaranda), iron sheds with rusting roofs,
+  hay barns.
+- **Solid where reachable**: post-and-rail fences with open steel gates (on
+  the lane at z 52.5 and at z 15 east and west), the iron shed behind the
+  blade park, the south farm, paddock gums and boulders. Nothing outside
+  the world has collision. The smoke test drives the tractor into the
+  rails (stops at z 51.3, fence at 52.5) and up through the gate.
+- **The backdrop skirt** started at y -0.01, 2 cm proud of the flat north
+  edge: a dark strip along the seam. Now starts at -0.6.
+- Cost: ~0.5-0.9 s added to world build.
+
 ## Update 2026-12-14 (2) — rear grader blade on the B7100's three-point linkage
 
 `rear_blade.gd` is a 165 kg, 1.52 m rear blade, parked at (−16.5, 13), left

@@ -36,6 +36,25 @@ const BASE_HEIGHT := -0.03
 # more cells - and it is well past what the machine reaches from the surface,
 # so getting down there means cutting a ramp or benching in.
 const BEDROCK_HEIGHT := -10.0
+# Which shape of countryside the ground ships with. A saved site from a
+# different landform is refused, the same as one from a different grid: the
+# rolling paddocks would otherwise be poured back as flat ground.
+const LANDFORM := 2
+# The working yard the rolling ground stays out of, in plan, in this node's
+# own frame (the sandbox sets it 20 m north, so z 68 here is z 48 in the
+# world). Everything the tests cut, push and measure, and the stacked block
+# groups, are inside it, and inside it the ground is exactly as it was
+# before the hills. They start past the fences.
+const YARD_HALF_X := 46.0
+const YARD_SOUTH_Z := 68.0
+const HILL_FEATHER_M := 14.0
+const HILL_HEIGHT_M := 1.8
+const EDGE_FLAT_M := 2.5
+const EDGE_FADE_M := 16.0
+# The ground the countryside lies at before anyone touches it. Grass grows
+# where the surface is still at this level, so a hillside reads as meadow
+# and a cut into one as bare soil.
+var meadow_level: PackedFloat32Array
 
 # What is under the surface, as depths below grade rather than zones across
 # the pad. Dig down and what comes up in the bucket changes.
@@ -324,14 +343,39 @@ func _surface_kind(id: int) -> String:
     # whatever was tipped there - and so is anything with disturbed cover on
     # it. Both keep the material they are made of. Only ground at or below
     # grade reports the layer it has been cut down to.
-    if height_values[id] > BASE_HEIGHT + 0.02 or loose_depth[id] > 0.02:
+    if height_values[id] > meadow_level[id] + 0.02 or loose_depth[id] > 0.02:
         if material_mechanics and columns.size() > id                 and columns[id].volume() > 1e-9:
             return "clay" if columns[id].kind() == "clay" else "gravel"
         return KIND_ORDER[material_ids[id]]
     return _stratum_at(height_values[id])
 
+# How far the untouched countryside stands above the yard level at a point.
+# Zero inside the working yard; low rolling paddocks beyond the fences that
+# carry on, without a seam, into the painted hills past the edge of the
+# world (countryside.gd reads this same function). Slopes stay under about
+# ten degrees so the tractor can work them.
+static func landform_rise(x: float, z: float) -> float:
+    var outside := maxf(absf(x) - YARD_HALF_X, z - YARD_SOUTH_Z)
+    var t := clampf(outside / HILL_FEATHER_M, 0.0, 1.0)
+    var mask := t * t * (3.0 - 2.0 * t)
+    if mask <= 0.0:
+        return 0.0
+    # And back down to the flat apron round the world's edge, so nothing is
+    # driven off a bank there (below_grade_smoke holds the apron level).
+    var span := float(N - 1) * CELL
+    var margin := minf(minf(x - GRID_MIN.x, GRID_MIN.x + span - x),
+        minf(z - GRID_MIN.y, GRID_MIN.y + span - z))
+    var e := clampf((margin - EDGE_FLAT_M) / (EDGE_FADE_M - EDGE_FLAT_M), 0.0, 1.0)
+    mask *= e * e * (3.0 - 2.0 * e)
+    if mask <= 0.0:
+        return 0.0
+    var roll := 0.6 * sin(x * 0.12 + 0.7) * cos(z * 0.10 - 0.4) \
+        + 0.4 * sin((x + z) * 0.08 + 1.3)
+    return HILL_HEIGHT_M * mask * (0.55 + 0.45 * roll)
+
 func _initialise_data() -> void:
     height_values.resize(N * N)
+    meadow_level.resize(N * N)
     material_ids.resize(N * N)
     loose_depth.resize(N * N)
     loose_depth.fill(0.0)
@@ -402,8 +446,14 @@ func _initialise_data() -> void:
                 minf(float(j), float(N - 1 - j))) * CELL
             if margin < 2.5:
                 height = lerpf(BASE_HEIGHT, height, clampf(margin / 2.5, 0.0, 1.0))
+            # The paddocks beyond the fences roll, easing back to the flat
+            # apron before the edge; the painted country outside carries on
+            # from that same level.
+            var rise := landform_rise(x, z)
+            height += rise
             var id := _idx(i, j)
             height_values[id] = height
+            meadow_level[id] = BASE_HEIGHT + rise
             # A heap carries its own material; untouched ground is whatever
             # layer its surface has reached.
             material_ids[id] = heap if heap >= 0 else _kind_index(_stratum_at(height))
@@ -598,8 +648,8 @@ func _dirt_zone_cover(x: float, z: float) -> float:
 func _grass_cover(i: int, j: int, id: int, normal: Vector3) -> float:
     if _soil_type(i, j) != "topsoil" or normal.y < 0.94:
         return 0.0
-    if height_values[id] < BASE_HEIGHT - 0.055 or \
-            height_values[id] > BASE_HEIGHT + 0.045 or loose_depth[id] > 0.012 or \
+    if height_values[id] < meadow_level[id] - 0.055 or \
+            height_values[id] > meadow_level[id] + 0.045 or loose_depth[id] > 0.012 or \
             track_rut_depth[id] > 0.008:
         return 0.0
     var point := _grid_local(i, j)

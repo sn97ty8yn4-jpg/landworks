@@ -26,6 +26,7 @@ const DUST = preload("res://landworks/scripts/dust_fx.gd")
 const VOICE = preload("res://landworks/scripts/machine_audio.gd")
 const REAR_BLADE = preload("res://landworks/scripts/rear_blade.gd")
 const THREE_POINT_ART = preload("res://landworks/scripts/three_point_art.gd")
+const COUNTRYSIDE = preload("res://landworks/scripts/countryside.gd")
 # The three-point linkage's lower-link ball ends, at lift zero, in the
 # tractor's frame: just behind and below the drawbar, between the rear tyres.
 const THREE_POINT_LOCAL := Vector3(0, -0.40, 1.12)
@@ -111,6 +112,7 @@ var _digger_quiet_s := 0.0
 var rear_blade: RigidBody3D
 var three_point: Node3D
 var blade_dust: GPUParticles3D
+var countryside: Node3D
 var build_label: Label
 var active_machine := 1
 var toggle_down := false
@@ -254,6 +256,9 @@ func _ready() -> void:
     _build_ui()
     _build_grading()
     _build_fx()
+    # Last, after every machine and prop: scenery, so it changes nothing
+    # about how they are made.
+    _build_countryside()
     _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
     excavator_start = digger.undercarriage.global_position
@@ -323,11 +328,6 @@ func _build_scenery() -> void:
     # A few fixed obstacles and guide markers; keep critical working space open.
     M.block(self, Vector3(8, 4.0, 7), Vector3(-37, 2.0, -27), Color("#9faaa4"))
     M.block(self, Vector3(8.6, 0.40, 7.7), Vector3(-37, 4.15, -27), Color("#494e52"))
-    for n in range(10):
-        var x := -55.0 + float(n % 5) * 22.0
-        var z := -50.0 if n < 5 else 48.0
-        M.cylinder(self, 0.18, 3.0, Vector3(x, 1.5, z), Color("#664b36"))
-        M.cylinder(self, 1.2, 3.0, Vector3(x, 3.9, z), Color("#506e3a"))
     # Low raised ramp for future loaded hill-start validation.
     var ramp := StaticBody3D.new()
     ramp.name = "SixDegree_Ramp"
@@ -754,6 +754,14 @@ func _build_environment() -> void:
     camera.fov = 65.0
     camera.far = 2800.0
     camera.position = tractor.position + Vector3(7, 5, 8)
+
+# Rolling paddocks, walls, trees and farm buildings past the yard. It reads
+# the ground, so it is built once the earthworks are. See countryside.gd.
+func _build_countryside() -> void:
+    countryside = COUNTRYSIDE.new()
+    countryside.name = "Countryside"
+    countryside.earth = earth
+    add_child(countryside)
 
 # The rear grader blade, parked on its leg and plate. See rear_blade.gd.
 func _build_rear_blade() -> void:

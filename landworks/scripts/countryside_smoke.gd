@@ -1,0 +1,161 @@
+# The countryside past the yard: rolling paddocks, fences, trees, buildings.
+#
+#   1. the working yard is exactly the ground it was - no rise anywhere a
+#      test cuts, pushes or measures, and grass still reads as grass there
+#   2. the paddocks do roll, and stay gentle enough to work
+#   3. the painted country past the edge meets the world without a seam
+#   4. it is all there: fences, trees, buildings, and solid where reachable
+#   5. a fence stops the tractor, and the tractor climbs into a paddock
+extends SceneTree
+
+const WORLD = preload("res://landworks/scenes/sandbox_world.tscn")
+const MEMORY = preload("res://landworks/scripts/site_memory.gd")
+const EARTH = preload("res://landworks/scripts/earthworks.gd")
+const COUNTRY = preload("res://landworks/scripts/countryside.gd")
+
+var world: Node3D
+var failures: Array[String] = []
+
+func check(value: bool, reason: String) -> void:
+	if not value: failures.append(reason)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func frames(count: int) -> void:
+	for _n in range(count):
+		await physics_frame
+
+func _run() -> void:
+	MEMORY.forget()
+	var started := Time.get_ticks_msec()
+	world = WORLD.instantiate()
+	root.add_child(world)
+	var built_ms := Time.get_ticks_msec() - started
+	await frames(30)
+	var earth = world.earth
+	var country = world.countryside
+
+	# --- 1. the yard is untouched ---
+	var yard_rise := 0.0
+	var x := -EARTH.YARD_HALF_X
+	while x <= EARTH.YARD_HALF_X:
+		var z := EARTH.GRID_MIN.y
+		while z <= EARTH.YARD_SOUTH_Z:
+			yard_rise = maxf(yard_rise, EARTH.landform_rise(x, z))
+			z += 0.9
+		x += 0.9
+	check(yard_rise == 0.0, "The rolling ground reaches into the working yard (%.3f m)" % yard_rise)
+	var meadow_off := 0
+	for j in range(earth.N):
+		for i in range(earth.N):
+			var p: Vector2 = EARTH.GRID_MIN + Vector2(i, j) * EARTH.CELL
+			if absf(p.x) < EARTH.YARD_HALF_X and p.y < EARTH.YARD_SOUTH_Z and absf(earth.meadow_level[i + j * earth.N] - EARTH.BASE_HEIGHT) > 1e-6:
+				meadow_off += 1
+	check(meadow_off == 0, "%d yard cells have moved off the yard level" % meadow_off)
+
+	# --- 2. the paddocks roll, gently ---
+	var highest := 0.0
+	var steepest := 0.0
+	x = EARTH.GRID_MIN.x
+	while x < 70.0:
+		var z := EARTH.GRID_MIN.y
+		while z < 90.0:
+			var h := EARTH.landform_rise(x, z)
+			highest = maxf(highest, h)
+			var gx := (EARTH.landform_rise(x + 0.45, z) - h) / 0.45
+			var gz := (EARTH.landform_rise(x, z + 0.45) - h) / 0.45
+			steepest = maxf(steepest, rad_to_deg(atan(Vector2(gx, gz).length())))
+			z += 0.45
+		x += 0.45
+	check(highest > 1.0, "The paddocks barely roll: highest %.2f m" % highest)
+	check(steepest < 13.0, "A paddock slope is too steep to work: %.1f deg" % steepest)
+	print("COUNTRYSIDE hills highest_m=%.2f steepest_deg=%.1f" % [highest, steepest])
+
+	# --- 3. no seam at the edge of the world ---
+	var low: Vector2 = COUNTRY.grid_min()
+	var high: Vector2 = COUNTRY.grid_max()
+	var worst_seam := 0.0
+	for k in range(200):
+		var t := float(k) / 199.0
+		for edge in [Vector2(low.x, lerpf(low.y, high.y, t)),
+				Vector2(high.x, lerpf(low.y, high.y, t)),
+				Vector2(lerpf(low.x, high.x, t), low.y),
+				Vector2(lerpf(low.x, high.x, t), high.y)]:
+			var inner: float = earth.surface_height(Vector3(edge.x, 0, edge.y))
+			worst_seam = maxf(worst_seam, absf(COUNTRY.outer_height(edge.x, edge.y) - inner))
+	check(worst_seam < 0.08, "The painted country steps away from the world's edge by %.2f m" % worst_seam)
+
+	# --- 4. it is all there ---
+	var stats: Dictionary = country.stats
+	print("COUNTRYSIDE built_ms=", built_ms, " stats=", stats)
+	check(int(stats["buildings"]) >= 10, "Too few buildings: %d" % stats["buildings"])
+	check(int(stats["trees"]) >= 1500, "Too few trees: %d" % stats["trees"])
+	check(int(stats["fence_parts"]) >= 3000, "Too few fence parts: %d" % stats["fence_parts"])
+	check(int(stats["rocks"]) >= 100, "Too few granite boulders: %d" % stats["rocks"])
+	check(float(stats["solid_fence_m"]) > 150.0, "Too little solid fence inside the world: %.0f m" % stats["solid_fence_m"])
+	check(int(stats["solid_trees"]) >= 3, "No solid trees in the paddocks")
+	check(world.get_node_or_null("Countryside/FarmShed") != null, "The farm shed is missing")
+	check(world.get_node_or_null("Countryside/River") != null, "The river is missing")
+	check(not _has_collision(country, true), "Something out past the edge of the world has collision")
+
+	# --- 5. a fence stops the tractor; the tractor climbs a paddock ---
+	var tractor: RigidBody3D = world.tractor
+	world.hitch_coupler.release()
+	await frames(10)
+	# Facing south (+z) down the lane, short of the fence at z = 52.5 but off
+	# the gate, so it drives square into the rails.
+	var lane_x := 14.0
+	var start_h: float = earth.surface_height(Vector3(lane_x, 0, 44.0))
+	tractor.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(lane_x, start_h + 0.8, 44.0))
+	tractor.linear_velocity = Vector3.ZERO
+	tractor.angular_velocity = Vector3.ZERO
+	await frames(90)
+	tractor.benchmark_enabled = true
+	tractor.benchmark_throttle = 0.6
+	await frames(720)
+	var stopped_at: float = tractor.global_position.z
+	check(stopped_at < 52.5 - 0.9, "The tractor went through the fence: reached z=%.2f" % stopped_at)
+	check(stopped_at > 49.0, "The tractor never reached the fence: z=%.2f" % stopped_at)
+	# Now through the gate and up the slope beyond it.
+	tractor.benchmark_throttle = 0.0
+	await frames(60)
+	# Past the stacked blocks at (0, 44), lined up on the gate.
+	tractor.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, earth.surface_height(Vector3(0, 0, 50.5)) + 0.8, 50.5))
+	tractor.linear_velocity = Vector3.ZERO
+	tractor.angular_velocity = Vector3.ZERO
+	await frames(90)
+	var foot_h: float = tractor.global_position.y
+	tractor.benchmark_throttle = 0.6
+	var climbed := 0.0
+	# Up the slope, stopping well short of the world's south edge.
+	for _n in range(1200):
+		await physics_frame
+		climbed = maxf(climbed, tractor.global_position.y - foot_h)
+		if tractor.global_position.z > 65.0:
+			break
+	tractor.benchmark_throttle = 0.0
+	var reached: float = tractor.global_position.z
+	print("COUNTRYSIDE wall_stop_z=%.2f lane_reached_z=%.2f climbed_m=%.2f" % [stopped_at, reached, climbed])
+	check(reached > 60.0, "The tractor did not get far into the paddock: z=%.2f" % reached)
+	check(climbed > 0.6, "The tractor never climbed: %.2f m" % climbed)
+
+	if failures.is_empty():
+		print("COUNTRYSIDE PASS")
+		quit(0)
+	else:
+		for f in failures:
+			push_error(f)
+		print("COUNTRYSIDE FAIL ", failures)
+		quit(1)
+
+# True if a collider stands where nothing can reach it: outside the world.
+func _has_collision(node: Node, _top: bool) -> bool:
+	if node is CollisionShape3D:
+		var at: Vector3 = (node as CollisionShape3D).global_position
+		if not COUNTRY.in_grid(at.x, at.z):
+			return true
+	for child in node.get_children():
+		if _has_collision(child, false):
+			return true
+	return false

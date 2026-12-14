@@ -33,6 +33,7 @@ $cases = [ordered]@{
     machine_audio_smoke = 'MACHINE_AUDIO PASS'
     site_fx_smoke = 'SITE_FX PASS'
     rear_blade_smoke = 'REAR_BLADE PASS'
+    countryside_smoke = 'COUNTRYSIDE PASS'
     chain_limit_smoke = 'CHAIN_LIMIT PASS'
     site_memory_smoke = 'SITE_MEMORY PASS'
     overhang_smoke = 'OVERHANG PASS'
