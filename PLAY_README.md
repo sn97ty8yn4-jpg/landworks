@@ -60,14 +60,25 @@ The sandbox opens on the excavator, using the **ISO** pattern. Press **Tab** to 
 | --- | --- |
 | Arm out and in, slew | Left stick |
 | Boom (pull back raises), bucket (push left curls) | Right stick |
-| Each track forward | ZL / ZR |
-| That same track in reverse | L / R |
+| Each track forward (excavator) | ZL / ZR |
+| That same track in reverse (excavator) | L / R |
+| Tractor forward / reverse | ZR / ZL |
+| Tractor steering | Left stick |
 | Blade, or tip the trailer on the tractor | D-pad up / down |
 | Boom offset | D-pad left / right |
 | Strap on the digger, hitch on the tractor | A |
 | Reset the machines | Small + button |
 | Change machine | Small - button |
 | Re-bind any of it | F7 |
+
+Godot does not recognise this pad by itself, so the game supplies its
+layout (`pad_bindings.gd`, recorded off the pad with `tools/pad_probe.gd`).
+Without it, ZL/ZR changed machine and reset, and Minus/Plus did nothing. To
+check every control on the pad as the game reads it, run
+`tools/pad_check.gd` (see the command at the top of that file). It names
+any control that does the wrong thing. If you re-bound the pad with F7
+before this fix, that profile is discarded once; the shipped layout is
+correct.
 
 The tracks are on those four lower front controls and nowhere else. The
 sticks are the two work levers: left is arm and slew, right is boom and

@@ -54,6 +54,45 @@ func _run() -> void:
 			"No default binding for %s" % str(action["id"]))
 	print("PAD_DEFAULTS actions=", PAD.ACTIONS.size(), " bound=", shipped.size())
 
+	# 1a. The PowerA Switch 2 pad's own layout.
+	#
+	# Godot does not know this pad, so it arrived as raw buttons: ZL/ZR were
+	# buttons 6/7 (no trigger axes, so no tracks and no tractor drive) and
+	# read as Godot's Minus/Plus positions, so they changed machine and reset.
+	# These raw numbers are what tools/pad_probe.gd recorded off the pad. Each
+	# must land on the Godot control the defaults read, or the pad goes back
+	# to driving nothing.
+	var powera_raw := {"b1": "a", "b2": "b", "b0": "x", "b3": "y",
+		"b4": "leftshoulder", "b5": "rightshoulder",
+		"b6": "lefttrigger", "b7": "righttrigger",
+		"b8": "back", "b9": "start", "b10": "leftstick", "b11": "rightstick",
+		"a0": "leftx", "a1": "lefty", "a2": "rightx", "a3": "righty"}
+	var lines: Array[String] = PAD.layout_lines()
+	check(lines.size() >= 1, "No layout for the PowerA Switch 2 pad")
+	for line in lines:
+		var guid := line.get_slice(",", 0)
+		check(guid.length() == 32 and guid.contains("d620") and guid.contains("20a7"),
+			"Layout is not for the PowerA pad (20d6:a720): %s" % guid)
+		var parts := {}
+		for field in line.split(",").slice(2):
+			if field.contains(":"):
+				parts[field.get_slice(":", 0)] = field.get_slice(":", 1)
+		for raw in powera_raw:
+			check(parts.get(powera_raw[raw], "") == raw,
+				"PowerA %s should be raw %s, layout says %s" % [powera_raw[raw], raw, parts.get(powera_raw[raw], "nothing")])
+		check(parts.get("platform", "") == "Windows", "PowerA layout has no platform")
+	# And the defaults read exactly those controls: ZL/ZR as trigger axes
+	# for the tracks and the tractor, Minus (back) to change machine and
+	# Plus (start) to reset.
+	check(int(shipped["drive_forward"].get("axis", -1)) == JOY_AXIS_TRIGGER_RIGHT, "Tractor forward is not ZR")
+	check(int(shipped["drive_reverse"].get("axis", -1)) == JOY_AXIS_TRIGGER_LEFT, "Tractor reverse is not ZL")
+	check(int(shipped["track_left_fwd"].get("axis", -1)) == JOY_AXIS_TRIGGER_LEFT, "Left track forward is not ZL")
+	check(int(shipped["track_right_fwd"].get("axis", -1)) == JOY_AXIS_TRIGGER_RIGHT, "Right track forward is not ZR")
+	check(int(shipped["swap_machine"].get("button", -1)) == JOY_BUTTON_BACK, "Change machine is not Minus")
+	check(int(shipped["reset_machines"].get("button", -1)) == JOY_BUTTON_START, "Reset is not Plus")
+	check(PAD.PROFILE_VERSION >= 5,
+		"A profile captured while the PowerA pad was raw can still load")
+
 	# 1b. How a RAW axis reading is interpreted.
 	#
 	# Everything below drives a stand-in that replaces the bindings object

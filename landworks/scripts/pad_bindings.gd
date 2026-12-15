@@ -11,7 +11,7 @@
 extends RefCounted
 
 const SAVE_PATH := "user://pad_bindings.cfg"
-const PROFILE_VERSION := 4
+const PROFILE_VERSION := 5
 # Hall-effect sticks do not wander, so this can be tighter than the 0.12 the
 # keyboard-era helper used, which makes slow, precise work possible.
 const DEADZONE := 0.06
@@ -134,6 +134,43 @@ static func defaults() -> Dictionary:
 		"swap_machine": {"type": BIND_BUTTON, "button": JOY_BUTTON_BACK},
 	}
 
+# Layouts for pads Godot does not know.
+#
+# The PowerA Advantage wired pad for Switch 2 (USB 20d6:a720) is not in
+# Godot's controller database, so Windows hands it over as raw DirectInput
+# buttons: ZL and ZR are buttons 6 and 7, not trigger axes, and Minus and
+# Plus are 8 and 9. Read through Godot's names, that made L "Minus" and ZL
+# "Plus" - so ZL/L changed machine and reset while the tractor and the
+# tracks, which read the trigger AXES, got nothing at all. The real Minus
+# and Plus landed on nothing.
+#
+# The raw numbers below are what tools/pad_probe.gd recorded off the pad
+# itself (field_test_results/pad_probe.json). With this layout registered
+# Godot reads the pad like any known one: Nintendo B is the bottom button
+# (Godot's A), ZL/ZR are the trigger axes, Minus is BACK and Plus is START,
+# which is exactly what defaults() and the setup screen were written for.
+# The D-pad is the pad's hat. A pad from another batch reporting a different
+# GUID CRC is covered by the CRC-free form of the same GUID.
+const POWERA_SWITCH2_GUIDS := ["03007bbfd620000020a7000000000000",
+	"03000000d620000020a7000000000000"]
+const POWERA_SWITCH2_LAYOUT := "a:b1,b:b2,x:b0,y:b3,back:b8,start:b9,guide:b12,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b10,rightstick:b11,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Windows,"
+static var _layouts_added := false
+
+static func layout_lines() -> Array[String]:
+	var lines: Array[String] = []
+	for guid in POWERA_SWITCH2_GUIDS:
+		lines.append("%s,PowerA Advantage Wired Controller for Nintendo Switch 2,%s" % [guid, POWERA_SWITCH2_LAYOUT])
+	return lines
+
+# Registered once, and applied to a pad that is already plugged in, so it
+# works whether the pad was connected before the game started or after.
+static func add_layouts() -> void:
+	if _layouts_added:
+		return
+	_layouts_added = true
+	for line in layout_lines():
+		Input.add_joy_mapping(line, true)
+
 var bindings: Dictionary = defaults()
 var saved := false
 # True when a saved profile was found and thrown away for being from an older
@@ -144,6 +181,7 @@ var saved := false
 var discarded_profile := false
 
 func _init() -> void:
+	add_layouts()
 	load_saved()
 
 static func pad_id() -> int:

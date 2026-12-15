@@ -102,7 +102,7 @@ func _run() -> void:
 	check(int(stats["solid_trees"]) >= 3, "No solid trees in the paddocks")
 	check(world.get_node_or_null("Countryside/FarmShed") != null, "The farm shed is missing")
 	check(world.get_node_or_null("Countryside/River") != null, "The river is missing")
-	check(not _has_collision(country, true), "Something out past the edge of the world has collision")
+	check(not _has_collision(country, country), "Something out past the edge of the world has collision")
 
 	# --- 5. a fence stops the tractor; the tractor climbs a paddock ---
 	var tractor: RigidBody3D = world.tractor
@@ -155,12 +155,20 @@ func _run() -> void:
 		quit(1)
 
 # True if a collider stands where nothing can reach it: outside the world.
-func _has_collision(node: Node, _top: bool) -> bool:
+#
+# The one exception is the lanes. By design (the fenced-edge update) each
+# gateway opens onto a lane that is real ground out past the edge, fenced
+# both sides with solid rails and closed by a gate, so a machine driven out
+# through the gate meets a fence, not the painted void. Only colliders on a
+# lane or its fence line (0.6 m outside the lane's half-width) are allowed;
+# anything else out there still fails.
+func _has_collision(node: Node, country: Node) -> bool:
 	if node is CollisionShape3D:
 		var at: Vector3 = (node as CollisionShape3D).global_position
-		if not COUNTRY.in_grid(at.x, at.z):
+		if not COUNTRY.in_grid(at.x, at.z) and not country.on_lane(at.x, at.z, 0.6):
+			print("COUNTRYSIDE stray collider at ", at, " ", node.get_parent().name)
 			return true
 	for child in node.get_children():
-		if _has_collision(child, false):
+		if _has_collision(child, country):
 			return true
 	return false
