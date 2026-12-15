@@ -2,8 +2,13 @@
 # Godot 4.6/Jolt compatible. NO full DEM/SPH or excavator attachment calibration.
 extends Node3D
 
+const GROUND_TEX = preload("res://landworks/scripts/ground_textures.gd")
 const BATCH = preload("res://landworks/scripts/soil/material_batch.gd")
 const PROBE = preload("res://landworks/scripts/frame_probe.gd")
+# How wet the ground is from rain, 0..1, set by the weather; and the surface
+# water, for whether a point is under it. Both soften the grip a little.
+var wetness := 0.0
+var water: Node3D
 var material_mechanics := false # Enabled by the playable sandbox; legacy fixtures remain available.
 var columns: Array[MaterialBatch] = []
 var bucket_inventory := MaterialBatch.new()
@@ -39,7 +44,7 @@ const BEDROCK_HEIGHT := -10.0
 # Which shape of countryside the ground ships with. A saved site from a
 # different landform is refused, the same as one from a different grid: the
 # rolling paddocks would otherwise be poured back as flat ground.
-const LANDFORM := 2
+const LANDFORM := 3
 # The working yard the rolling ground stays out of, in plan, in this node's
 # own frame (the sandbox sets it 20 m north, so z 68 here is z 48 in the
 # world). Everything the tests cut, push and measure, and the stacked block
@@ -89,11 +94,11 @@ const LEGACY_EDGE_DROP_M := 0.045
 
 const SOIL_TYPES := {
     "topsoil": {"density": 1350.0, "repose_deg": 33.0,
-        "cut_pressure_pa": 36000.0, "flow_drag": 1.1, "tint": Color("#5d4a2f")},
+        "cut_pressure_pa": 36000.0, "flow_drag": 1.1, "tint": Color("#5a4129")},
     "gravel": {"density": 1700.0, "repose_deg": 36.0,
-        "cut_pressure_pa": 34000.0, "flow_drag": 1.3, "tint": Color("#a89a79")},
+        "cut_pressure_pa": 34000.0, "flow_drag": 1.3, "tint": Color("#8e7458")},
     "clay": {"density": 1850.0, "repose_deg": 48.0,
-        "cut_pressure_pa": 65000.0, "flow_drag": 3.8, "tint": Color("#916047")},
+        "cut_pressure_pa": 65000.0, "flow_drag": 3.8, "tint": Color("#9a5a38")},
     # Steep, heavy and effectively uncuttable by this machine.
     "rock": {"density": 2400.0, "repose_deg": 60.0,
         "cut_pressure_pa": 900000.0, "flow_drag": 9.0, "tint": Color("#6f6a64")}
@@ -252,6 +257,9 @@ var surface_chunks: Array[MeshInstance3D] = []
 # has nothing to stand on it.
 var shelf_bodies: Array[StaticBody3D] = []
 var _chunk_dirty := PackedByteArray()
+# The same chunks, marked for the surface water (water.gd) to re-read; it
+# clears them itself.
+var water_dirty := PackedByteArray()
 var _chunks_across := 0
 # The collision heightmap, kept between rebuilds and patched where the ground
 # moved. Rebuilding it meant a division per cell across the whole grid every
@@ -347,7 +355,63 @@ func _surface_kind(id: int) -> String:
         if material_mechanics and columns.size() > id                 and columns[id].volume() > 1e-9:
             return "clay" if columns[id].kind() == "clay" else "gravel"
         return KIND_ORDER[material_ids[id]]
-    return _stratum_at(height_values[id])
+    return _stratum_at(height_values[id] - (meadow_level[id] - BASE_HEIGHT))
+
+# The creek. It comes down out of the north-east hills, crosses the east
+# paddock just past the yard fence and leaves by the south edge for the
+# river. Local coordinates, like everything here. The channel is part of the
+# landform, so the water simulation (water.gd) finds a bed to run in and the
+# painted country outside carries it on without a seam.
+#
+# Floodplain at the yard's own level; the bed deepens downstream, 0.6 m at
+# the north edge to 1.16 m at the south, which is the fall that makes it
+# run. Banks are as wide as they need to be to stay under ~11 degrees, so a
+# machine can be driven down into it and out again.
+const CREEK_X := 60.0
+const CREEK_BED_HALF_M := 1.4
+const CREEK_DEPTH_M := 0.6
+const CREEK_FALL := 0.004
+const CREEK_BANK_GRADE := 0.13
+const CREEK_BLEND_M := 9.0
+
+static func creek_centre_x(z: float) -> float:
+    var x := CREEK_X + 1.5 * sin(z * 0.045 + 0.6)
+    # Out past the grid it bends away: north-east up into the hills it comes
+    # from, south-east down to the river.
+    var north := -50.0 - z
+    if north > 0.0:
+        x += north * north * 0.004
+    var south := z - 85.0
+    if south > 0.0:
+        x += south * south * 0.012
+    return x
+
+static func creek_depth(z: float) -> float:
+    return CREEK_DEPTH_M + CREEK_FALL * maxf(z + 50.0, 0.0)
+
+# Distance across the creek from its centre line, measured square to the
+# line rather than along x, so the bends out in the country stay as wide as
+# the straight.
+static func creek_offset(x: float, z: float) -> float:
+    var slope := (creek_centre_x(z + 0.5) - creek_centre_x(z - 0.5))
+    return absf(x - creek_centre_x(z)) / sqrt(1.0 + slope * slope)
+
+static func creek_half_width(z: float) -> float:
+    return CREEK_BED_HALF_M + creek_depth(z) / CREEK_BANK_GRADE
+
+# The channel's depth below the floodplain at a point (<= 0), and how much
+# of the ground there belongs to the creek's corridor rather than the hills.
+static func creek_cut(x: float, z: float) -> Vector2:
+    var d := creek_offset(x, z)
+    var depth := creek_depth(z)
+    var bank := depth / CREEK_BANK_GRADE
+    var reach := CREEK_BED_HALF_M + bank + CREEK_BLEND_M
+    if d >= reach:
+        return Vector2.ZERO
+    var s := clampf((d - CREEK_BED_HALF_M) / bank, 0.0, 1.0)
+    var cut := -depth * (1.0 - s * s * (3.0 - 2.0 * s))
+    var w := clampf((d - CREEK_BED_HALF_M - bank) / CREEK_BLEND_M, 0.0, 1.0)
+    return Vector2(cut, 1.0 - w * w * (3.0 - 2.0 * w))
 
 # How far the untouched countryside stands above the yard level at a point.
 # Zero inside the working yard; low rolling paddocks beyond the fences that
@@ -355,6 +419,17 @@ func _surface_kind(id: int) -> String:
 # world (countryside.gd reads this same function). Slopes stay under about
 # ten degrees so the tractor can work them.
 static func landform_rise(x: float, z: float) -> float:
+    var hill := _hill_rise(x, z)
+    var creek := creek_cut(x, z)
+    if creek.y <= 0.0:
+        return hill
+    # Never inside the yard itself: the corridor stops at the yard's edge.
+    var outside := maxf(absf(x) - YARD_HALF_X, z - YARD_SOUTH_Z)
+    var keep := clampf(outside / 4.0, 0.0, 1.0)
+    keep = keep * keep * (3.0 - 2.0 * keep)
+    return lerpf(hill, creek.x, creek.y * keep)
+
+static func _hill_rise(x: float, z: float) -> float:
     var outside := maxf(absf(x) - YARD_HALF_X, z - YARD_SOUTH_Z)
     var t := clampf(outside / HILL_FEATHER_M, 0.0, 1.0)
     var mask := t * t * (3.0 - 2.0 * t)
@@ -389,6 +464,8 @@ func _initialise_data() -> void:
     shelf_top.fill(0.0)
     _chunks_across = int(ceil(float(N - 1) / float(CHUNK)))
     _chunk_dirty.resize(_chunks_across * _chunks_across)
+    water_dirty.resize(_chunks_across * _chunks_across)
+    water_dirty.fill(1)
     _chunk_dirty.fill(1)
     _collision_map.resize(N * N)
     # A 54 m site rather than a flat square: the two original banks, two
@@ -456,7 +533,11 @@ func _initialise_data() -> void:
             meadow_level[id] = BASE_HEIGHT + rise
             # A heap carries its own material; untouched ground is whatever
             # layer its surface has reached.
-            material_ids[id] = heap if heap >= 0 else _kind_index(_stratum_at(height))
+            # Layers follow the lie of the land, so the creek's banks are the
+            # same topsoil as the paddock above them; its bed is gravel.
+            material_ids[id] = heap if heap >= 0 else _kind_index(_stratum_at(height - rise))
+            if heap < 0 and creek_cut(x, z).x < -(creek_depth(z) - 0.22):
+                material_ids[id] = _kind_index("gravel")
 
 func _make_collision() -> void:
     var ground := StaticBody3D.new()
@@ -521,8 +602,18 @@ func _make_visuals() -> void:
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform vec3 cloud_shadow_tint = vec3(0.70, 0.76, 0.93);
-uniform vec3 meadow_sun = vec3(0.60, 0.68, 0.26);
-uniform vec3 meadow_cool = vec3(0.22, 0.40, 0.19);
+// Graded to the painted backdrop's pastures: golden in the sun, olive in
+// the cool of a wash, not the lime of a lawn.
+uniform vec3 meadow_sun = vec3(0.66, 0.59, 0.26);
+uniform vec3 meadow_cool = vec3(0.24, 0.32, 0.13);
+// The supplied ground tiles (assets/ground), 2 m repeats mirrored so no seam
+// shows: kikuyu in the grass, clay-gravel in bare soil. Used for their
+// light and shade only, so each soil keeps its own colour.
+uniform sampler2D grass_tile : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_tile : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tiles_on = 0.0;
+// Rain on it (weather.gd): wet soil goes dark, wet grass a little.
+uniform float wetness = 0.0;
 varying vec3 soil_world;
 varying float sway;
 float hash21(vec2 p) {
@@ -566,13 +657,26 @@ void fragment() {
     float stroke = vnoise(vec2(q.x * 1.6, q.y * 4.0));
     float dab = fbm(p * 2.2 + 7.7);
     vec3 meadow = mix(meadow_cool, meadow_sun,
-        smoothstep(0.30, 0.72, wash * 0.7 + mid * 0.3));
-    meadow = mix(base, meadow, 0.65) * (0.90 + 0.14 * stroke + 0.08 * dab) * (1.0 + 0.12 * sway);
+        smoothstep(0.30, 0.84, wash * 0.7 + mid * 0.3));
+    meadow = mix(base, meadow, 0.82) * (0.90 + 0.14 * stroke + 0.08 * dab) * (1.0 + 0.12 * sway);
     vec3 soil = base * (0.88 + 0.12 * mid + 0.05 * stroke + 0.10 * dab);
+    if (tiles_on > 0.5) {
+        vec2 tuv = p / 2.0;
+        vec2 fold = clamp(1.0 - abs(mod(tuv, 2.0) - 1.0), vec2(0.0001), vec2(0.9999));
+        vec3 kik = textureGrad(grass_tile, fold, dFdx(tuv), dFdy(tuv)).rgb;
+        vec3 grit = textureGrad(soil_tile, fold, dFdx(tuv), dFdy(tuv)).rgb;
+        float kl = dot(kik, vec3(0.30, 0.59, 0.11)) / 0.44;
+        float gl = dot(grit, vec3(0.30, 0.59, 0.11)) / 0.545;
+        // Fade the detail out with distance, where it would only shimmer.
+        float near = 1.0 - smoothstep(25.0, 70.0, length(soil_world - CAMERA_POSITION_WORLD));
+        meadow *= mix(1.0, clamp(kl, 0.45, 1.5), 0.55 * near * (1.0 - sway));
+        soil *= mix(1.0, clamp(gl, 0.6, 1.4), 0.45 * near);
+    }
     // The odd darker clod or stone, as single dabs of a darker brush.
     soil *= 1.0 - 0.10 * smoothstep(0.66, 0.80, fbm(p * 9.0 + 2.3));
     soil = mix(soil, soil * vec3(1.06, 0.98, 0.90), smoothstep(0.4, 0.8, wash));
     vec3 colour = mix(soil, meadow, grassy);
+    colour *= mix(1.0, mix(0.66, 0.86, grassy), wetness);
     float cloud = smoothstep(0.50, 0.68,
         fbm(p * 0.012 + vec2(TIME * 0.006, TIME * 0.0025)));
     ALBEDO = colour * mix(vec3(1.0), cloud_shadow_tint, cloud);
@@ -596,6 +700,12 @@ void light() {
 """
     var soil_mat := ShaderMaterial.new()
     soil_mat.shader = soil_shader
+    var grass_tex: Texture2D = GROUND_TEX.tile("kikuyu")
+    var soil_tex: Texture2D = GROUND_TEX.tile("clay_gravel")
+    if grass_tex != null and soil_tex != null:
+        soil_mat.set_shader_parameter("grass_tile", grass_tex)
+        soil_mat.set_shader_parameter("soil_tile", soil_tex)
+        soil_mat.set_shader_parameter("tiles_on", 1.0)
     terrain_mesh.material_override = soil_mat
     # The surface itself is the chunks, parented to the old node so that
     # anything holding a reference to it still owns the whole surface. They
@@ -662,7 +772,7 @@ func _cell_colour(i: int, j: int, id: int, normal: Vector3) -> Color:
     var tint: Color = SOIL_TYPES[_soil_type(i, j)]["tint"]
     var grass_cover := _grass_cover(i, j, id, normal)
     if grass_cover > 0.0:
-        tint = Color("#789354").lerp(tint, 1.0 - grass_cover)
+        tint = Color("#6f8a48").lerp(tint, 1.0 - grass_cover)
     var steepness: float = 1.0 - normal.y
     var band: float = 0.035 * sin(height_values[id] * 15.0)
     # No per-cell mottling: it was one plane wave, sin(1.83 i + 2.31 j), and
@@ -689,7 +799,13 @@ func track_grip_factor(world_pos: Vector3) -> float:
     var rut_limit := float(TRACK_RUT_LIMIT_M.get(kind, 0.08))
     var rut := clampf(track_rut_depth[id] / maxf(rut_limit, 0.001), 0.0, 1.0)
     var loose := clampf(loose_depth[id] / 0.16, 0.0, 1.0)
-    return clampf(1.0 - rut * 0.25 - loose * 0.12, 0.62, 1.0)
+    # Wet clay and topsoil are slick; gravel drains and keeps its bite.
+    var slick := 0.0
+    if wetness > 0.0 and kind != "gravel":
+        slick = wetness * (0.20 if kind == "clay" else 0.12)
+    if water != null and water.depth_at(world_pos) > 0.08:
+        slick += 0.10
+    return clampf(1.0 - rut * 0.25 - loose * 0.12 - slick, 0.55, 1.0)
 
 # Sink the crawler's tread through the same mutable soil used by the bucket.
 # The deformation advances with travel distance, is pressure- and slip-scaled,
@@ -871,8 +987,10 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
                 var blade_normal := side_axis.cross(Vector3.UP).normalized()
                 for _vertex in range(5):
                     normal.append(blade_normal)
-                var base_colour: Color = [Color("#567842"), Color("#6f914a"),
-                    Color("#819b50")][int(posmod(seed, 3))]
+                # The painting's grass: green blades with straw-gold ones
+                # through them, not one lime.
+                var base_colour: Color = [Color("#4d6d2a"), Color("#66873a"),
+                    Color("#b39a4a")][int(posmod(seed, 3))]
                 # Dark at the root, sunlit at the tip, and the alpha says how
                 # far up the blade each vertex is so the shader bends the top.
                 var root_colour: Color = base_colour.darkened(0.18)
@@ -1685,7 +1803,7 @@ func release_soil(world_tip: Vector3, direction: Vector3,
 # the trailer tray. Each holds its own batch and is counted in mass_totals().
 func register_container(node: Node3D, size: Vector3, centre: Vector3) -> int:
     containers.append({"node":node,"size":size,"centre":centre,
-        "inventory":BATCH.new()})
+        "inventory":BATCH.new(),"kinds":{}})
     return containers.size()-1
 
 # What a container is holding, for drawing it. The mixture model banks as
@@ -1764,6 +1882,20 @@ func container_kind(index: int) -> String:
     var store: MaterialBatch = containers[index]["inventory"]
     return "clay" if store.kind() == "clay" else "gravel"
 
+# The soil a container's load looks like: whichever layer most of it came
+# from. container_kind stays the mechanical answer.
+func container_display_kind(index: int) -> String:
+    if index < 0 or index >= containers.size():
+        return "topsoil"
+    var best := ""
+    var most := 0.0
+    var seen: Dictionary = containers[index]["kinds"]
+    for kind in seen:
+        if float(seen[kind]) > most:
+            most = float(seen[kind])
+            best = str(kind)
+    return best if best != "" else container_kind(index)
+
 func container_volume_m3(index: int) -> float:
     if index < 0 or index >= containers.size(): return 0.0
     return float(containers[index]["inventory"].volume())
@@ -1803,6 +1935,12 @@ func _deposit_particle(p: Dictionary) -> void:
     if caught >= 0:
         if material_mechanics and p.has("batch"):
             containers[caught]["inventory"].absorb(p["batch"])
+        # What it looks like: the layer each parcel was cut from, as the
+        # bucket shows it. The conserved mixture only banks as clay or
+        # gravel, and a topsoil load reported as gravel drew near-white.
+        var seen: Dictionary = containers[caught]["kinds"]
+        var shown := str(p["material"])
+        seen[shown] = float(seen.get(shown, 0.0)) + volume
         deposited_total_m3 += volume
         return
     var coords := _index_from_world(p["pos"])
@@ -1958,6 +2096,7 @@ func _mark_chunk(id: int) -> void:
     var cz: int = mini((id / N) / CHUNK, _chunks_across - 1)
     _chunk_dirty[cz * _chunks_across + cx] = 1
     _collision_dirty = true
+    water_dirty[cz * _chunks_across + cx] = 1
 
 # The cells this pass will test: everything marked since the last one, up to
 # the budget, plus a slice of the background sweep.

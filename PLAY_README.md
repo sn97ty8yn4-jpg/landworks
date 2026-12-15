@@ -44,11 +44,13 @@ this table is copied from it.
 | Put out another site block | J |
 | Clear the block bay | U |
 | Dump soil / tip the trailer | R / N, B |
+| Swap the bucket for the post-hole auger (bucket keys spin it) | M |
+| Tip whichever trailer is hitched (farm tipper or rollover bin) | N, B |
 | Tailgate | drops itself as the bin goes up |
 | Drop or re-couple the hitch | H |
 | Reset all machines | F8 |
 | Swap ISO to SAE pattern | F6 |
-| Inspection view / old yard | F2 / F12 |
+| Inspection view | F2 |
 
 The sandbox opens on the excavator, using the **ISO** pattern. Press **Tab** to take control of the tractor. Press **G** near a block to arm the lifting chain; the HUD shows whether it is armed or holding a load. Press **G** again to release it.
 

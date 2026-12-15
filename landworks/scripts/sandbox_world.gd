@@ -27,6 +27,14 @@ const VOICE = preload("res://landworks/scripts/machine_audio.gd")
 const REAR_BLADE = preload("res://landworks/scripts/rear_blade.gd")
 const THREE_POINT_ART = preload("res://landworks/scripts/three_point_art.gd")
 const COUNTRYSIDE = preload("res://landworks/scripts/countryside.gd")
+const WATER = preload("res://landworks/scripts/water.gd")
+const MODELS = preload("res://landworks/scripts/model_library.gd")
+const WORK_DIR := "res://landworks/assets/working/"
+const AUGER = preload("res://landworks/scripts/auger_tool.gd")
+var auger: Node3D
+var auger_key_down := false
+const WEATHER = preload("res://landworks/scripts/weather.gd")
+const ANIMALS = preload("res://landworks/scripts/animals.gd")
 # The three-point linkage's lower-link ball ends, at lift zero, in the
 # tractor's frame: just behind and below the drawbar, between the rear tyres.
 const THREE_POINT_LOCAL := Vector3(0, -0.40, 1.12)
@@ -47,7 +55,15 @@ const TRAILER_TRAY_CAPACITY_M3 := 1.083
 # that so the stream reads as soil pouring rather than a load
 # teleporting, and it is a TIME so that it keeps meaning the same thing
 # whatever the bucket holds.
-const BUCKET_EMPTY_S := 2.6
+const BUCKET_EMPTY_S := 1.6
+# How fast a fully tipped bucket pours on its own. It was 0.115 m3/s, set
+# for a 0.5 m3 bucket: a full 1.15 m3 load took ten seconds to dribble out.
+# A loaded bucket rolled over a truck empties in a second or two, and
+# sticky clay hangs on longer through the adhesion term in flow.
+const DUMP_RATE_M3S := 1.15 / BUCKET_EMPTY_S
+# Friction of a bucket bearing on the ground without cutting (see
+# _apply_uncut_bucket_contact).
+const BUCKET_GROUND_MU := 0.75
 # The z span of the guard contact profile, -0.68 to -0.32 in bucket local
 # metres: the bottom arc that actually bears on the ground, and so the
 # length of shell a downward press displaces soil under.
@@ -113,10 +129,14 @@ var rear_blade: RigidBody3D
 var three_point: Node3D
 var blade_dust: GPUParticles3D
 var countryside: Node3D
+var water: Node3D
+var weather: Node3D
+var animals: Node3D
+var sun_light: DirectionalLight3D
+var world_env: Environment
 var build_label: Label
 var active_machine := 1
 var toggle_down := false
-var legacy_down := false
 var hook_down := false
 var drop_down := false
 var hook_status := "Chain parked - press G when the hook is near a load"
@@ -257,8 +277,17 @@ func _ready() -> void:
     _build_grading()
     _build_fx()
     # Last, after every machine and prop: scenery, so it changes nothing
-    # about how they are made.
+    # about how they are made. The water, the weather and the animals add no
+    # bodies to the physics at all.
     _build_countryside()
+    _build_water()
+    if AUGER.available():
+        auger = AUGER.new()
+        auger.name = "Auger"
+        auger.digger = digger
+        auger.earth = earth
+        add_child(auger)
+    _build_animals()
     _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
     excavator_start = digger.undercarriage.global_position
@@ -442,6 +471,101 @@ func _build_earthworks() -> void:
             trailer.tailgate.add_collision_exception_with(tractor)
             trailer.tailgate.add_collision_exception_with(trailer)
 
+# The supplied working props (assets/working; the Durham Park Working Props
+# pack): gum logs, river rocks and socketed concrete culverts lying on the
+# creek's west bank upstream, loose and liftable like any other prop, and
+# the rollover tipper parked beside the shed. Collision as the pack gives
+# it: a capsule for a log, a ball for a rock, and for a culvert sixteen
+# wedges round its bore, so the pipe is open - laid in the creek it carries
+# the water through (water.gd lets anything that thin by).
+# The rollover tipper is a working trailer: hitch it as the farm trailer is
+# (reverse the ball under its ring), and N/B roll its bin.
+const ROLLOVER = preload("res://landworks/scripts/rollover_trailer.gd")
+var tipper
+var tipper_bin := -1
+
+func _build_work_props() -> void:
+    if not FileAccess.file_exists(WORK_DIR + "gum_log.glb"):
+        return
+    var bank := func(world_z: float, back: float) -> Vector3:
+        var local_z: float = world_z - earth.global_position.z
+        var x: float = earth.global_position.x + earth.creek_centre_x(local_z) \
+            - earth.creek_half_width(local_z) - back
+        return Vector3(x, 0.0, world_z)
+    var log_shape := CapsuleShape3D.new()
+    log_shape.radius = 0.215
+    log_shape.height = 2.29
+    for k in 3:
+        # Side by side and parallel, 0.65 m apart: turned to different
+        # yaws 1.1 m apart they crossed, and the solver pushed the one
+        # spawned inside its neighbour down through the ground.
+        _make_model_prop("Gum_Log_%d" % k, 130.0, bank.call(-42.0 + k * 0.65, 3.5 + k * 0.15),
+            0.12, "gum_log", [[log_shape, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0, 0.229, 0))]])
+    var rock_shape := SphereShape3D.new()
+    rock_shape.radius = 0.29
+    for k in 4:
+        _make_model_prop("River_Rock_%d" % k, 230.0, bank.call(-26.0 + k * 1.6, 2.6 + float(k % 2) * 0.9),
+            k * 1.3, "river_rock", [[rock_shape, Transform3D(Basis(), Vector3(0, 0.292, 0))]])
+    # The culvert's wall: 16 sectors between the bore (r 0.277) and the
+    # barrel (r 0.372), about its axis along x, 0.382 m up.
+    var wedges: Array = []
+    for k in 16:
+        var a0 := TAU * float(k) / 16.0
+        var a1 := TAU * float(k + 1) / 16.0
+        var points := PackedVector3Array()
+        for x in [-0.63, 0.58]:
+            for r in [0.277, 0.372]:
+                for a in [a0, a1]:
+                    points.append(Vector3(x, 0.382 + cos(a) * r, sin(a) * r))
+        var wedge := ConvexPolygonShape3D.new()
+        wedge.points = points
+        wedges.append([wedge, Transform3D()])
+    for k in 2:
+        _make_model_prop("Culvert_%d" % k, 420.0, bank.call(-34.0 + k * 1.9, 3.2), 0.1 - 0.15 * k, "culvert", wedges)
+    _build_tipper()
+
+# The rollover tipper, parked beside the shed on its jockey stand.
+func _build_tipper() -> void:
+    if not ROLLOVER.available():
+        return
+    var at := Vector3(-27.5, 0.0, 12.5)
+    tipper = ROLLOVER.new()
+    tipper.hitched = false
+    add_child(tipper)
+    var ground: float = earth.surface_height(at) if earth.has_position(at) else 0.0
+    tipper.global_transform = Transform3D(Basis(Vector3.UP, 0.35), Vector3(at.x, ground + 0.08, at.z))
+    tipper.build_tray(self)
+    for body in [tipper, tipper.tray]:
+        body.collision_layer = 1
+        body.collision_mask = 3
+    tipper.tray.add_collision_exception_with(tractor)
+    tipper_bin = earth.register_container(tipper.tray, tipper.catch_size(), tipper.catch_centre())
+
+func _make_model_prop(name: String, kg: float, location: Vector3, yaw: float,
+        model: String, shapes: Array) -> void:
+    if earth != null and earth.has_position(location):
+        location.y = earth.surface_height(location) + 0.05
+    var body := RigidBody3D.new()
+    body.name = name
+    body.mass = kg
+    body.continuous_cd = true
+    body.collision_layer = 1
+    body.collision_mask = 3
+    body.linear_damp = 0.035
+    body.angular_damp = 0.10
+    add_child(body)
+    body.global_position = location
+    body.rotation.y = yaw
+    var visual: Node3D = MODELS.instance(WORK_DIR + model + ".glb")
+    if visual != null:
+        body.add_child(visual)
+    for pair in shapes:
+        var c := CollisionShape3D.new()
+        c.shape = pair[0]
+        c.transform = pair[1]
+        body.add_child(c)
+    props.append(body)
+
 func _make_prop(name: String, kg: float, location: Vector3,
         radius: float, cylinder: bool, tint: Color) -> void:
     # Seat it on whatever is actually there. The props used to be placed
@@ -487,6 +611,7 @@ func _build_loose_objects() -> void:
     # Moved in off x 27, which is now the lip of the dig rather than open yard.
     _make_prop("Clay_Test_Block_650kg", 650.0, Vector3(31, 0.60, -11), 0.57, false, Color("#ab9073"))
     props.append(digger.test_mass) # Existing 1,500 kg free crate from tested rig
+    _build_work_props()
     if not smoke:
         # Keep the direct north-to-south crawler entrance unobstructed.
         # The 1.5t crate still exists to push and drag on the far-right pad.
@@ -692,14 +817,15 @@ func _clear_blocks() -> String:
 func _build_environment() -> void:
     var sun := DirectionalLight3D.new()
     sun.name = "WarmAfternoonKeyLight"
-    sun.rotation_degrees = Vector3(-49, -34, 0)
+    sun.rotation_degrees = Vector3(-31, -38, 0)
     # Golden, and soft-edged. Shadows from a low late sun have a
     # penumbra; a hard-edged shadow map reads as a render, not a painting.
-    sun.light_color = Color("#ffe5c0")
-    sun.light_energy = 1.02
+    sun.light_color = Color("#ffd49a")
+    sun.light_energy = 1.22
     sun.shadow_enabled = true
-    sun.shadow_blur = 1.6
+    sun.shadow_blur = 1.1
     add_child(sun)
+    sun_light = sun
     var world := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_SKY
@@ -710,13 +836,15 @@ func _build_environment() -> void:
     env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     env.ambient_light_color = Color("#8ea4d8")
     env.ambient_light_sky_contribution = 0.55
-    env.ambient_light_energy = 0.50
+    env.ambient_light_energy = 0.42
     # Air between the camera and the far side of the yard. The painted
     # backdrop already carries its own distance and is fog_disabled, so this
     # only softens the near world into it.
     env.fog_enabled = true
-    env.fog_light_color = Color("#cfdbe0")
-    env.fog_density = 0.0011
+    env.fog_light_color = Color("#b9cbe0")
+    # Light: in the painting the timber stays dark green across the middle
+    # distance and only the far ranges go blue, which the backdrop draws.
+    env.fog_density = 0.0005
     env.fog_aerial_perspective = 0.35
     env.fog_sky_affect = 0.0
     # A gentle bloom on sunlit highlights and the sky: the slight glow that
@@ -739,14 +867,15 @@ func _build_environment() -> void:
     # to stop the sky blowing out, and saturation and contrast come up to
     # meet the painting.
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    env.tonemap_exposure = 0.92
+    env.tonemap_exposure = 0.88
     env.tonemap_white = 2.6
     env.adjustment_enabled = true
     env.adjustment_brightness = 1.0
-    env.adjustment_saturation = 1.18
-    env.adjustment_contrast = 1.07
+    env.adjustment_saturation = 1.02
+    env.adjustment_contrast = 1.06
     world.environment = env
     add_child(world)
+    world_env = env
     camera = Camera3D.new()
     camera.name = "PaintedFollowCamera"
     add_child(camera)
@@ -764,6 +893,54 @@ func _build_countryside() -> void:
     add_child(countryside)
 
 # The rear grader blade, parked on its leg and plate. See rear_blade.gd.
+# The water on the ground (water.gd) and the weather that feeds it
+# (weather.gd). The machines are told to it so they wade, float and throw
+# spray; the bucket and the blade splash going in and drip coming out.
+func _build_water() -> void:
+    water = WATER.new()
+    water.name = "Water"
+    water.earth = earth
+    earth.add_child(water)
+    earth.water = water
+    water.add_body(digger.undercarriage, 0.55, 1.6)
+    water.add_body(tractor, 0.20, 1.0)
+    water.add_body(trailer, 0.35, 1.0)
+    if rear_blade != null:
+        water.add_body(rear_blade, 0.15, 0.8)
+    # What the water banks up against: the loose props and blocks (read
+    # from the list as it grows), and the buildings, tanks and trunks that
+    # stand in the world.
+    water.loose = props
+    if countryside != null:
+        for body in countryside.solid.get_children():
+            if body is StaticBody3D:
+                water.add_obstacle(body)
+    weather = WEATHER.new()
+    weather.name = "Weather"
+    weather.env = world_env
+    weather.sun = sun_light
+    weather.sky_material = world_env.sky.sky_material as ShaderMaterial
+    weather.soil_material = earth.terrain_mesh.material_override as ShaderMaterial
+    weather.water = water
+    weather.countryside = countryside
+    weather.camera = camera
+    weather.earth = earth
+    # Tests get the weather they ask for, and nothing by surprise.
+    weather.auto = not smoke and DisplayServer.get_name() != "headless"
+    add_child(weather)
+
+func _build_animals() -> void:
+    animals = ANIMALS.new()
+    animals.name = "Animals"
+    animals.earth = earth
+    animals.water = water
+    animals.countryside = countryside
+    animals.watch = [digger.undercarriage, tractor, trailer]
+    if tipper != null:
+        animals.watch.append(tipper)
+    animals.weather = weather
+    add_child(animals)
+
 func _build_rear_blade() -> void:
     rear_blade = REAR_BLADE.new()
     rear_blade.name = "RearGraderBlade"
@@ -1039,8 +1216,9 @@ func _build_ui() -> void:
     instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
     instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
     instructions.text += "\nR — dump soil      N/B — tip the trailer; the tailgate drops itself"
+    instructions.text += "\n   The rollover tipper by the shed hitches the same way; N/B roll its bin"
+    instructions.text += "\nM — swap the bucket for the post-hole auger; bucket keys spin it"
     instructions.text += "\nF5 - save the site now      Esc - save and quit"
-    instructions.text += "\nF12 — old yard"
     instructions.text += "\nF8 — reset all machines to start (the ground stays as dug)"
     instructions.text += "\nH — drop the hitch; reverse the ball under the ring to re-couple"
     instructions.text += "\nV — cab/follow   Arrows / right-drag — look   Home — centre"
@@ -1075,6 +1253,7 @@ func _build_ui() -> void:
     instructions.text += "\n   Soil tips out when you turn the bucket over - there is no dump button"
     instructions.text += "\n   Rear blade: drop the trailer (H), reverse the links onto the blade; Q/E lift, H drops it"
     instructions.text += "\n   F3 next grading job      F4 cut/fill overlay on or off"
+    instructions.text += "\n   F11 weather: fine, rain, storm - rain fills what you dig; the creek is past the east gate"
     instructions.text += "\nMouse wheel — zoom   F2 — inspection view   F1 — close help"
     help_panel.add_child(instructions)
     # The panel is only a background; the label grows to its own text. Fit one
@@ -1111,6 +1290,7 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.keycode == KEY_HOME: cab.reset_look()
         if event.keycode == KEY_F3 and grading != null: grading.next_job()
         if event.keycode == KEY_F4 and grading != null: grading.toggle_overlay()
+        if event.keycode == KEY_F11 and weather != null: weather.cycle()
     if cab.seated:
         if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
             cab.look(-event.relative.x*0.12,-event.relative.y*0.12)
@@ -1282,7 +1462,7 @@ func _physics_process(delta: float) -> void:
         var tray_pad := 0.0
         if active_machine == 0:
             tray_pad = pad.value("blade_up") - pad.value("blade_down")
-        trailer.command_tip(float(Input.is_key_pressed(KEY_N))
+        _towed().command_tip(float(Input.is_key_pressed(KEY_N))
             - float(Input.is_key_pressed(KEY_B)) + tray_pad, delta)
     PROBE.enter("  prop ground drag")
     for item in props:
@@ -1319,6 +1499,12 @@ func _physics_process(delta: float) -> void:
         watching.append(tractor.global_position)
     earth.set_focus(watching)
     _update_earthworks(delta)
+    if auger != null and auger.mounted:
+        auger.step(delta, digger.auger_cmd)
+    if water != null:
+        water.watch_point("bucket", digger.bucket.to_global(_cutting_edge_local()))
+        if rear_blade != null:
+            water.watch_point("blade", rear_blade.global_position)
     _update_fx(delta)
     PROBE.leave("  cut and discharge")
     PROBE.leave("world physics")
@@ -1484,7 +1670,21 @@ func _apply_uncut_bucket_contact(point: Vector3, arm: Vector3,
     var planar := Vector3(velocity.x, 0.0, velocity.z)
     var drag := Vector3.ZERO
     if planar.length() > 0.01:
-        drag = -planar.normalized() * minf(normal_force * 0.18, planar.length() * 6500.0)
+        # Teeth and a heel pressed into soil grip it. At 0.18 of the contact
+        # force (5 kN at most) a bucket the machine was standing on skated,
+        # and with the front lifted on the boom the whole machine pivoted
+        # and slid about it "like on ice" - measured 170 degrees and 7.5 m.
+        #
+        # Only while the machine is LEANING on the bucket - tracks off the
+        # ground at the front. Applied always, it held the bucket back in
+        # the soil through a curl and buried the shell 205 mm, against
+        # playable_dig_regression's 60.
+        var leaning: bool = digger.ground_contact_count < 4
+        if leaning:
+            drag = -planar.normalized() * minf(normal_force * BUCKET_GROUND_MU,
+                planar.length() * 60000.0)
+        else:
+            drag = -planar.normalized() * minf(normal_force * 0.18, planar.length() * 6500.0)
     digger.bucket.apply_force(Vector3.UP * normal_force + drag, arm)
 
 func _smooth_bucket_shell() -> void:
@@ -1743,9 +1943,16 @@ func _update_material_mechanics(delta: float) -> void:
     var retained_force := adhesion*0.035
     var weight: float = earth.bucket_inventory.mass()*9.81
     var flow := 1.0 if manual_dump else gravity_release*clampf((weight-retained_force)/maxf(weight,1.0),0.0,1.0)
+    # Barely tipped - as it is through the start of a curl, with fresh soil
+    # coming in - a bucket only dribbles; rolled right over it empties in a
+    # second or two. One fast rate for both poured each new bite straight
+    # back out under the shell and buried it 170 mm in
+    # playable_dig_regression (60 allowed).
+    var rolled := smoothstep(0.70, 0.95, opening.dot(Vector3.DOWN))
+    var pour_rate: float = DUMP_RATE_M3S if manual_dump else lerpf(0.115, DUMP_RATE_M3S, rolled)
     if flow>0.0:
         var released: float = earth.release_soil(lip+Vector3.UP*0.14,
-            velocity,minf(earth.bucket_inventory.volume(),delta*0.115*flow),soil_bucket_material)
+            velocity,minf(earth.bucket_inventory.volume(),delta*pour_rate*flow),soil_bucket_material)
         maximum_dumped_m3 += released
     soil_bucket_m3 = earth.bucket_inventory.volume()
     # Soil mass loads the real rigid body, preserving its instantaneous velocity.
@@ -1833,11 +2040,12 @@ func _process(delta: float) -> void:
         if toggle and not toggle_down:
             _select_machine(1 - active_machine)
         toggle_down = toggle
-        var go_legacy := Input.is_key_pressed(KEY_F12)
-        if go_legacy and not legacy_down:
-            get_tree().change_scene_to_file("res://landworks/scenes/test_yard.tscn")
-            return
-        legacy_down = go_legacy
+        # M swaps the bucket and the auger on the excavator.
+        var swap := Input.is_key_pressed(KEY_M)
+        if swap and not auger_key_down and auger != null:
+            auger.mount(not auger.mounted)
+            site_status = "Auger on - bucket controls spin it" if auger.mounted else "Bucket back on"
+        auger_key_down = swap
         var reset_pressed := Input.is_key_pressed(KEY_F8) or pad.pressed("reset_machines")
         if reset_pressed and not reset_down:
             hook_status = reset_machines()
@@ -1945,12 +2153,17 @@ func _process(delta: float) -> void:
         # Drawn from the container's own ledger, so what is shown in the tray
         # is the same number the soil model is conserving.
         rig_visuals.update_tray_fill(earth.container_volume_m3(trailer_bin),
-            TRAILER_TRAY_CAPACITY_M3, earth.container_kind(trailer_bin))
+            TRAILER_TRAY_CAPACITY_M3, earth.container_display_kind(trailer_bin))
         # And tell the trailer what it is carrying, so the HUD can say.
         trailer.load_m3 = earth.container_volume_m3(trailer_bin)
         trailer.load_kg = earth.container_mass_kg(trailer_bin)
         trailer.load_kind = earth.container_kind(trailer_bin)
         trailer.load_blocks = _blocks_in_tray()
+    if tipper_bin >= 0:
+        tipper.update_fill(earth.container_volume_m3(tipper_bin))
+        tipper.load_m3 = earth.container_volume_m3(tipper_bin)
+        tipper.load_kg = earth.container_mass_kg(tipper_bin)
+        tipper.load_kind = earth.container_kind(tipper_bin)
     var speed: float = tractor.linear_velocity.length() * 3.6
     var ground_label: String = str(_current_surface(target.global_position.x)["name"])
     if active_machine == 0:
@@ -1962,7 +2175,8 @@ func _process(delta: float) -> void:
             "READY — hold still to couple" if hitch_coupler != null and hitch_coupler.in_zone()
             else "Unhitched (H)")
         status.text += "%s  |  %s  |  Tab switch  |  F1 controls" % [
-            trailer.load_text(TRAILER_TRAY_CAPACITY_M3), hitch_text]
+            (tipper.load_text(tipper.CAPACITY_M3).replace("Trailer", "Rollover tipper")
+                if _towed() == tipper else trailer.load_text(TRAILER_TRAY_CAPACITY_M3)), hitch_text]
         if rear_blade != null:
             status.text += "\n%s" % rear_blade.status()
     else:
@@ -1980,6 +2194,13 @@ func _process(delta: float) -> void:
         status.text += "\nV: cab/follow  |  Soil %.0f kg" % earth.bucket_inventory.mass()
         if block_yard != null:
             status.text += "  |  Blocks %s" % block_yard.status()
+    if auger != null and auger.mounted:
+        status.text += "\n" + auger.status()
+    if weather != null:
+        status.text += "\nWeather %s  |  F11" % weather.describe()
+        var wading: float = water.depth_at(target.global_position) if water != null else 0.0
+        if wading > 0.05:
+            status.text += "  |  In water %.2f m" % wading
     if grading != null and job_label != null:
         job_label.text = grading.hud_text()
 
@@ -2014,19 +2235,22 @@ func _update_tray_discharge(delta: float) -> void:
     # Spoil leaves the tray over the tailgate once it is tipped far enough.
     # Nothing is teleported: the load becomes loose material at the rear sill
     # and falls under the same particle solver as every other dump.
-    if trailer_bin < 0 or not is_instance_valid(trailer.tray):
+    _discharge_from(trailer, trailer_bin, delta)
+    if tipper != null:
+        _discharge_from(tipper, tipper_bin, delta)
+
+# Each trailer says where its load leaves and how fast at its present tip.
+func _discharge_from(unit: Node, bin: int, delta: float) -> void:
+    if bin < 0 or not is_instance_valid(unit) or not is_instance_valid(unit.tray):
         return
-    var held: float = earth.container_volume_m3(trailer_bin)
+    var held: float = earth.container_volume_m3(bin)
     if held <= 0.000001:
         return
-    var tip: float = trailer.tip_angle_rad()
-    if tip < 0.30:
+    var rate: float = unit.discharge_rate()
+    if rate <= 0.0:
         return
-    var rate := 0.16*clampf((tip-0.30)/0.45,0.0,1.0)
-    var sill: Vector3 = trailer.tray.to_global(Vector3(0,0.12,0.12))
-    var direction: Vector3 = (trailer.tray.global_basis.z-Vector3.UP*0.35).normalized()
-    tray_discharged_m3 += earth.discharge_container(trailer_bin,sill,direction,
-        minf(held,rate*delta))
+    tray_discharged_m3 += earth.discharge_container(bin, unit.discharge_point(),
+        unit.discharge_direction(), minf(held, rate * delta))
 
 func _update_hitch() -> void:
     # The tow ball looks for the trailer's ring every tick. Capture is wide
@@ -2036,15 +2260,32 @@ func _update_hitch() -> void:
         return
     # The lower links and a blade on them are in the way of the drawbar.
     if rear_blade != null and rear_blade.coupled:
-        trailer.hitched = hitch_coupler.is_coupled()
+        _set_hitched()
         return
-    hitch_coupler.update_capture(tractor.to_global(TRACTOR_HITCH_LOCAL), tractor,
-        [{"body":trailer,"point":trailer.to_global(trailer.HITCH_POINT)}])
-    trailer.hitched = hitch_coupler.is_coupled()
+    var rings := [{"body":trailer,"point":trailer.to_global(trailer.HITCH_POINT)}]
+    if tipper != null:
+        rings.append({"body":tipper,"point":tipper.to_global(tipper.hitch_point)})
+    hitch_coupler.update_capture(tractor.to_global(TRACTOR_HITCH_LOCAL), tractor, rings)
+    _set_hitched()
+
+func _set_hitched() -> void:
+    var on: Node = hitch_coupler.partner if hitch_coupler.is_coupled() else null
+    trailer.hitched = on == trailer
+    if tipper != null:
+        tipper.hitched = on == tipper
+
+# The trailer N/B work and the HUD reports: the one on the ball, or the farm
+# trailer when neither is.
+func _towed() -> Node:
+    if tipper != null and hitch_coupler != null and hitch_coupler.is_coupled() \
+            and hitch_coupler.partner == tipper:
+        return tipper
+    return trailer
 
 func _resettable_bodies() -> Array[RigidBody3D]:
     var bodies: Array[RigidBody3D] = []
     for body in [tractor, trailer, trailer.tray, trailer.tailgate, rear_blade,
+            tipper, tipper.tray if tipper != null else null,
             digger.undercarriage,
             digger.upper, digger.king_post, digger.boom, digger.stick,
             digger.bucket, digger.dozer_blade]:
@@ -2093,6 +2334,11 @@ func reset_machines() -> String:
             if held > 0.0:
                 earth.discharge_container(trailer_bin,
                     trailer.tray.to_global(Vector3(0, 0.45, -1.0)), Vector3.DOWN, held)
+        if tipper_bin >= 0:
+            var in_bin: float = earth.container_volume_m3(tipper_bin)
+            if in_bin > 0.0:
+                earth.discharge_container(tipper_bin,
+                    tipper.to_global(Vector3(1.8, 0.4, 0.0)), Vector3.DOWN, in_bin)
     for body in start_state:
         if not is_instance_valid(body):
             continue
@@ -2104,6 +2350,8 @@ func reset_machines() -> String:
     digger.forget_motion_history()
     digger.slew_target_rad = 0.0
     trailer.tip_target = start_tip
+    if tipper != null:
+        tipper.tip_target = 0.0
     previous_bucket_lip_valid = false
     soil_settle_ticks = SOIL_RESTORE_TICK_CAP
     previous_blade_edge_valid = false

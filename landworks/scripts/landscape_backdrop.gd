@@ -16,6 +16,16 @@ static func make_sky() -> Sky:
     shader.code = """
 shader_type sky;
 uniform sampler2D panorama : source_color, filter_linear_mipmap, repeat_disable;
+// The weather (weather.gd): a low grey ceiling over the painted sky, and
+// the flash of lightning in it.
+uniform float overcast = 0.0;
+uniform float flash = 0.0;
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+        mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
 void sky() {
     vec2 uv = SKY_COORDS;
     uv.y *= 0.88;
@@ -29,6 +39,14 @@ void sky() {
     vec3 zenith = texture(panorama,vec2(0.5,0.02)).rgb;
     painted = mix(zenith,painted,smoothstep(0.0,0.08,uv.y));
     COLOR = mix(painted,vec3(0.24,0.27,0.13),smoothstep(0.90,1.0,uv.y));
+    if (overcast > 0.001) {
+        vec2 q = EYEDIR.xz / max(EYEDIR.y + 0.12, 0.06) * 1.4 + vec2(TIME * 0.010, TIME * 0.004);
+        float cl = vnoise(q) * 0.55 + vnoise(q * 2.3 + 4.1) * 0.30 + vnoise(q * 5.1) * 0.15;
+        vec3 grey = mix(vec3(0.46, 0.49, 0.53), vec3(0.72, 0.74, 0.76), cl);
+        grey = mix(grey, vec3(0.70, 0.72, 0.73), smoothstep(0.25, -0.05, EYEDIR.y));
+        COLOR = mix(COLOR, grey, clamp(overcast, 0.0, 1.0) * 0.92);
+        COLOR += flash * vec3(0.55, 0.57, 0.65) * smoothstep(-0.1, 0.5, EYEDIR.y) * (0.5 + cl);
+    }
 }
 """
     var material := ShaderMaterial.new()
@@ -102,9 +120,11 @@ func _add_transition() -> void:
         var a: Vector2 = corners[side]
         var b: Vector2 = corners[(side+1)%4]
         # Starts well below the ground: at -0.01 it stood 2 cm proud of the
-        # world's edge where that is flat, a dark strip along the seam.
-        var points := [Vector3(a.x*70,-0.6,a.y*70),
-            Vector3(b.x*70,-0.6,b.y*70),
+        # world's edge where that is flat, a dark strip along the seam, and
+        # at -0.6 it showed as a flat sheet over the creek where the creek's
+        # bed (1.2 m down) crosses the edge.
+        var points := [Vector3(a.x*70,-2.5,a.y*70),
+            Vector3(b.x*70,-2.5,b.y*70),
             Vector3(b.x*1800,-100,b.y*1800),
             Vector3(a.x*1800,-100,a.y*1800)]
         for index in [0,1,2,0,2,3]:

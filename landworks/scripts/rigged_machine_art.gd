@@ -703,9 +703,9 @@ static var _soil_paint_cache: Dictionary = {}
 # and the first attempt used the terrain tints directly - the result was a
 # black panel that read as a hole in the bucket rather than as soil in it.
 const SOIL_TINT := {
-	"topsoil": Color("#7a6744"),
-	"clay": Color("#99714a"),
-	"gravel": Color("#aca391"),
+	"topsoil": Color("#5e4a32"),
+	"clay": Color("#8f5434"),
+	"gravel": Color("#8f7558"),
 	"rock": Color("#8b867f"),
 }
 
@@ -717,76 +717,116 @@ const SOIL_TINT := {
 # and wants its corners.
 static func _heap_mesh(level: int, span: Vector2 = FILL_SPAN,
 		depth: float = 0.36, floor_y: float = -0.26, oval: bool = true,
-		crown_scale: float = 0.12) -> ArrayMesh:
-	var key := "%d|%.2f|%.2f|%.2f|%.2f|%s" % [level, span.x, span.y, depth,
-		floor_y, oval]
+		crown_scale: float = 0.46) -> ArrayMesh:
+	var key := "%d|%.2f|%.2f|%.2f|%.2f|%s|%.2f" % [level, span.x, span.y, depth,
+		floor_y, oval, crown_scale]
 	if _heap_cache.has(key):
 		return _heap_cache[key]
 	var fill: float = float(level) / float(FILL_STEPS)
-	# The load sits on the bucket floor and crowns in the middle. At a light
-	# load the crown is almost nothing - a shovelful lies flat - and at a full
-	# one it stands proud of the rim, which is what a heaped bucket looks like
-	# from the cab.
+	# The load sits in the bowl and heaps in the middle: a shovelful lies
+	# flat, a full bucket stands well proud of the rim. It used to be a flat
+	# plate with every normal pointing up, which took no light and read as a
+	# pane of brown glass laid across the bucket.
 	var bed: float = depth * fill
 	var crown: float = crown_scale * fill * fill
-	var across := 9
-	var points := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
+	var across := 15
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var top := PackedVector3Array()
+	var low := PackedVector3Array()
 	for row in range(across):
 		for column in range(across):
 			var u: float = float(column) / float(across - 1) - 0.5
 			var v: float = float(row) / float(across - 1) - 0.5
-			# Pull the corners in so the load is an oval sitting in a curved
-			# bucket rather than a rectangle wedged into one. The grid stays
-			# square so the indexing below is unchanged; only the positions
-			# move.
+			# Corners pulled in, so the load is an oval in a curved bucket.
 			var reach: float = sqrt(u * u + v * v) * 2.0
 			if oval and reach > 1.0:
 				u /= reach
 				v /= reach
 			var away: float = minf(1.0, sqrt(u * u + v * v) * 2.0)
 			var lift: float = crown * maxf(0.0, 1.0 - away * away)
-			# Spoil slumps towards the open end of the bucket rather than
-			# sitting level.
+			# Clods, fixed per spot so the load does not boil as it changes.
+			var clod: float = sin(u * 23.0 + v * 7.0) * sin(v * 19.0 - u * 5.0)
+			lift += (0.02 + 0.05 * fill) * clod * (1.0 - away * 0.6)
+			# Thinning to the rim, so it meets the steel rather than standing
+			# off it as a slab edge.
+			var edge: float = clampf((1.0 - away) / 0.18, 0.0, 1.0)
 			var slump: float = 0.035 * fill * v
-			points.append(Vector3(u * span.x,
-				floor_y + bed + lift - slump, v * span.y))
-			normals.append(Vector3.UP)
+			var surface: float = floor_y + (bed + lift) * (0.35 + 0.65 * edge) - slump
+			var dish: float = 0.03 * maxf(0.0, 1.0 - away)
+			top.append(Vector3(u * span.x, maxf(surface, floor_y - dish + 0.004), v * span.y))
+			low.append(Vector3(u * span.x, floor_y - dish, v * span.y))
 	for row in range(across - 1):
 		for column in range(across - 1):
 			var a: int = row * across + column
-			var b: int = a + 1
-			var c: int = a + across
-			var d: int = c + 1
-			indices.append_array(PackedInt32Array([a, c, b, b, c, d]))
-	# Skirt the heap down to the bucket floor so it is a body and not a sheet.
-	var rim := points.size()
-	for row in range(across):
-		for column in range(across):
-			var at: Vector3 = points[row * across + column]
-			var u: float = float(column) / float(across - 1) - 0.5
-			var v: float = float(row) / float(across - 1) - 0.5
-			# The underside follows the bucket floor, dishing slightly so the
-			# load sits in the bowl instead of on a flat plate.
-			var dish: float = 0.03 * maxf(0.0,
-				1.0 - minf(1.0, sqrt(u * u + v * v) * 2.0))
-			points.append(Vector3(at.x, floor_y - dish, at.z))
-			normals.append(Vector3.DOWN)
-	for row in range(across - 1):
-		for column in range(across - 1):
-			var a: int = rim + row * across + column
-			var b: int = a + 1
-			var c: int = a + across
-			var d: int = c + 1
-			indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			for k in [a, a + 1, a + across, a + 1, a + across + 1, a + across]:
+				st.set_uv(Vector2(top[k].x, top[k].z))
+				st.add_vertex(top[k])
+			for k in [a, a + across, a + 1, a + 1, a + across, a + across + 1]:
+				st.set_uv(Vector2(low[k].x, low[k].z))
+				st.add_vertex(low[k])
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	_heap_cache[key] = mesh
+	return mesh
+
+# A load of dirt in the tray: one heap where the bucket tipped, spreading to
+# the boards as it grows and standing proud of them when full, with clods in
+# it. The old load was a flat slab with every normal pointing up, so it took
+# no shading at all and read as a painted floor - an empty trailer.
+static func _tray_heap_mesh(level: int) -> ArrayMesh:
+	var key := "tray|%d" % level
+	if _heap_cache.has(key):
+		return _heap_cache[key]
+	var fill: float = float(level) / float(FILL_STEPS)
+	var half := TRAY_FILL_SPAN * 0.5
+	var floor_y := 0.06
+	var target_m3: float = fill * TRAY_FILL_SPAN.x * TRAY_FILL_SPAN.y * TRAY_FILL_DEPTH
+	var columns := 17
+	var rows := 27
+	# Shape before scale: a cone of spoil at its angle of repose, wider as
+	# the load grows, clipped by the boards. Its height is then scaled until
+	# it holds the volume, so the picture and the ledger agree.
+	var reach: float = lerpf(0.55, 1.5, sqrt(fill))
+	var shape := PackedFloat32Array()
+	shape.resize(columns * rows)
+	var cell_area: float = (TRAY_FILL_SPAN.x / float(columns - 1)) * (TRAY_FILL_SPAN.y / float(rows - 1))
+	var raw_volume := 0.0
+	for r in range(rows):
+		for c in range(columns):
+			var x: float = (float(c) / float(columns - 1) - 0.5) * TRAY_FILL_SPAN.x
+			var z: float = (float(r) / float(rows - 1) - 0.5) * TRAY_FILL_SPAN.y
+			var d: float = Vector2(x / 0.75, z / 1.0).length()
+			var h: float = maxf(0.0, 1.0 - d / reach)
+			h = h * h * (3.0 - 2.0 * h)
+			# Clods: a few overlapping bumps, fixed per spot so the heap does
+			# not shimmer as it grows.
+			var lump: float = 0.5 + 0.5 * sin(x * 13.1 + z * 4.7) * sin(z * 11.3 - x * 3.1)
+			h *= 0.86 + 0.28 * lump
+			# Pinned to the floor along the boards.
+			var edge: float = minf(half.x - absf(x), half.y - absf(z))
+			h *= clampf(edge / 0.07 + 0.25, 0.25, 1.0)
+			shape[r * columns + c] = h
+			raw_volume += h * cell_area
+	var scale_h: float = target_m3 / maxf(raw_volume, 1e-5)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var top := PackedVector3Array()
+	for r in range(rows):
+		for c in range(columns):
+			var x: float = (float(c) / float(columns - 1) - 0.5) * TRAY_FILL_SPAN.x
+			var z: float = (float(r) / float(rows - 1) - 0.5) * TRAY_FILL_SPAN.y
+			top.append(Vector3(x, floor_y + minf(shape[r * columns + c] * scale_h, 0.80), z))
+	for r in range(rows - 1):
+		for c in range(columns - 1):
+			var a: int = r * columns + c
+			for i in [a, a + 1, a + columns, a + 1, a + columns + 1, a + columns]:
+				st.set_uv(Vector2(top[i].x, top[i].z))
+				st.add_vertex(top[i])
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
 	_heap_cache[key] = mesh
 	return mesh
 
@@ -814,8 +854,8 @@ static func _soil_paint(kind: String) -> StandardMaterial3D:
 	# a slab of white rather than as dirt. Keeping the top of the ramp below
 	# one darkens it into the tray instead.
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.52, 0.52, 0.52))
-	ramp.set_color(1, Color(0.86, 0.86, 0.86))
+	ramp.set_color(0, Color(0.42, 0.40, 0.38))
+	ramp.set_color(1, Color(0.80, 0.78, 0.74))
 	grain.color_ramp = ramp
 	material.albedo_texture = grain
 	material.uv1_triplanar = true
@@ -863,8 +903,7 @@ func update_tray_fill(volume_m3: float, capacity_m3: float,
 	tray_load.visible = level > 0
 	if level == 0:
 		return
-	tray_load.mesh = _heap_mesh(level, TRAY_FILL_SPAN, TRAY_FILL_DEPTH,
-		0.06, false, 0.10)
+	tray_load.mesh = _tray_heap_mesh(level)
 	tray_load.material_override = _soil_paint(soil_type)
 
 # The bucket's heaped capacity, for callers that do not pass one. It must

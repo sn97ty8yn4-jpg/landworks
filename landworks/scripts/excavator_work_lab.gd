@@ -593,7 +593,11 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
                     and contact_supports[patch] == ground_model.get_node_or_null("MutableSoilCollider"):
                 patch_mu *= float(ground_model.call("track_grip_factor",
                     contact_points[patch]))
-            var per_patch_mu_n := patch_mu * side_normal_n / 2.0
+            # The side's weight is shared by the patches actually touching.
+            # With the front lifted on the boom the rear patch carries all
+            # of it, and halving its grip anyway left the machine balanced on
+            # two patches with a quarter of its traction.
+            var per_patch_mu_n := patch_mu * side_normal_n / float(contacts)
             var arm: Vector3 = basis * local
             var point_velocity: Vector3 = undercarriage.linear_velocity + undercarriage.angular_velocity.cross(arm)
             var longitudinal_mps := point_velocity.dot(forward)
@@ -668,12 +672,29 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             # dashpot is soft on purpose: that is the creep the clay/hardpack
             # contrast is measured from. A threshold above it cannot reach it,
             # and one below it would destroy the contrast. Do not add one.
-            var braked: bool = absf(requested) < 0.02 and not working_hydraulics
+            # Up on its rear patches (front lifted on the boom), the travel
+            # brakes hold whatever the arm is doing. Releasing them while a
+            # service moved is what the clay creep gates are calibrated on,
+            # and it is right on four patches; on one patch a side it let a
+            # slew spin the whole machine about the bucket - measured 170
+            # degrees and 7.5 m at 3.8 m/s with the front up.
+            var standing_on_rear: bool = contacts < 2
+            # The "stop it in one tick" demands below are sized on the whole
+            # machine's mass. Pivoting on two patches about a planted bucket,
+            # far less mass sits behind each patch, so a one-tick arrest
+            # overshoots every tick and rings up into a spin - the slide
+            # "like on ice". Arrested over a few ticks instead.
+            var rear_gain: float = 0.3 if standing_on_rear else 1.0
+            var braked: bool = absf(requested) < 0.02 and (not working_hydraulics or standing_on_rear)
             var drive_n: float
             if braked:
+                # A locked track standing alone holds to its grip, not to the
+                # brake figure: on the rear patches the 20 kN cap saturated on
+                # both sides while a slew yawed the machine at 1.7 rad/s.
+                var brake_cap: float = per_patch_mu_n if standing_on_rear else TRACK_BRAKE_N
                 drive_n = clampf(slip * patch_mass * float(
-                    Engine.physics_ticks_per_second),
-                    -TRACK_BRAKE_N, TRACK_BRAKE_N)
+                    Engine.physics_ticks_per_second) * rear_gain,
+                    -maxf(brake_cap, TRACK_BRAKE_N), maxf(brake_cap, TRACK_BRAKE_N))
                 drive_n = clampf(drive_n, -per_patch_mu_n, per_patch_mu_n)
             else:
                 drive_n = clampf(
@@ -695,8 +716,11 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             # the whole friction circle sideways and left nothing to drive
             # with, and the machine could no longer neutral-turn at all.
             var arrest_n: float = lateral_mps * (TRACK_MACHINE_MASS_KG
-                / float(contacts * 2)) * float(Engine.physics_ticks_per_second)
-            var lateral_budget := per_patch_mu_n * LATERAL_GRIP_FRACTION
+                / float(contacts * 2)) * float(Engine.physics_ticks_per_second) * rear_gain
+            # A braked track standing alone is not pivoting, so the whole of
+            # its grip resists sliding sideways. The reduced fraction is
+            # what lets a machine on four patches neutral-turn.
+            var lateral_budget := per_patch_mu_n * (1.0 if (braked and standing_on_rear) else LATERAL_GRIP_FRACTION)
             var lateral_n := -clampf(maxf(absf(arrest_n),
                 absf(lateral_mps) * TRACK_LATERAL_SKID_N_PER_MPS),
                 0.0, lateral_budget) * signf(lateral_mps)

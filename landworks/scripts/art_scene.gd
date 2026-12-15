@@ -46,9 +46,11 @@ func _ready() -> void:
     var backdrop: Node3D = BACKDROP.new()
     backdrop.name = "OriginalIllustratedLandscape"
     add_child(backdrop)
-    _farm_buildings()
-    _wooden_fence()
-    _digging_site_details()
+    # The drawn weatherboard barn and the survey stakes are gone: the
+    # supplied shed precincts are the farm buildings now, and the jobs set
+    # out their own pegs.
+    # The old drawn-only fences at x = +/-47 are gone: the countryside's own
+    # yard fence (solid, at +/-48) replaced them, and they doubled it.
     print("LANDWORKS_ART_READY terrain=mutable_full_world grass=terrain_mesh scenery=", scenery_count)
 
 func _init_palette() -> void:
@@ -320,17 +322,6 @@ func _farm_buildings() -> void:
         _pole(b,Vector3(x,4.9,-4.03),
             Vector3(x+0.15,3.2-float(n%3)*0.16,-4.09),
             0.017,_p("leaf"))
-
-func _wooden_fence() -> void:
-    for side in [-1.0,1.0]:
-        for i in range(17):
-            var x: float = float(side) * 47.0
-            var z := -43.0 + float(i) * 5.2
-            _box(self, Vector3(0.19,1.52,0.19),Vector3(x,0.78,z),_p("timber"))
-            if i<16:
-                for y in [0.58,1.17]:
-                    _box(self,Vector3(0.13,0.12,5.22),
-                        Vector3(x, y,z+2.6),_p("earth_light"))
 
 func _make_trees() -> void:
     for i in range(30):

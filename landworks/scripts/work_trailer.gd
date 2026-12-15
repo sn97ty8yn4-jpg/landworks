@@ -82,6 +82,15 @@ var wheel_visuals: Array[Node3D] = []
 # wheel visuals at the measured contact for exactly this reason; the trailer
 # never did.
 var wheel_mounts: Array[Vector3] = []
+# The geometry the running gear works from. The defaults are this trailer's
+# own; the rollover tipper (rollover_trailer.gd) sets its own.
+var half_track := HALF_TRACK
+var axle_z := 0.0
+var hitch_point := HITCH_POINT
+var tip_limit_rad := TIP_LIMIT_RAD
+var tip_rate := 0.32
+var spring_n_per_m := 62000.0
+var damper_ns_per_m := 7400.0
 var last_contact_count := 0
 var tray: RigidBody3D
 var tray_joint: HingeJoint3D
@@ -300,7 +309,21 @@ func tip_angle_rad() -> float:
 	return atan2(current.cross(reference).dot(axis), current.dot(reference))
 
 func command_tip(direction: float, delta: float) -> void:
-	tip_target = clampf(tip_target + direction * delta * 0.32, 0.0, TIP_LIMIT_RAD)
+	tip_target = clampf(tip_target + direction * delta * tip_rate, 0.0, tip_limit_rad)
+
+# Where and how fast the load leaves when tipped. Spoil leaves over the
+# tailgate, at the rear sill, once the bin is a third of the way up.
+func discharge_point() -> Vector3:
+	return tray.to_global(Vector3(0, 0.12, 0.12))
+
+func discharge_direction() -> Vector3:
+	return (tray.global_basis.z - Vector3.UP * 0.35).normalized()
+
+func discharge_rate() -> float:
+	var tip := tip_angle_rad()
+	if tip < 0.30:
+		return 0.0
+	return 0.16 * clampf((tip - 0.30) / 0.45, 0.0, 1.0)
 
 func _physics_process(delta: float) -> void:
 	if is_instance_valid(tray_joint):
@@ -321,8 +344,8 @@ func _physics_process(delta: float) -> void:
 	var forward := -global_transform.basis.z
 	var sideways := global_transform.basis.x
 	for i in range(2):
-		var side := -HALF_TRACK if i == 0 else HALF_TRACK
-		var local_contact := Vector3(side, WHEEL_RADIUS, 0)
+		var side := -half_track if i == 0 else half_track
+		var local_contact := Vector3(side, wheel_radius, axle_z)
 		var world_origin := to_global(local_contact)
 		var query := PhysicsRayQueryParameters3D.create(world_origin,
 			world_origin + Vector3.DOWN * (wheel_radius + wheel_travel + 0.15))
@@ -341,7 +364,7 @@ func _physics_process(delta: float) -> void:
 		var point_velocity := linear_velocity + angular_velocity.cross(point_offset)
 		var vertical_speed := point_velocity.dot(Vector3.UP)
 		# Carrying the tray and its load on the same axle needs more spring.
-		var spring_force := maxf(0.0, 62000.0 * compression - 7400.0 * vertical_speed)
+		var spring_force := maxf(0.0, spring_n_per_m * compression - damper_ns_per_m * vertical_speed)
 		var friction_cap := spring_force * tyre_mu
 		var sideways_speed := point_velocity.dot(sideways)
 		var longitudinal_speed := point_velocity.dot(forward)

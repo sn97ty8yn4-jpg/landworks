@@ -90,9 +90,14 @@ func _run() -> void:
 	var stats: Dictionary = country.stats
 	print("COUNTRYSIDE built_ms=", built_ms, " stats=", stats)
 	check(int(stats["buildings"]) >= 10, "Too few buildings: %d" % stats["buildings"])
-	check(int(stats["trees"]) >= 1500, "Too few trees: %d" % stats["trees"])
-	check(int(stats["fence_parts"]) >= 3000, "Too few fence parts: %d" % stats["fence_parts"])
-	check(int(stats["rocks"]) >= 100, "Too few granite boulders: %d" % stats["rocks"])
+	# Supplied models (assets/nature) stand in for drawn fence parts, so
+	# the fences are measured by length; the far timbered ranges went back
+	# to the painted panorama, so the trees are those of the near country.
+	check(int(stats["trees"]) >= 600, "Too few trees: %d" % stats["trees"])
+	check(float(stats["fence_m"]) >= 3000.0, "Too little fence: %d m" % int(stats["fence_m"]))
+	# The drawn granite outcrops were removed with the other drawn props.
+	check(int(stats["rocks"]) == 0, "Drawn boulders are back: %d" % stats["rocks"])
+	check(int(stats.get("model_sheds", 0)) >= 7, "The supplied shed is not standing in for the drawn ones: %d" % int(stats.get("model_sheds", 0)))
 	check(float(stats["solid_fence_m"]) > 150.0, "Too little solid fence inside the world: %.0f m" % stats["solid_fence_m"])
 	check(int(stats["solid_trees"]) >= 3, "No solid trees in the paddocks")
 	check(world.get_node_or_null("Countryside/FarmShed") != null, "The farm shed is missing")

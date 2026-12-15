@@ -109,7 +109,8 @@ func _capture(sandbox: Node3D) -> void:
         for view in [["landworks_countryside_shed.png", Vector3(-8.5, 2.4, 4.5), Vector3(-17.0, 1.6, 19.0)],
                 ["landworks_countryside_south.png", Vector3(4.0, 7.0, 30.0), Vector3(-6.0, 1.0, 95.0)],
                 ["landworks_countryside_north.png", Vector3(12.0, 11.0, -40.0), Vector3(-45.0, 9.0, -125.0)],
-                ["landworks_countryside_river.png", Vector3(66.0, 6.0, 8.0), Vector3(135.0, 2.0, -20.0)]]:
+                ["landworks_countryside_river.png", Vector3(66.0, 6.0, 8.0), Vector3(135.0, 2.0, -20.0)],
+                ["landworks_creek.png", Vector3(44.0, 4.2, 2.0), Vector3(62.0, -0.4, 28.0)]]:
             sandbox.camera.global_position = view[1]
             sandbox.camera.look_at(view[2], Vector3.UP)
             for frame in range(20): await process_frame
@@ -117,4 +118,15 @@ func _capture(sandbox: Node3D) -> void:
             var country_shot: String = output.path_join(view[0])
             root.get_texture().get_image().save_png(country_shot)
             print("RENDERED_FRAME_OK ", country_shot)
+        # The same creek in a storm.
+        sandbox.weather.set_state(sandbox.weather.STORM)
+        for n in 90:
+            sandbox.weather.step(1.0)
+        sandbox.camera.global_position = Vector3(44.0, 4.2, 2.0)
+        sandbox.camera.look_at(Vector3(62.0, -0.4, 28.0), Vector3.UP)
+        for frame in range(40): await process_frame
+        await RenderingServer.frame_post_draw
+        var storm_shot: String = output.path_join("landworks_storm.png")
+        root.get_texture().get_image().save_png(storm_shot)
+        print("RENDERED_FRAME_OK ", storm_shot)
     quit(0)

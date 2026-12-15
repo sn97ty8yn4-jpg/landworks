@@ -8,7 +8,7 @@ pin-joint hitch to a 400 kg loaded single-axle trailer; and the KX080-inspired
 slew joint, four contact-patch tracked-traction proxy, and flow-limited
 hydraulic model** already tested in CI.
 
-The old yard remains accessible with F12. The independent 13 field-trial
+The independent 13 field-trial
 scenes remain in the repo and execute on every CI push.
 
 ## Controls

@@ -4,6 +4,8 @@
 extends "res://landworks/scripts/excavator_work_lab.gd"
 
 const INPUTS = preload("res://landworks/scripts/machine_input.gd")
+const TRAM_MPS := 1.25
+const TRAM_MAX_MPS := 1.39
 const BUCKET_LIFT_EYE := Vector3(0.0, 0.22, -0.30)
 
 var operated := false
@@ -32,6 +34,10 @@ var blade_cutting_edge_y := 0.0
 # Set by the sandbox: true while the operator is seated, so the arrow keys
 # steer the head in the cab instead of driving the tracks and blade.
 var arrows_look := false
+# The auger on the arm in the bucket's place (auger_tool.gd): the bucket
+# service then spins it rather than curling the bucket.
+var auger_mode := false
+var auger_cmd := 0.0
 
 func _drive_hydraulics(delta: float) -> void:
     if hydraulics_enabled:
@@ -436,6 +442,11 @@ func _physics_process(delta: float) -> void:
     # control that works it — keypad 4, P, and the pad stick pushed left — is
     # labelled as curling. Without this the bucket dumped when asked to curl,
     # which is the other half of the bucket reading as inverted in play.
+    if auger_mode:
+        auger_cmd = bucket_cmd
+        bucket_cmd = 0.0
+    else:
+        auger_cmd = 0.0
     _advance_target("bucket", -bucket_cmd * delta * 1.00)
     _advance_target("blade", blade_cmd * delta * 0.30)
     _advance_target("offset", offset_cmd * delta * 0.35)
@@ -461,8 +472,11 @@ func _physics_process(delta: float) -> void:
             _relative_slew_rad() + signf(lead) * SLEW_MAX_LEAD, -PI, PI)
     total_slew_command_deg = rad_to_deg(slew_target_rad)
     _control_slew(slew_target_rad)
-    var left_speed := clampf((travel - turn) * 0.70, -0.80, 0.80)
-    var right_speed := clampf((travel + turn) * 0.70, -0.80, 0.80)
+    # Tramming. Full lever was 0.70 m/s (2.5 km/h), slower than the real
+    # machine's low range; it now runs at TRAM_MPS, 4.5 km/h, near the
+    # KX080's 5 km/h high range, capped at TRAM_MAX_MPS.
+    var left_speed := clampf((travel - turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS)
+    var right_speed := clampf((travel + turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS)
     _drive_tracks(left_speed, right_speed)
     cab_commands = {"boom":boom_cmd,"stick":stick_cmd,"bucket":bucket_cmd,
-        "slew":slew_cmd,"left_track":left_speed/0.8,"right_track":right_speed/0.8}
+        "slew":slew_cmd,"left_track":left_speed/TRAM_MAX_MPS,"right_track":right_speed/TRAM_MAX_MPS}

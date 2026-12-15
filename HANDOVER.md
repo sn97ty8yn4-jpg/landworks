@@ -8,6 +8,281 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-15 (5) — denser gums, excavator export
+
+- **Gums** (`assets/nature/models.json` "gum"): darker leaf grade `#4f7834`,
+  bark `#a39a8a`. The canopy is thickened with turned, shrunk copies of the
+  leaf surfaces (`canopy`: 2 copies on the full model, `lod_copies` 4 on the
+  far LOD, whose own crown is thin). `model_library.gd` applies it.
+- The drawn jacaranda and wattle shrubs are gone; those spots are now gums
+  (`countryside.gd`). The fog density is 0.0005, down from 0.0011, so the
+  middle-distance timber stays green; the backdrop draws the blue ranges.
+- **Excavator export**: `tools/export_excavator.gd` writes
+  `exports/kx080_excavator/`. That is `parameters.json` (bodies, shapes,
+  joints, controller hinges, every constant and variable of the script
+  chain, the rig binding and the source GLB's node tree) plus
+  `kx080_as_built.glb`. The folder also has copies of the source GLBs and a
+  README covering frames, units, the control path and which tests gate each
+  parameter. `exports/.gdignore` stops Godot importing it. Rerun the tool
+  after any machine change.
+- Still open: with the bucket planted and the front lifted, the machine
+  slides about 1.1 m (33° of yaw with slew held). The cause is the track
+  contact forces.
+
+## Update 2026-12-15 (4) — water against things, the fenced edge, tones, props, the auger
+
+**Water banks up against what stands in it** (water.gd, "things in the
+way"). Blocks, crates, the new logs, rocks and culverts (`water.loose` is
+the world's `props`, read as it grows), and the buildings, tanks and trunks
+in the world (`add_obstacle`) stand on the bed wherever they cover half a
+0.9 m cell, raising it to their top. Water coming at one stops, banks up
+and finds its way round or over; water a block is set down in stands on it
+and runs off, so nothing is made or lost. Anything under 0.35 m across - a
+post, a wire, a culvert's wall - lets water by, so a culvert laid in the
+creek carries it through its bore. Where water strikes one the surface is
+drawn heaped by the velocity head (v^2/2g, doubled) and frothed. Rain is
+routed on the soil itself, so gaps between blocks are not holes.
+water_smoke 1b: a wall across the creek banks it up 0.24 m in two minutes
+(the creek's 0.6 m3/s filling the reach behind it), nothing past it, the
+books balanced, and it drains back when lifted.
+
+**The world's edge is fenced** (countryside.gd, "the world's edge"):
+post-and-rail, solid, 0.8 m in from the edge, with four gateways (south on
+the farm track, west and east on the yard's gate line, north) whose gates
+stand open. Out of each runs a lane: real ground (a trimesh collider on the
+country's own surface) 6.8 m wide, fenced both sides, gravelled with the
+pack's clay-gravel tile, out to 90 m or the river, a shut gate at its end.
+
+**Tones graded to the painted backdrop.** The panorama's pastures sample
+at #7e7544-#a18b42; the meadow was lime. meadow_sun/cool, the paddock
+palette and the river flats moved to golden-olive; saturation 1.16 -> 1.02,
+contrast 1.12 -> 1.06. The ground pack's kikuyu tile is in the grass and
+its clay-gravel tile in bare soil, as light and shade only (2 m mirrored
+repeats, faded out past 25-70 m); `ground_textures.gd` loads the PNGs at
+run time (halved to 627 px). The two overlays (sparse kikuyu, dry grass)
+are copied in but not yet placed.
+
+**Working props** (assets/working): three gum logs, four river rocks and
+two socketed culverts loose on the creek's west bank upstream, liftable
+like any prop, collision as the pack gives it (capsule, ball, sixteen
+wedges round an open bore). The rollover tipper is parked beside the shed
+as a solid prop; it is not the working trailer (see below).
+
+**The post-hole auger** (auger_tool.gd, assets/auger). M swaps it with the
+bucket: the bucket curls in and is hidden, untouched; the auger hangs plumb
+from the bucket pin. The bucket service spins it (curl digs, dump
+reverses). Turning, it bores at its flight pitch times its speed (~0.26
+m/s at 55 rpm) to 1.8 m; the columns within 0.33 m of its axis come down to
+the pilot. Spoil rides the flights (0.1 m3), any more spills at the collar,
+and spun clear of the hole the flights fling it as a ring 0.5-1.1 m out:
+the hole's volume is the ring's. Pushed past what it has bored, or not
+turning, the ground pushes back on the stick (600 kN/m, capped 60 kN).
+auger_smoke checks all of it, and that lowering it on the boom bores.
+
+**The rollover tipper is a second working trailer** (rollover_trailer.gd).
+It parks beside the shed on its jockey stand; reverse the tractor's ball
+under its ring and it couples like the farm trailer (the hitch takes
+whichever ring is nearest). N/B then work the trailer on the ball: this
+one's bin, hung in its bearings 1.18 m up, rolls rearward to 90 degrees and
+empties out of its open top over the angled face (from 57 degrees, 0.3
+m3/s). It shares the farm trailer's running gear - work_trailer.gd now
+takes its track, axle, hitch, tip limit and spring from vars, defaults
+unchanged - and has its own soil container (1.1 m3), load drawn in the bin,
+and HUD line. The farm trailer is unchanged. tipper_smoke: parks, couples,
+tows 10.6 m, holds 0.695 of 0.7 m3 poured in, rolls to 90.1 degrees, empties
+behind, mass drift 0 kg, comes back down.
+
+The auger bores through the soil ledger (columns split into a store the
+ledger counts) and flings its spoil as loose soil, which bulks ~12%.
+
+**Excavator tramming** is 1.25 m/s (4.5 km/h) at full lever, capped 1.39
+m/s (5 km/h), was 0.70/0.80 - about the KX080's high range.
+
+**Drawn props removed.** The kangaroo herds are gone (animals.gd HERDS;
+water_smoke now wants none). The drawn weatherboard barn and the yard's
+survey stakes (art_scene.gd) are gone. The drawn hay barns are the supplied
+shed precinct now (hay_barn calls shed_precinct first, as iron_shed does),
+the drawn rain tanks are the supplied rain_tank, and the drawn granite
+outcrops are gone (countryside_smoke wants none, and 7+ supplied sheds).
+The homesteads stay drawn: no house model has been supplied.
+
+**Graded further toward the painted backdrop.** Meadow cool/sun
+(0.24,0.32,0.13)/(0.66,0.59,0.26) with the green dominant; grass blades
+green with one in three straw-gold; paddocks green-gold rather than pale
+straw (#7c8a3c..#b3a14e). model_library takes a per-slot colour grade from
+models.json ("grade": material-name-part -> multiplier); the gums' leaves are
+graded to the painting's dark olive (#6f8a52) and their bark toned down.
+
+**Fix: a gum log fell through the ground** over and over. Logs 1.1 m apart
+at different yaws crossed each other at spawn, and the solver pushed one
+down through the heightfield. They now lie parallel, 0.65 m apart.
+
+**Running Angus** (assets/nature/angus_animated.glb, the Running Angus
+pack's 23-bone heifer with Idle/Walk/Run/Graze/Alert). A rigged file whose
+name has "animat" in it is used alone; the standing/grazing poses stay as
+the fallback. Clips loop, are chosen by speed and state (watch -> Alert),
+and are played at ground speed / the clip's own pace (models.json
+walk_mps 0.66, run_mps 2.35, scaled by the fitted size).
+
+## Update 2026-12-15 (3) — the supplied model packs, painted distance, F12 gone
+
+**Three model packs are in** (`landworks/assets/nature/`, see its README):
+Farm Assets V2 (Angus heifer standing and grazing, river gums mature and
+young with distance meshes, wire span, strainer, end post, gate), the Shed
+Precinct (open-front shed, rain tank, firewood, trough, grass tuft) and the
+Riverbank kit (reeds, rushes, pebbles, cobbles, driftwood, gum roots, leaf
+litter). Loaded at run time by `model_library.gd`; nothing is imported.
+- Cattle: the poses have no rig. An animal shows the grazing mesh head-down
+  (grazing or drinking, standing still), the standing one otherwise, and
+  walks with a whole-body bob and roll (`animals._pose_still_model`).
+- Gums: 63k triangles each, so they go in 40 m patches, each drawing the
+  full tree to 55 m and the pack's 6.5k distance mesh beyond.
+- Fences: each 3 m wire bay is one span model stretched to it and sheared to
+  the ground; a strainer closes each unbroken run; the yard's post-and-rail
+  keeps its drawn rails on the pack's end posts; gates hinge on the model's
+  origin. Solid boxes are unchanged.
+- Sheds: `iron_shed()` builds the precinct layout instead when `shed.glb`
+  is there. It is solid as the pack makes it - back and end walls, bay
+  posts, tank, wood, trough - so the bays can now be driven into.
+- Banks: reeds take the drawn reeds' places; stones, rushes and driftwood
+  gather about them; root fans and litter under the gums on the banks.
+  Visual only.
+
+**The distance is the painted panorama again**, as before the countryside
+work: no 3D timbered ranges (the 2600 far trees are gone) and no grading in
+the sky shader. The modelled country sinks under the backdrop skirt from
+140 to 215 m out, below the painted horizon; trees stop at 140 m.
+countryside_smoke's counts follow: trees >= 600 (746 now) and fences by
+length (>= 3000 m; 4265) since models stand in for the drawn parts.
+
+**F12 to the old yard is gone** from the game, its hint and the docs.
+`test_yard.tscn` itself stays: the labs still go to it.
+
+**Two physics follow-ups to (2).** The bucket's 0.75 ground grip now acts
+only while the machine leans on it (fewer than 4 track contacts): always on,
+it held the bucket in the soil through a curl and buried the shell 205 mm
+(playable_dig_regression allows 60). And the fast pour (1.6 s) runs only
+once the bucket is rolled well over (opening 0.70-0.95 down); barely tipped,
+through a curl, it pours at the old 0.115 m3/s, or each new bite poured
+straight back out under the shell (170 mm). Dig 46 mm; a full bucket still
+empties into the tray in about a second. The drawbar measured 0.14-0.18
+on the snapshot with the always-on grip, 0.24-0.25 now.
+
+## Update 2026-12-15 (2) — loads, the front-lift slide, model slots, light
+
+**The trailer did hold its load; it did not look like it.** A full bucket
+tipped over the tray landed 0.82 of 0.98 m3 in it and none on the ground. The
+load was drawn as a flat slab with every normal pointing up (no shading - it
+read as the floor) and in the near-white "gravel" tint, because
+`container_kind` only answers clay or gravel. Now: `container_display_kind`
+reports the layer most of the load was cut from, and the tray and bucket
+loads are heaps (`_tray_heap_mesh`, `_heap_mesh`) - a cone at its angle of
+repose that widens to the boards and stands proud when full, with clods,
+generated normals, and its height scaled to the ledger's volume. Their
+triangles were first wound inside-out, which showed the white galvanised
+floor through the heap; watch the winding if they are touched.
+
+**Dumping** ran at 0.115 m3/s on the path the game uses (a 1.15 m3 bucket
+took ten seconds). It is `DUMP_RATE_M3S` = a full bucket in 1.6 s, still
+scaled by how far the bucket is rolled over and by clay adhesion.
+
+**The slide with the front lifted.** Reproduced (`scratchpad lift.gd`): boom
+forced down so the machine stands on its rear patches, then slewing - it spun
+170 degrees and slid 7.5 m at 3.8 m/s. Instrumented, the tracks were braking
+at their limit while the machine accelerated: what drove it was the planted
+bucket, whose ground contact (`_apply_uncut_bucket_contact`) resisted sliding
+with only 0.18 x a contact force capped at 28 kN - 5 kN at most - so the
+pivot skated. `BUCKET_GROUND_MU` = 0.75 and a stiffer dashpot: now 0.1 m and
+6 degrees. In the track model (`excavator_work_lab._drive_tracks`), a side on
+a single patch keeps its brakes while the arm works, holds to its full grip
+sideways and gets the whole side's load; those alone did NOT fix it (the
+arrest gain was tried and is in, the brake cap to grip is in).
+
+**Supplied models** (`model_library.gd`, `landworks/assets/nature/README.md`):
+drop angus/hereford/kangaroo/gum/fence_post/fence_rail/fence_picket/gate GLBs
+in that folder and they replace the drawn ones - read at runtime by
+GLTFDocument (no editor import), sized from their own bounds, trees and fence
+parts multimeshed with their own materials, animal clips picked by state.
+Tested with stand-ins built in centimetres; they were removed again. The old
+drawn-only fences at x = +/-47 (`art_scene._wooden_fence`) are gone - they
+doubled the solid yard fence at +/-48.
+
+**Light**, towards the reference paintings: sun lower (31 deg) and warmer,
+sharper shadows, less ambient, more contrast; the yard's gravel layer is a
+warm earth (#8e7458) instead of cream; deeper shade-greens and golden tops in
+the meadow; the sky shader grades the panorama to a deeper blue zenith with
+warm cloud edges.
+
+## Update 2026-12-15 — water, weather, the creek, cattle and kangaroos
+
+**Surface water (`water.gd`, child of the earthworks node).** A virtual-pipes
+shallow-water model on cells two soil cells square (0.9 m, 157x157), stepped
+at 15 Hz (every 8th physics tick) and only over wet cells and their
+neighbours. The bed is the soil's own surface: `earthworks._mark_chunk` sets
+`water_dirty` per chunk and the water re-reads those chunks, so tipping soil
+into water raises it, a bucket under water muddies it, and a trench from the
+creek floods a hole. Every litre is booked (`budget_error_m3()`): creek inflow,
+rain, ground-water seepage in; the south-edge outfall, soaking and dried-up
+films out. Two traps found on the way:
+- a cell holding a film under `WET_M` must not send water anywhere - it can be
+  in the work only as a neighbour, and its dry neighbours are not, so what it
+  sent vanished (the books were out by 2-4 m3);
+- `volume_m3()` must sum every cell, because rain gathers in a low point from
+  its first fraction of a millimetre, before that cell counts as wet.
+Rain is routed down the steepest way (D8) to low points, `_route_runoff()`,
+re-run at most every 4 s while it rains and the ground has changed (about
+50 ms - a small hitch while digging in rain; it could be spread over frames).
+A low point counts as a hole if it is below the ground's own lie
+(`meadow_level`) or has a rim; flat yard keeps its rain. Ground water stands
+2.2 m down in the yard (less after a wet spell), at the creek's level near it;
+a hole dug below it seeps full. Time-lapsed: a storm rains 1.6 mm/s.
+
+**Machines in water.** `add_body()` boxes each machine's collision shapes and
+reaches the box down to the ground (wheels and tracks get wet first). Each
+physics tick: buoyancy and quadratic drag at the four corners, against the
+current, capped at 85% of the machine's weight. Each water step the hulls
+lift the bed under them (`held`), so water is pushed aside - a bow wave
+going in, a trough behind - with nothing made or lost. Spray per machine;
+splash and drip for the bucket and the blade (`watch_point`). Forces only act
+when a machine is wet, so no yard test sees them. Wet ground and standing
+water take a little off `track_grip_factor` (gravel least).
+
+**The creek** is part of the landform (`earthworks.creek_*`, `LANDFORM` 3, so
+old saves are refused once): in from the north edge at x~58, past the east
+yard fence (moved 57 -> 48 to clear it; the gates moved with it), out of the
+south edge and on to the river. Bed 0.6 m deep at the north edge to 1.16 m at
+the south, banks under 11 deg, gravel bed, topsoil banks (strata now follow
+the lie of the land: `_stratum_at(height - rise)`, the same as before in the
+yard and on the hills). Base flow 0.6 m3/s runs ~0.2 m deep at ~0.5 m/s;
+a wet spell brings it to 2.2 m3/s. Past the edge `countryside` draws it on
+(`_creek_ribbon`), takes the hills out of its corridor so it falls steadily,
+and puts reeds and river gums along it (six solid gums in the world). The
+river now uses the same water shader. The backdrop skirt went from -0.6 to
+-2.5: at -0.6 it showed as a flat sheet over the creek bed at the edge.
+
+**Weather (`weather.gd`).** F11 steps fine -> rain -> storm; left alone it
+changes every few minutes (never in tests: `auto` is off headless). Cloud
+leads, rain follows; it drives the env (light, fog, grade), an `overcast`
+sky uniform, the soil shader's `wetness`, rain streaks and splashes round the
+camera, the water (rain, wet spell -> creek flow), the river and creek
+levels outside, lightning and thunder, and synthesised rain sound.
+
+**Animals (`animals.gd`).** 30 cattle (Angus, Hereford by the creek, Murray
+Grey) and 24 eastern greys, drawn from simple parts and posed by script - no
+physics bodies. Cattle graze, wander with the herd, walk to the creek to
+drink, bunch and turn tail in rain, and move off from a machine; roos sit up,
+graze, bound off over fences and look back. Thinking is staggered (every 3rd
+frame, 10th when far) and ground heights cached: 0.7 ms a frame for all of
+them (it was 21 ms reading ground heights three times an animal a frame).
+
+**Tests.** `water_smoke` (new, in the runner): creek steady and balanced, the
+yard dry; a storm fills a dug hole level to 1 mm; ground water fills a deep
+hole; displacement raises a pond without changing its volume; a trench lets
+the creek into a hole; the weather comes and clears; the tractor fords the
+creek (lift ~1.8 kN, drag ~2.3 kN, spray, pushes water) and gets out; no
+animal in the yard; a cow moves off from the tractor. `visual_snapshot` adds
+`landworks_creek.png` and `landworks_storm.png`.
+
 ## Update 2026-12-14 (3) — the countryside: Hunter Valley paddocks, gums, river, ranges
 
 New `countryside.gd` (tabs), built by `sandbox_world._build_countryside()`

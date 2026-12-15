@@ -1,0 +1,6 @@
+{
+  "angus": {"yaw_deg": -90, "length_m": 2.35, "walk_mps": 0.66, "run_mps": 2.35},
+  "gum": {"young_share": 0.3, "grade": {"leaf": "#4f7834", "bark": "#a39a8a", "cambium": "#a39a8a"}, "canopy": {"copies": 2, "lod_copies": 4, "turn_deg": 52, "scale": 0.93, "lift_m": 0.15}},
+  "fence_wire_span": {"span_m": 2.5},
+  "gate": {"length_m": 3.6}
+}

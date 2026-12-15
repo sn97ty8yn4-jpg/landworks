@@ -30,12 +30,24 @@ const SEED := 4417
 # Paddock boundaries: fence lines in x (both sides, mirrored) and z. The
 # first of each runs inside the world, as post-and-rail, and is solid; the
 # rest are post-and-wire out in the ring.
-const FENCE_X := [57.0, 105.0, 153.0, 201.0]
+# The yard's own fence is at 48 so the creek runs clear past it, outside.
+const FENCE_X := [48.0, 105.0, 153.0, 201.0]
 const FENCE_Z_SOUTH := [52.5, 96.5, 140.5, 184.5]
 const FENCE_Z_NORTH := [-72.0, -116.0, -160.0, -204.0]
 const GATE_HALF_M := 4.5
+const WATER = preload("res://landworks/scripts/water.gd")
+const MODELS = preload("res://landworks/scripts/model_library.gd")
+const GROUND_TEX = preload("res://landworks/scripts/ground_textures.gd")
+# Where the creek runs on past the world, how deep it is in its bed.
+const CREEK_FLOW_M := 0.18
 const FENCE_HEIGHT_M := 1.3
-const RING_REACH_M := 430.0
+# The modelled country stops here; past it the painted 360 panorama is the
+# distance, as it was before the country was built. The ring's outer edge
+# sinks under the backdrop's skirt (landscape_backdrop.gd), below the
+# painted horizon, so no 3D ridge stands in front of the painting.
+const RING_REACH_M := 240.0
+const SINK_FROM_M := 140.0
+const SINK_TO_M := 215.0
 const FENCE_REACH_M := 200.0
 # The river: water level, and where its channel runs.
 const RIVER_LEVEL := -1.0
@@ -49,6 +61,16 @@ var _materials := {}
 var _unit_box := BoxMesh.new()
 var _unit_cylinder := CylinderMesh.new()
 var _fence_parts: Array = []
+# Where supplied fence models go if there are any (see model_library.gd):
+# posts [base, yaw, height, "post"/"picket"], rail bays [from, to] at the
+# ground, gates [hinge base, direction].
+var _posts: Array = []
+var _bays: Array = []
+var _gates: Array = []
+# Wire fence pieces [from, to] at the ground, and the strainer posts that end
+# each unbroken stretch of them [base, direction the brace leans].
+var _spans: Array = []
+var _strainers: Array = []
 var _trees := {"gum": [], "gum_far": [], "shrub": [], "jacaranda": [], "reeds": []}
 var _rocks: Array = []
 var _painted: Shader
@@ -102,12 +124,22 @@ static func outer_height(x: float, z: float) -> float:
 	var away := outside_m(x, z)
 	var hills := 3.5 + 3.0 * sin(x * 0.031 + 1.1) * cos(z * 0.027 + 0.3) \
 		+ 1.5 * sin(x * 0.07 - z * 0.05)
-	var ranges := 24.0 + 14.0 * sin(x * 0.012 + 0.5) * cos(z * 0.010 - 0.2) \
-		+ 7.0 * sin(x * 0.027 - z * 0.019 + 2.0)
-	var h := near + _smooth(0.0, 55.0, away) * maxf(hills, 0.3) \
-		+ _smooth(120.0, 280.0, away) * maxf(ranges, 4.0)
+	var h := near + _smooth(0.0, 55.0, away) * maxf(hills, 0.3)
+	# Down under the skirt, which falls from 2.5 m below the world's edge to
+	# 100 m below at 1730 m out.
+	var skirt := -2.5 - away * (97.5 / 1730.0) - 0.6
+	h = lerpf(h, skirt, _smooth(SINK_FROM_M, SINK_TO_M, away))
 	# The river valley: a bed below the water, banks easing up either side.
 	# It runs only out in the ring; the world's edge is 30 m short of it.
+	# The creek's corridor keeps its own fall: the hills are taken out of
+	# it, and upstream it climbs steadily into them instead of over their
+	# rolls. At the world's edge both are nothing, so there is no seam.
+	if away > 0.0:
+		var lz := z - origin.z
+		var cut: Vector2 = EARTH.creek_cut(x - origin.x, lz)
+		if cut.y > 0.0:
+			var climb := 0.035 * maxf(-50.0 - lz, 0.0)
+			h = lerpf(h, near + climb, cut.y)
 	var d := river_distance(x, z)
 	if d < 45.0 and away > 0.0:
 		h = lerpf(RIVER_LEVEL - 1.6, h, _smooth(RIVER_HALF_M - 1.0, 24.0, d))
@@ -134,10 +166,12 @@ func _ready() -> void:
 	solid.name = "CountrysideSolids"
 	add_child(solid)
 	_place_buildings()
+	_plan_lanes()
 	_country()
 	_river()
 	_fences()
-	_outcrops()
+	_edge_fence()
+	# The drawn granite outcrops are gone with the other drawn props.
 	_plant_trees()
 	_commit_instances()
 	print("LANDWORKS_COUNTRYSIDE buildings=", stats["buildings"],
@@ -266,8 +300,8 @@ func _hold(shape: CollisionShape3D) -> void:
 
 # A collider for something that stands inside the world. Outside it there is
 # nothing to collide with, so nothing is made.
-func _solid_box(size: Vector3, xform: Transform3D) -> void:
-	if not in_grid(xform.origin.x, xform.origin.z):
+func _solid_box(size: Vector3, xform: Transform3D, anywhere := false) -> void:
+	if not anywhere and not in_grid(xform.origin.x, xform.origin.z):
 		return
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -301,7 +335,17 @@ func _site(name: String, x: float, z: float, yaw: float, half: Vector2) -> Node3
 	stats["buildings"] += 1
 	return node
 
+# How far a point is from the creek's centre line, and how far it is from
+# the creek's edge (negative inside it).
+static func creek_offset(x: float, z: float) -> float:
+	return EARTH.creek_offset(x - origin.x, z - origin.z)
+
+static func creek_clearance(x: float, z: float) -> float:
+	return creek_offset(x, z) - EARTH.creek_half_width(z - origin.z)
+
 func _cleared(x: float, z: float, margin := 0.0) -> bool:
+	if creek_clearance(x, z) < margin + 1.0:
+		return false
 	for spot in keep_clear:
 		if Vector2(x, z).distance_to(spot[0]) < float(spot[1]) + margin:
 			return false
@@ -371,6 +415,15 @@ func _round_bale(parent: Node3D, at: Vector3, lying := "z") -> void:
 
 # A corrugated rainwater tank on a timber stand, roof and all.
 func tank(parent: Node3D, at: Vector3, radius := 1.4, height := 2.3, stand := 0.7) -> void:
+	# The supplied corrugated rain tank, when there is one.
+	var supplied := MODELS.variants("rain_tank")
+	if not supplied.is_empty():
+		var model := MODELS.instance(supplied[0])
+		if model != null:
+			model.name = "RainTank"
+			model.position = at
+			parent.add_child(model)
+			return
 	for px in [-radius * 0.75, radius * 0.75]:
 		for pz in [-radius * 0.75, radius * 0.75]:
 			_box(parent, Vector3(0.16, stand, 0.16), at + Vector3(px, stand * 0.5, pz), Color("#7a6a55"))
@@ -392,6 +445,9 @@ func tank(parent: Node3D, at: Vector3, radius := 1.4, height := 2.3, stand := 0.
 # roof, an open bay with hay and drums in it, its tank at the back. Front
 # faces local -z.
 func iron_shed(x: float, z: float, yaw: float, size := 1.0, label := "FarmShed") -> Node3D:
+	var supplied := shed_precinct(x, z, yaw, size, label)
+	if supplied != null:
+		return supplied
 	var w := 7.2 * size
 	var d := 4.8 * size
 	var wall_h := 3.0 * size
@@ -422,6 +478,56 @@ func iron_shed(x: float, z: float, yaw: float, size := 1.0, label := "FarmShed")
 	_solid_box(Vector3(w + 0.3, wall_h + 1.1, d + 0.3), s.global_transform * Transform3D(Basis(), Vector3(0, (wall_h + 1.1) * 0.5, 0)))
 	_solid_box(Vector3(2.8, 3.0, 2.8), s.global_transform * Transform3D(Basis(), Vector3(w * 0.5 + 1.6, 1.5, d * 0.5 - 1.2)))
 	keep_clear[keep_clear.size() - 1][1] += 2.0
+	return s
+
+# The supplied shed precinct (assets/nature: shed, rain_tank, firewood,
+# trough, grass_tuft), when it is there, in place of the drawn iron shed:
+# a three-bay open-front shed, its tank on a stand, split firewood against
+# the back, a concrete trough and a few tufts. Laid out as the pack lays
+# them out, about the middle bay; the pack's open front faces its +z, ours
+# local -z, so all of it turns half round. Solid as the pack makes it: the
+# back and end walls, the bay posts, the tank, the wood - the bays stay open
+# to drive into. Returns null when there is no shed model.
+func shed_precinct(x: float, z: float, yaw: float, size := 1.0, label := "FarmShed") -> Node3D:
+	var shed := MODELS.variants("shed")
+	if shed.is_empty():
+		return null
+	var s := _site(label, x, z, yaw, Vector2(7.6 * size, 3.6 * size))
+	var turn := Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * size), Vector3.ZERO)
+	var pieces := [["shed", Vector3(0, 0, 0), 0.0], ["rain_tank", Vector3(6.05, 0, 0), 0.0],
+		["firewood", Vector3(2.8, 0, -1.22), 0.0], ["trough", Vector3(-6.4, 0, 2.6), 0.1]]
+	for piece in pieces:
+		var files := MODELS.variants(str(piece[0]))
+		if files.is_empty():
+			continue
+		var node := MODELS.instance(files[0])
+		if node == null:
+			continue
+		node.name = str(piece[0]).capitalize().replace(" ", "")
+		node.transform = turn * Transform3D(Basis(Vector3.UP, float(piece[2])), piece[1])
+		s.add_child(node)
+	var tuft := MODELS.variants("grass_tuft")
+	if not tuft.is_empty():
+		var spots: Array = []
+		for k in range(16):
+			var along := rng.randf_range(-7.5, 8.0)
+			var off := 3.35 + rng.randf_range(0.0, 0.7)
+			var at := Vector3(along, 0, -off if k % 3 else off)
+			spots.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.5, 1.0)), at))
+		MODELS.multimesh(s, "Tufts", tuft[0], turn, spots, false, 90.0)
+	# Colliders, from the pack, in the shed's own frame (centre of the
+	# middle bay, open front toward +z before the turn).
+	var boxes := [[Vector3(8.84, 3.23, 0.11), Vector3(0, 1.61, -3.01)],
+		[Vector3(0.12, 3.23, 6.1), Vector3(-4.39, 1.61, 0)],
+		[Vector3(0.12, 3.23, 6.1), Vector3(4.39, 1.61, 0)],
+		[Vector3(0.38, 3.3, 0.38), Vector3(-1.44, 1.65, 2.9)],
+		[Vector3(0.38, 3.3, 0.38), Vector3(1.44, 1.65, 2.9)],
+		[Vector3(2.3, 2.84, 2.29), Vector3(6.05, 1.45, 0)],
+		[Vector3(2.47, 1.15, 0.77), Vector3(2.8, 0.58, -1.22)],
+		[Vector3(2.54, 0.65, 0.84), Vector3(-6.4, 0.3, 2.6)]]
+	for box in boxes:
+		_solid_box(box[0] * size, s.global_transform * turn * Transform3D(Basis(), box[1]))
+	stats["model_sheds"] = int(stats.get("model_sheds", 0)) + 1
 	return s
 
 # A weatherboard homestead on stumps: iron roof, a verandah across the front
@@ -479,15 +585,20 @@ func homestead(x: float, z: float, yaw: float, size := 1.0, roof := Color("#8e3a
 	_solid_box(Vector3(w + 0.3, wall_h + floor_y + 1.6, d + deep + 0.3),
 		s.global_transform * Transform3D(Basis(), Vector3(0, (wall_h + floor_y + 1.6) * 0.5, -deep * 0.5)))
 	_solid_box(Vector3(2.8, 3.0, 2.8), s.global_transform * Transform3D(Basis(), Vector3(w * 0.5 + 1.7, 1.5, d * 0.25)))
-	# A jacaranda off the front corner, a wattle or two by the tank.
+	# Gums off the front corner and by the tank. These were a drawn
+	# jacaranda and a drawn shrub, gone with the other drawn props.
 	var corner := s.to_global(Vector3(-w * 0.5 - 4.5, 0, -d * 0.5 - deep - 3.0))
-	_add_tree("jacaranda", Vector2(corner.x, corner.z), rng.randf_range(0.9, 1.1), true)
+	_add_tree("gum", Vector2(corner.x, corner.z), rng.randf_range(0.8, 1.0), true)
 	var bush := s.to_global(Vector3(w * 0.5 + 3.8, 0, -d * 0.3))
-	_add_tree("shrub", Vector2(bush.x, bush.z), 1.0, true)
+	_add_tree("gum", Vector2(bush.x, bush.z), 0.7, true)
 	return s
 
 # An open-sided hay barn: posts, a curved iron roof and round bales.
 func hay_barn(x: float, z: float, yaw: float) -> Node3D:
+	# The supplied shed precinct stands in for the drawn hay barn.
+	var supplied := shed_precinct(x, z, yaw, 1.0, "HayShed")
+	if supplied != null:
+		return supplied
 	var w := 9.0
 	var d := 6.0
 	var s := _site("HayBarn", x, z, yaw, Vector2(w * 0.5, d * 0.5))
@@ -531,12 +642,12 @@ func _place_buildings() -> void:
 	iron_shed(-132.0, 32.0, 1.5, 1.2, "MachineryShed")
 	homestead(160.0, -20.0, -1.45, 0.9)
 	iron_shed(158.0, 2.0, -1.6, 0.9, "RiverShed")
-	hay_barn(82.0, 120.0, 0.4)
+	hay_barn(60.0, 128.0, 0.4)
 	homestead(-70.0, 122.0, 0.1, 1.1, Color("#9aa2a3"))
 	# Farmhouses up on the slopes, small in the distance as in the paintings.
 	homestead(-62.0, -132.0, 0.15, 0.9)
 	iron_shed(-44.0, -140.0, -0.2, 0.9, "FarShed")
-	homestead(78.0, -150.0, -0.3, 0.85, Color("#4e6b4f"))
+	homestead(38.0, -150.0, -0.3, 0.85, Color("#4e6b4f"))
 
 # ------------------------------------------------------------------ the land
 
@@ -566,8 +677,9 @@ static func _axis(low: float, high: float, reach: float) -> PackedFloat32Array:
 	out.append(reach)
 	return out
 
-const PADDOCKS := [Color("#7f9a50"), Color("#8fa055"), Color("#6d8f48"),
-	Color("#b9a862"), Color("#a3a45a"), Color("#c8b36c"), Color("#7b9550")]
+# Graded to the painted backdrop's pastures (olive to straw gold).
+const PADDOCKS := [Color("#7c8a3c"), Color("#8f9844"), Color("#6c7f37"),
+	Color("#a89a48"), Color("#93963f"), Color("#b3a14e"), Color("#75883d")]
 
 # Paddocks in green and dry gold near; bush going to blue on the ranges.
 static func land_colour(x: float, z: float) -> Color:
@@ -577,9 +689,9 @@ static func land_colour(x: float, z: float) -> Color:
 	pick -= floorf(pick)
 	var c: Color = PADDOCKS[int(pick * PADDOCKS.size()) % PADDOCKS.size()]
 	var away := outside_m(x, z)
-	c = Color("#789354").lerp(c, _smooth(6.0, 30.0, away))
+	c = Color("#74853a").lerp(c, _smooth(6.0, 30.0, away))
 	# River flats: greener, lusher, right down to the water.
-	c = c.lerp(Color("#6c9a4c"), 1.0 - _smooth(10.0, 40.0, river_distance(x, z)))
+	c = c.lerp(Color("#5d8037"), 1.0 - _smooth(10.0, 40.0, river_distance(x, z)))
 	# Up into the timbered ranges, then the blue of distance.
 	c = c.lerp(Color("#4f6f4c"), _smooth(100.0, 190.0, away))
 	return c.lerp(Color("#6f8aa0"), _smooth(200.0, 420.0, away) * 0.7)
@@ -646,6 +758,9 @@ func _country() -> void:
 func _river() -> void:
 	# A ribbon of water along the channel, wide enough that the banks rise
 	# out of it on both sides; it stops short of the world's edge.
+	# Drawn with the same water as the simulated creek and ponds, so all of
+	# it rains, runs and catches the light alike: two metres deep, a steady
+	# current downstream, a little colour in it.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var edge := grid_max().x + 1.0
@@ -655,46 +770,23 @@ func _river() -> void:
 		var z1 := z + 5.0
 		var a := river_x(z)
 		var b := river_x(z1)
+		var along := Vector2(b - a, z1 - z).normalized() * 0.7
 		var q := [Vector3(maxf(a - half, edge), RIVER_LEVEL, z), Vector3(a + half, RIVER_LEVEL, z),
 			Vector3(b + half, RIVER_LEVEL, z1), Vector3(maxf(b - half, edge), RIVER_LEVEL, z1)]
 		for idx in [0, 1, 2, 0, 2, 3]:
 			st.set_normal(Vector3.UP)
+			st.set_color(Color(1.0, 0.35, 0.3, 0.0))
+			st.set_uv(along)
 			st.add_vertex(q[idx])
 		z = z1
 	var water := MeshInstance3D.new()
 	water.name = "River"
 	water.mesh = st.commit()
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-render_mode cull_disabled, unshaded;
-varying vec3 at;
-float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	// The sky in it, brighter at a glancing look, broken by a slow ripple
-	// drifting downstream; no reflections in this renderer, so painted.
-	float ripple = vnoise(vec2(at.x * 0.5, at.z * 0.12 - TIME * 0.35))
-		+ 0.5 * vnoise(at.xz * 1.4 + vec2(TIME * 0.2, -TIME * 0.5));
-	float glance = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
-	vec3 deep = vec3(0.20, 0.36, 0.50);
-	vec3 sky = vec3(0.55, 0.70, 0.84);
-	vec3 water = mix(deep, sky, clamp(glance * 0.55 + (ripple - 0.6) * 0.25, 0.0, 1.0));
-	// The odd glint where the ripple catches the sun.
-	water += vec3(0.25, 0.24, 0.20) * smoothstep(1.15, 1.35, ripple);
-	ALBEDO = water;
-}
-"""
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	water.material_override = mat
+	water.material_override = water_look()
 	add_child(water)
+	river = water
+	_creek()
 	# Reeds along both banks, where the water meets the ground.
 	for _n in range(420):
 		var rz := rng.randf_range(-260.0, 300.0)
@@ -712,6 +804,99 @@ void fragment() {
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var gx := river_x(gz) + side * rng.randf_range(12.0, 26.0)
 		_add_tree("gum", Vector2(gx, gz), rng.randf_range(0.8, 1.25))
+
+# One material for every piece of water the country draws, which the
+# weather sets along with the simulated water's.
+static var _water_look: ShaderMaterial
+static func water_look() -> ShaderMaterial:
+	if _water_look == null:
+		_water_look = ShaderMaterial.new()
+		_water_look.shader = WATER.water_shader()
+	return _water_look
+
+var river: MeshInstance3D
+var creek_ribbons: Array[MeshInstance3D] = []
+
+# The creek past the world's edge, upstream into the hills and down to the
+# river: drawn water on the carved bed, at about the depth the simulated
+# creek runs at, so it carries on from the world without a break.
+func _creek() -> void:
+	var north := -50.0 - 110.0
+	_creek_ribbon("CreekUpstream", north, -50.0)
+	var lz := grid_max().y - origin.z
+	var end := lz
+	while end < 400.0:
+		var cx: float = EARTH.creek_centre_x(end) + origin.x
+		if river_distance(cx, end + origin.z) < RIVER_HALF_M + 3.0:
+			break
+		end += 2.0
+	_creek_ribbon("CreekDownstream", lz, end + 6.0)
+	# Reeds in the shallows and river gums along the top of the banks, in
+	# the world and out of it.
+	for _n in range(300):
+		var rz := rng.randf_range(north, end)
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var half: float = EARTH.creek_half_width(rz)
+		var off := rng.randf_range(EARTH.CREEK_BED_HALF_M + 1.6, half - 0.4)
+		var at := Vector2(EARTH.creek_centre_x(rz) + origin.x + side * off, rz + origin.z)
+		if in_grid(at.x, at.y) and rng.randf() < 0.4:
+			continue
+		_add_instance("reeds", at, rng.randf_range(0.6, 1.1))
+	var solid_left := 6
+	for _n in range(90):
+		var gz := rng.randf_range(north, end)
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var half: float = EARTH.creek_half_width(gz)
+		var at := Vector2(EARTH.creek_centre_x(gz) + origin.x + side * rng.randf_range(half + 1.5, half + 7.0),
+			gz + origin.z)
+		var inside := in_grid(at.x, at.y)
+		if inside:
+			# A few in the world, along the banks outside the yard fence.
+			if solid_left <= 0 or at.x < FENCE_X[0] + 2.5 or at.x > grid_max().x - 1.5:
+				continue
+			solid_left -= 1
+		_add_tree("gum", at, rng.randf_range(0.8, 1.2), false, true)
+
+func _creek_ribbon(label: String, z0: float, z1: float) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var z := z0
+	var rows: Array = []
+	while z <= z1:
+		var cx: float = EARTH.creek_centre_x(z) + origin.x
+		var wz := z + origin.z
+		var y := outer_height(cx, wz) + CREEK_FLOW_M
+		var ahead: float = EARTH.creek_centre_x(z + 1.0) - EARTH.creek_centre_x(z)
+		var across := Vector2(1.0, -ahead).normalized()
+		var flow := Vector2(ahead, 1.0).normalized() * 0.8
+		var half: float = EARTH.CREEK_BED_HALF_M + CREEK_FLOW_M / EARTH.CREEK_BANK_GRADE + 1.2
+		rows.append([Vector3(cx - across.x * half, y, wz - across.y * half),
+			Vector3(cx + across.x * half, y, wz + across.y * half), flow])
+		z += 2.0
+	for k in range(rows.size() - 1):
+		var r0: Array = rows[k]
+		var r1: Array = rows[k + 1]
+		var q := [r0[0], r0[1], r1[1], r1[0]]
+		for idx in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(0.09, 0.3, 0.15, 0.0))
+			st.set_uv(r0[2])
+			st.add_vertex(q[idx])
+	var ribbon := MeshInstance3D.new()
+	ribbon.name = label
+	ribbon.mesh = st.commit()
+	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ribbon.material_override = water_look()
+	add_child(ribbon)
+	creek_ribbons.append(ribbon)
+
+# Rain raises the river and the creek out in the country; `flood` is the
+# wet spell, 0..1.
+func set_flood(flood: float) -> void:
+	if river != null:
+		river.position.y = 0.7 * flood
+	for ribbon in creek_ribbons:
+		ribbon.position.y = 0.25 * flood
 
 # ------------------------------------------------------------------- fences
 
@@ -742,6 +927,9 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 	var piece := 3.0
 	var t := 0.0
 	var count := 0
+	# An unbroken stretch of wire fence starts and ends on a strainer.
+	var open := false
+	var last_end := Vector2.ZERO
 	while t < length:
 		var t1 := minf(t + piece, length)
 		var p0 := a + dir * t
@@ -751,51 +939,67 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 		count += 1
 		# Not across the world's working yard, nor through a building, nor
 		# into the river, nor past the reach of the fenced country.
-		if in_grid(mid.x, mid.y) and rise(mid.x, mid.y) <= 0.0:
-			continue
-		if not _cleared(mid.x, mid.y, 1.0) or river_distance(mid.x, mid.y) < 14.0:
-			continue
-		if maxf(absf(mid.x), absf(mid.y - 20.0)) > FENCE_REACH_M:
-			continue
+		var skip := (in_grid(mid.x, mid.y) and rise(mid.x, mid.y) <= 0.0) \
+			or not _cleared(mid.x, mid.y, 1.0) or river_distance(mid.x, mid.y) < 14.0 \
+			or maxf(absf(mid.x), absf(mid.y - 20.0)) > FENCE_REACH_M
 		var inside := in_grid(p0.x, p0.y) and in_grid(p1.x, p1.y)
+		if open and (skip or inside):
+			_strainers.append([Vector3(last_end.x, ground(last_end.x, last_end.y), last_end.y), -dir])
+			open = false
+		if skip:
+			continue
 		if inside:
 			_rail_piece(p0, p1)
 		else:
+			if not open:
+				_strainers.append([Vector3(p0.x, ground(p0.x, p0.y), p0.y), dir])
+				open = true
+			last_end = p1
 			_wire_piece(p0, p1, count % 3 == 0)
 		if rng.randf() < 0.06:
 			var off := Vector2(-dir.y, dir.x) * (2.2 if rng.randf() < 0.5 else -2.2)
 			_add_tree("gum", mid + off, rng.randf_range(0.7, 1.15))
+	if open:
+		_strainers.append([Vector3(last_end.x, ground(last_end.x, last_end.y), last_end.y), -dir])
 
 
 # One part of a fence: a box between two points, or standing at one.
-func _part(from: Vector3, to: Vector3, section: Vector2, colour: Color) -> void:
+func _part(from: Vector3, to: Vector3, section: Vector2, colour: Color, tag := "rail") -> void:
 	var along := to - from
-	var basis := Basis.looking_at(along.normalized(), Vector3.UP) if along.length() > 0.001 else Basis()
+	# A standing part looks along the up axis, so it takes another up.
+	var up := Vector3.UP if absf(along.normalized().y) < 0.99 else Vector3.BACK
+	var basis := Basis.looking_at(along.normalized(), up) if along.length() > 0.001 else Basis()
 	basis = basis * Basis.from_scale(Vector3(section.x, section.y, along.length()))
-	_fence_parts.append([Transform3D(basis, (from + to) * 0.5), colour])
+	_fence_parts.append([Transform3D(basis, (from + to) * 0.5), colour, tag])
 
-func _post(at: Vector2, height: float, width: float, colour: Color) -> void:
+func _post(at: Vector2, height: float, width: float, colour: Color, tag := "post") -> void:
 	var g := ground(at.x, at.y)
-	var basis := Basis(Vector3.UP, rng.randf_range(-0.2, 0.2)) \
+	var yaw := rng.randf_range(-0.2, 0.2)
+	var basis := Basis(Vector3.UP, yaw) \
 		* Basis(Vector3.RIGHT, rng.randf_range(-0.03, 0.03)) * Basis.from_scale(Vector3(width, height + 0.2, width))
-	_fence_parts.append([Transform3D(basis, Vector3(at.x, g + height * 0.5 - 0.1, at.y)), colour])
+	_fence_parts.append([Transform3D(basis, Vector3(at.x, g + height * 0.5 - 0.1, at.y)), colour, tag])
+	# Turned by where it stands rather than by another draw on the shared
+	# generator, which would move every tree planted after it.
+	var turn := fmod(absf(at.x * 12.9898 + at.y * 78.233), TAU)
+	_posts.append([Vector3(at.x, g, at.y), turn, height, tag])
 
 func _timber() -> Color:
 	return [Color("#8f8576"), Color("#857a69"), Color("#9a8f7d"), Color("#7d7262")][rng.randi() % 4]
 
-func _rail_piece(p0: Vector2, p1: Vector2) -> void:
+func _rail_piece(p0: Vector2, p1: Vector2, anywhere := false) -> void:
 	var g0 := ground(p0.x, p0.y)
 	var g1 := ground(p1.x, p1.y)
 	_post(p0, FENCE_HEIGHT_M, 0.16, _timber())
 	_post(p1, FENCE_HEIGHT_M, 0.16, _timber())
 	for y in [0.45, 0.85, 1.2]:
 		_part(Vector3(p0.x, g0 + y, p0.y), Vector3(p1.x, g1 + y, p1.y), Vector2(0.06, 0.13), _timber())
+	_bays.append([Vector3(p0.x, g0, p0.y), Vector3(p1.x, g1, p1.y)])
 	var length := p0.distance_to(p1)
 	var dir := (p1 - p0).normalized()
 	var forward := Vector3(dir.x * length, g1 - g0, dir.y * length).normalized()
 	var mid := (p0 + p1) * 0.5
 	_solid_box(Vector3(0.25, FENCE_HEIGHT_M + 0.3, length),
-		Transform3D(Basis.looking_at(forward, Vector3.UP), Vector3(mid.x, (g0 + g1) * 0.5 + (FENCE_HEIGHT_M + 0.3) * 0.5 - 0.3, mid.y)))
+		Transform3D(Basis.looking_at(forward, Vector3.UP), Vector3(mid.x, (g0 + g1) * 0.5 + (FENCE_HEIGHT_M + 0.3) * 0.5 - 0.3, mid.y)), anywhere)
 	stats["fence_m"] += length
 	stats["solid_fence_m"] += length
 
@@ -803,34 +1007,206 @@ func _wire_piece(p0: Vector2, p1: Vector2, strainer: bool) -> void:
 	var g0 := ground(p0.x, p0.y)
 	var g1 := ground(p1.x, p1.y)
 	if strainer:
-		_post(p0, 1.15, 0.13, _timber())
+		_post(p0, 1.15, 0.13, _timber(), "strainer")
 	else:
-		_post(p0, 1.05, 0.045, Color("#4a4f4c"))
+		_post(p0, 1.05, 0.045, Color("#4a4f4c"), "picket")
+	_spans.append([Vector3(p0.x, g0, p0.y), Vector3(p1.x, g1, p1.y)])
 	if outside_m(p0.x, p0.y) < 90.0:
 		for y in [0.3, 0.55, 0.8, 1.05]:
-			_part(Vector3(p0.x, g0 + y, p0.y), Vector3(p1.x, g1 + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"))
+			_part(Vector3(p0.x, g0 + y, p0.y), Vector3(p1.x, g1 + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"), "wire")
 	stats["fence_m"] += p0.distance_to(p1)
 
 # A five-bar galvanised gate, hung on a post at `hinge` and swung open along
 # `toward`.
-func _gate(hinge: Vector2, toward: Vector2) -> void:
+func _gate(hinge: Vector2, toward: Vector2, anywhere := false) -> void:
 	var g := ground(hinge.x, hinge.y)
 	var tip := hinge + toward * 3.6
 	var gt := ground(tip.x, tip.y)
-	_post(hinge, 1.4, 0.2, _timber())
+	_post(hinge, 1.4, 0.2, _timber(), "gatepost")
+	_gates.append([Vector3(hinge.x, g, hinge.y), toward])
 	var steel := Color("#b4babb")
 	for k in range(5):
 		var y := 0.25 + k * 0.22
-		_part(Vector3(hinge.x, g + y, hinge.y), Vector3(tip.x, gt + y, tip.y), Vector2(0.04, 0.04), steel)
+		_part(Vector3(hinge.x, g + y, hinge.y), Vector3(tip.x, gt + y, tip.y), Vector2(0.04, 0.04), steel, "gate")
 	for end in [0.05, 3.55]:
 		var p: Vector2 = hinge + toward * float(end)
 		var gp := ground(p.x, p.y)
-		_part(Vector3(p.x, gp + 0.2, p.y), Vector3(p.x, gp + 1.18, p.y), Vector2(0.05, 0.05), steel)
-	_part(Vector3(hinge.x, g + 0.25, hinge.y), Vector3(tip.x, gt + 1.13, tip.y), Vector2(0.035, 0.035), steel)
+		_part(Vector3(p.x, gp + 0.2, p.y), Vector3(p.x, gp + 1.18, p.y), Vector2(0.05, 0.05), steel, "gate")
+	_part(Vector3(hinge.x, g + 0.25, hinge.y), Vector3(tip.x, gt + 1.13, tip.y), Vector2(0.035, 0.035), steel, "gate")
 	var mid := (hinge + tip) * 0.5
 	var forward := Vector3(toward.x, 0, toward.y)
 	_solid_box(Vector3(0.12, 1.3, 3.6), Transform3D(Basis.looking_at(forward, Vector3.UP),
-		Vector3(mid.x, (g + gt) * 0.5 + 0.65, mid.y)))
+		Vector3(mid.x, (g + gt) * 0.5 + 0.65, mid.y)), anywhere)
+
+# ------------------------------------------------------------- the world's edge
+
+# The drivable world is fenced right round, post-and-rail and solid, just
+# inside its edge, so nothing drives off it into the painted country. Four
+# gateways, gates swung open, lead out onto lanes: real ground (a collider
+# on the country's own surface) fenced both sides, gravelled, running out
+# into the paddocks until a closed gate at the far end - or the river.
+const EDGE_INSET_M := 0.8
+const LANE_HALF_M := 3.4
+const LANE_REACH_M := 90.0
+# [where it leaves the world (on the edge), which way]
+var lanes: Array = []
+
+func _plan_lanes() -> void:
+	var lo := grid_min()
+	var hi := grid_max()
+	var plans := [[Vector2(0.0, hi.y), Vector2(0, 1)], [Vector2(lo.x, 15.0), Vector2(-1, 0)],
+		[Vector2(hi.x, 15.0), Vector2(1, 0)], [Vector2(-20.0, lo.y), Vector2(0, -1)]]
+	for plan in plans:
+		var start: Vector2 = plan[0]
+		var dir: Vector2 = plan[1]
+		var length := 6.0
+		while length < LANE_REACH_M:
+			var ahead := start + dir * (length + 4.0)
+			if river_distance(ahead.x, ahead.y) < RIVER_HALF_M + 7.0 or outside_m(ahead.x, ahead.y) > SINK_FROM_M - 10.0:
+				break
+			length += 2.0
+		lanes.append([start, dir, length])
+		var t := 0.0
+		while t <= length + 2.0:
+			keep_clear.append([start + dir * t, LANE_HALF_M + 1.5])
+			t += 4.0
+
+func on_lane(x: float, z: float, margin := 0.0) -> bool:
+	for lane in lanes:
+		var rel := Vector2(x, z) - Vector2(lane[0])
+		var along := rel.dot(lane[1])
+		var across := absf(rel.dot(Vector2(-lane[1].y, lane[1].x)))
+		if along > -2.0 and along < float(lane[2]) and across < LANE_HALF_M + margin:
+			return true
+	return false
+
+func _edge_fence() -> void:
+	var lo := grid_min() + Vector2(EDGE_INSET_M, EDGE_INSET_M)
+	var hi := grid_max() - Vector2(EDGE_INSET_M, EDGE_INSET_M)
+	var corners := [lo, Vector2(hi.x, lo.y), hi, Vector2(lo.x, hi.y)]
+	for side in 4:
+		var a: Vector2 = corners[side]
+		var b: Vector2 = corners[(side + 1) % 4]
+		var dir := (b - a).normalized()
+		var length := a.distance_to(b)
+		# The gateways on this side, as distances along it.
+		var gaps: Array = []
+		for lane in lanes:
+			var at := (Vector2(lane[0]) - a).dot(dir)
+			var off := absf((Vector2(lane[0]) - a).dot(Vector2(-dir.y, dir.x)))
+			if off < 2.0 and at > 0.0 and at < length:
+				gaps.append(at)
+		var t := 0.0
+		while t < length - 0.01:
+			var t1 := minf(t + 3.0, length)
+			for gap in gaps:
+				if t < gap - LANE_HALF_M and t1 > gap - LANE_HALF_M:
+					t1 = gap - LANE_HALF_M
+			var skip := false
+			for gap in gaps:
+				if t >= gap - LANE_HALF_M - 0.01 and t < gap + LANE_HALF_M - 0.01:
+					skip = true
+					t1 = gap + LANE_HALF_M
+			if not skip and t1 - t > 0.3:
+				_rail_piece(a + dir * t, a + dir * t1)
+			t = t1
+	for lane in lanes:
+		_lane(lane)
+	stats["lanes"] = lanes.size()
+
+func _lane(lane: Array) -> void:
+	var start: Vector2 = lane[0]
+	var dir: Vector2 = lane[1]
+	var length: float = lane[2]
+	var across := Vector2(-dir.y, dir.x)
+	# The ground, from a little inside the world (lapping under its edge, at
+	# the same height) out to the end: a strip three wide, every 2 m.
+	var rows: Array = []
+	var t := -3.0
+	while t <= length + 0.01:
+		var row: Array = []
+		for k in 5:
+			var s: float = lerpf(-LANE_HALF_M - 1.0, LANE_HALF_M + 1.0, float(k) / 4.0)
+			var p := start + dir * t + across * s
+			row.append(Vector3(p.x, ground(p.x, p.y), p.y))
+		rows.append(row)
+		t += 2.0
+	var faces := PackedVector3Array()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in rows.size() - 1:
+		for k in 4:
+			var q: Array = [rows[r][k], rows[r][k + 1], rows[r + 1][k], rows[r + 1][k + 1]]
+			for idx in [0, 2, 1, 1, 2, 3]:
+				faces.append(q[idx])
+			# The gravel: only on the lane itself, faded at its sides.
+			for idx in [0, 1, 2, 1, 3, 2]:
+				var v: Vector3 = q[idx]
+				var side := absf((Vector2(v.x, v.z) - start).dot(across))
+				st.set_color(Color(1, 1, 1, clampf((LANE_HALF_M + 0.6 - side) / 1.6, 0.0, 1.0)))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v + Vector3(0, 0.04, 0))
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	var body := StaticBody3D.new()
+	body.name = "Lane"
+	var c := CollisionShape3D.new()
+	c.shape = shape
+	body.add_child(c)
+	solid.add_child(body)
+	stats["colliders"] += 1
+	var track := MeshInstance3D.new()
+	track.name = "LaneTrack"
+	track.mesh = st.commit()
+	track.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	track.material_override = gravel_material()
+	add_child(track)
+	# Fenced both sides; gates open at the world's edge, shut at the end.
+	for side: float in [-1.0, 1.0]:
+		var from := start + dir * EDGE_INSET_M * -1.0 + across * side * LANE_HALF_M
+		var d := 0.0
+		while d < length - 0.01:
+			var d1 := minf(d + 3.0, length)
+			_rail_piece(from + dir * d, from + dir * d1, true)
+			d = d1
+		_gate(start - dir * EDGE_INSET_M + across * side * (LANE_HALF_M - 0.25), dir, true)
+		_gate(start + dir * (length - EDGE_INSET_M) + across * side * LANE_HALF_M, -across * side, true)
+
+# The pack's clay-gravel tile (assets/ground), repeating every 2 m on the
+# world's own coordinates with mirrored repeats so no seam shows. Faded by
+# vertex alpha.
+static var _gravel: ShaderMaterial
+static func gravel_material() -> ShaderMaterial:
+	if _gravel != null:
+		return _gravel
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode blend_mix, specular_disabled, depth_draw_opaque;
+uniform sampler2D ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float metres_per_sample = 2.0;
+uniform float has_texture = 0.0;
+varying vec2 at;
+void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
+void fragment() {
+	vec2 uv = at / metres_per_sample;
+	vec2 m = 1.0 - abs(mod(uv, 2.0) - 1.0);
+	vec3 col = mix(vec3(0.55, 0.42, 0.29), textureGrad(ground_color, clamp(m, vec2(0.0001), vec2(0.9999)), dFdx(uv), dFdy(uv)).rgb, has_texture);
+	ALBEDO = col * tint.rgb;
+	ALPHA = COLOR.a;
+	ROUGHNESS = 1.0;
+}
+"""
+	_gravel = ShaderMaterial.new()
+	_gravel.shader = shader
+	var tex := GROUND_TEX.tile("clay_gravel")
+	if tex != null:
+		_gravel.set_shader_parameter("ground_color", tex)
+		_gravel.set_shader_parameter("has_texture", 1.0)
+	_gravel.set_shader_parameter("tint", Color(0.95, 0.9, 0.84))
+	return _gravel
 
 # ------------------------------------------------------------------- rocks
 
@@ -909,8 +1285,11 @@ func _add_instance(kind: String, at: Vector2, scale: float) -> void:
 	_trees[kind].append([Transform3D(b, Vector3(at.x, h, at.y)), tint])
 	stats["trees"] += 1
 
-func _add_tree(kind: String, at: Vector2, scale: float, by_house := false) -> void:
-	if not by_house and not _cleared(at.x, at.y, 2.0):
+func _add_tree(kind: String, at: Vector2, scale: float, by_house := false, by_water := false) -> void:
+	if not by_house and not _cleared(at.x, at.y, 0.0 if by_water else 2.0):
+		return
+	# Not out where the ground goes down under the painted distance.
+	if outside_m(at.x, at.y) > SINK_FROM_M:
 		return
 	if river_distance(at.x, at.y) < RIVER_HALF_M + 3.0 and not in_grid(at.x, at.y):
 		return
@@ -918,7 +1297,7 @@ func _add_tree(kind: String, at: Vector2, scale: float, by_house := false) -> vo
 	if inside and not by_house:
 		# Only out in the paddocks: never on the working yard, which can be
 		# dug out from under a tree, and clear of the lane through the gate.
-		if rise(at.x, at.y) < 0.3 or absf(at.x) < 10.0:
+		if (rise(at.x, at.y) < 0.3 and not by_water) or absf(at.x) < 10.0:
 			return
 	_add_instance(kind, at, scale)
 	if inside and kind != "shrub":
@@ -945,30 +1324,15 @@ func _plant_trees() -> void:
 			var r := radius * sqrt(rng.randf())
 			var a := rng.randf_range(0.0, TAU)
 			var spot := centre + Vector2(cos(a), sin(a)) * r
-			_add_tree("gum" if rng.randf() < 0.85 else "shrub", spot, rng.randf_range(0.7, 1.25))
+			_add_tree("gum", spot, rng.randf_range(0.7, 1.25))
 	# Lone paddock gums, the shade trees cattle stand under.
 	for _n in range(120):
 		var spot := Vector2(rng.randf_range(-240.0, 240.0), rng.randf_range(-230.0, 270.0))
 		if outside_m(spot.x, spot.y) > 140.0:
 			continue
-		_add_tree("gum" if rng.randf() < 0.88 else "shrub", spot, rng.randf_range(0.65, 1.2))
-	# Timber on the ranges: dense where the noise says bush, cheaper trees.
-	var planted := 0
-	var tries := 0
-	while planted < 2600 and tries < 14000:
-		tries += 1
-		var spot := Vector2(rng.randf_range(-RING_REACH_M, RING_REACH_M),
-			rng.randf_range(-RING_REACH_M, RING_REACH_M + 20.0))
-		var away := outside_m(spot.x, spot.y)
-		if away < 120.0:
-			continue
-		var bush := 0.5 + 0.5 * sin(spot.x * 0.021 + 0.3) * cos(spot.y * 0.026 - 0.8)
-		if rng.randf() > (0.35 + 0.65 * bush) * _smooth(120.0, 180.0, away):
-			continue
-		if river_distance(spot.x, spot.y) < 20.0:
-			continue
-		_add_instance("gum_far", spot, rng.randf_range(0.9, 1.4))
-		planted += 1
+		_add_tree("gum", spot, rng.randf_range(0.65, 1.2))
+	# No 3D timbered ranges: the painted panorama carries the distance.
+	pass
 
 # ---------------------------------------------------------------- instances
 
@@ -1105,6 +1469,156 @@ func _instanced(name: String, mesh: Mesh, items: Array, material: Material,
 # thousands of shadow-casting trees are not free.
 const SHADOW_REACH_M := 45.0
 
+# Supplied tree models (model_library.gd) take the place of the drawn ones.
+# The pack's gums are 63k triangles each, with 6.5k-triangle distance meshes
+# of the same tree ("lod_" + file). Several hundred full trees would be far
+# too heavy, so the trees are grouped into 40 m patches and each patch draws
+# the full tree near the camera and the distance mesh beyond it. Sized
+# together, so a young tree comes out the height a young tree should be
+# beside a mature one: the tallest model stands as tall as the drawn tree it
+# replaces. Returns the trees still to be drawn (none, unless near_m is set).
+const TREE_DETAIL_M := 55.0
+const TREE_PATCH_M := 40.0
+
+func _place_trees(kind: String, slot: String, models: Array[String], drawn_height: float) -> Array:
+	var settings: Dictionary = MODELS.settings(slot)
+	var near_m := float(settings.get("near_m", INF))
+	var tallest := 0.0
+	for path in models:
+		tallest = maxf(tallest, AABB(MODELS.parts(path)["bounds"]).size.y)
+	var scale := drawn_height / maxf(tallest, 0.1)
+	var young_share := float(settings.get("young_share", 0.3))
+	var pick := RandomNumberGenerator.new()
+	pick.seed = SEED + kind.hash()
+	# model index -> patch key -> [transforms]
+	var patches: Array = []
+	for _m in models:
+		patches.append({})
+	var left: Array = []
+	for item in _trees[kind]:
+		var xform: Transform3D = item[0]
+		if outside_m(xform.origin.x, xform.origin.z) > near_m:
+			left.append(item)
+			continue
+		var m := 0
+		if models.size() > 1:
+			var young := pick.randf() < young_share
+			m = 1 if young else 0
+			for k in range(models.size()):
+				if models[k].contains("young") == young:
+					m = k
+					break
+		var key := Vector2i(floori(xform.origin.x / TREE_PATCH_M), floori(xform.origin.z / TREE_PATCH_M))
+		if not patches[m].has(key):
+			patches[m][key] = []
+		patches[m][key].append(xform)
+	for m in range(models.size()):
+		var path: String = models[m]
+		var lod: String = path.get_base_dir().path_join("lod_" + path.get_file())
+		var has_lod := FileAccess.file_exists(lod)
+		# The trunk stands on the model's own origin; it is not recentred on
+		# the crown, which leans.
+		var fit := Transform3D(Basis(Vector3.UP, deg_to_rad(float(settings.get("yaw_deg", 0.0))))
+			.scaled(Vector3.ONE * scale), Vector3.ZERO)
+		for key in patches[m]:
+			var trees: Array = patches[m][key]
+			var centre := (Vector2(key) + Vector2(0.5, 0.5)) * TREE_PATCH_M
+			var near_yard := outside_m(centre.x, centre.y) < SHADOW_REACH_M
+			var label := "Trees_%s_%d_%d_%d" % [kind, m, key.x, key.y]
+			if has_lod:
+				MODELS.multimesh(self, label + "_full", path, fit, trees, true, TREE_DETAIL_M)
+				MODELS.multimesh(self, label + "_far", lod, fit, trees, near_yard, 0.0, TREE_DETAIL_M)
+			else:
+				MODELS.multimesh(self, label, path, fit, trees, near_yard)
+			stats["model_trees"] = int(stats.get("model_trees", 0)) + trees.size()
+	return left
+
+# The supplied riverbank kit (assets/nature: river_reeds, river_rush,
+# river_pebbles, river_cobbles, driftwood, roots_gum, leaf_litter) along the
+# river and the creek. The reeds stand where the drawn reeds were placed -
+# already at the waterline - and take their place; the stones, rushes and
+# the odd flood-washed branch gather about them, root fans spread at the
+# foot of the gums on the banks, and leaf litter lies under those. Visual
+# only, as the kit is: nothing here is solid.
+func _dress_banks() -> void:
+	var reeds := MODELS.variants("river_reeds")
+	if reeds.is_empty() or _trees["reeds"].is_empty():
+		return
+	var pick := RandomNumberGenerator.new()
+	pick.seed = SEED + 77
+	var sets := {"river_reeds": [], "river_rush": [], "river_pebbles": [],
+		"river_cobbles": [], "driftwood": [], "roots_gum": [], "leaf_litter": []}
+	var spot := func(at: Vector2, scale: float) -> Transform3D:
+		return Transform3D(Basis(Vector3.UP, pick.randf_range(0.0, TAU)).scaled(Vector3.ONE * scale),
+			Vector3(at.x, ground(at.x, at.y) - 0.02, at.y))
+	for item in _trees["reeds"]:
+		var xform: Transform3D = item[0]
+		var at := Vector2(xform.origin.x, xform.origin.z)
+		if outside_m(at.x, at.y) > SINK_FROM_M:
+			continue
+		sets["river_reeds"].append(spot.call(at, pick.randf_range(0.7, 1.15)))
+		var near := func(reach: float) -> Vector2:
+			var a := pick.randf_range(0.0, TAU)
+			return at + Vector2(cos(a), sin(a)) * pick.randf_range(0.6, reach)
+		if pick.randf() < 0.45:
+			sets["river_pebbles"].append(spot.call(near.call(1.6), pick.randf_range(0.8, 1.3)))
+		if pick.randf() < 0.18:
+			sets["river_cobbles"].append(spot.call(near.call(2.0), pick.randf_range(0.7, 1.2)))
+		if pick.randf() < 0.5:
+			sets["river_rush"].append(spot.call(near.call(2.6), pick.randf_range(0.7, 1.1)))
+		if pick.randf() < 0.035:
+			sets["driftwood"].append(spot.call(near.call(3.0), pick.randf_range(0.8, 1.2)))
+	_trees["reeds"] = []
+	# Gums on the banks: within reach of the river or the creek.
+	for item in _trees["gum"]:
+		var xform: Transform3D = item[0]
+		var x := xform.origin.x
+		var z := xform.origin.z
+		var lz := z - origin.z
+		var by_creek := absf(x - origin.x - EARTH.creek_centre_x(lz)) < EARTH.creek_half_width(lz) + 6.0
+		if river_distance(x, z) > 28.0 and not by_creek:
+			continue
+		if outside_m(x, z) > SINK_FROM_M:
+			continue
+		var size := xform.basis.get_scale().y
+		sets["roots_gum"].append(Transform3D(Basis(Vector3.UP, pick.randf_range(0.0, TAU))
+			.scaled(Vector3.ONE * clampf(size, 0.7, 1.4)), Vector3(x, ground(x, z) - 0.05, z)))
+		for _k in range(2):
+			var a := pick.randf_range(0.0, TAU)
+			var at := Vector2(x, z) + Vector2(cos(a), sin(a)) * pick.randf_range(1.0, 4.0)
+			sets["leaf_litter"].append(spot.call(at, pick.randf_range(0.9, 1.6)))
+	for slot in sets:
+		var files := MODELS.variants(slot)
+		if files.is_empty() or sets[slot].is_empty():
+			continue
+		var low: bool = slot in ["river_pebbles", "leaf_litter"]
+		MODELS.multimesh(self, "Bank_" + slot, files[0], Transform3D.IDENTITY, sets[slot],
+			not low, 60.0 if low else 120.0)
+		stats["bank_" + slot] = sets[slot].size()
+
+# A transform carrying a model's +X from a to b (stretched to the gap from
+# its own length), level across, sheared to follow the ground.
+func _along(a: Vector3, b: Vector3, model_length: float) -> Transform3D:
+	var run := b - a
+	var flat := Vector3(run.x, 0.0, run.z)
+	var side := flat.normalized().cross(Vector3.UP).normalized()
+	return Transform3D(Basis(run / model_length, Vector3.UP, -side), a)
+
+func _place_posts(models: Array[String], tag: String, label: String, slot: String) -> void:
+	var path: String = models[0]
+	# Sized once to the slot's height at its own proportions, then each post
+	# stretched to its own height and sunk 100 mm into the ground.
+	var model_height := float(MODELS.settings(slot)["height_m"])
+	var fit := MODELS.fitted(path, slot, model_height, "height")
+	var placements: Array = []
+	for post in _posts:
+		if post[3] != tag:
+			continue
+		var stretch: float = (float(post[2]) + 0.1) / model_height
+		placements.append(Transform3D(Basis(Vector3.UP, post[1]).scaled(Vector3(1.0, stretch, 1.0)),
+			Vector3(post[0]) - Vector3(0, 0.1, 0)))
+	MODELS.multimesh(self, label, path, fit, placements)
+
 static func _split(items: Array) -> Array:
 	var near: Array = []
 	var far: Array = []
@@ -1114,6 +1628,58 @@ static func _split(items: Array) -> Array:
 	return [near, far]
 
 func _commit_instances() -> void:
+	# Supplied fence models take the place of the drawn parts they cover
+	# (see model_library.gd and assets/nature/README.md).
+	var replaced: Array[String] = []
+	var end_post := MODELS.variants("fence_end_post")
+	var span_model := MODELS.variants("fence_wire_span")
+	if not span_model.is_empty() and not _spans.is_empty():
+		# One bay of barbed wire with its own post at the start: each piece
+		# of wire fence is one bay, stretched to its length and sheared to
+		# the fall of the ground. The pack's bays are 2.5 m; ours are 3.
+		replaced.append_array(["wire", "picket", "strainer"])
+		var span_m := float(MODELS.settings("fence_wire_span").get("span_m", 2.5))
+		var placements: Array = []
+		for span in _spans:
+			placements.append(_along(span[0], span[1], span_m))
+		MODELS.multimesh(self, "FenceWire", span_model[0], Transform3D.IDENTITY, placements, true, 140.0)
+		# Strainers close each stretch, brace leaning into the fence. The
+		# model's brace runs along its -X.
+		var strainer := MODELS.variants("fence_strainer")
+		var finish: Array[String] = strainer if not strainer.is_empty() else end_post
+		if not finish.is_empty():
+			var ends: Array = []
+			for item in _strainers:
+				var into: Vector2 = item[1]
+				ends.append(Transform3D(Basis(Vector3.UP, atan2(into.y, -into.x)), item[0]))
+			MODELS.multimesh(self, "FenceStrainers", finish[0], Transform3D.IDENTITY, ends, true, 140.0)
+	if not end_post.is_empty():
+		# The yard's post-and-rail keeps its rails on the pack's posts, and
+		# each gate hangs on one. The model is 1.18 m out of the ground.
+		replaced.append_array(["post", "gatepost"])
+		var above := AABB(MODELS.parts(end_post[0])["bounds"]).end.y
+		var placements: Array = []
+		for post in _posts:
+			if post[3] != "post" and post[3] != "gatepost":
+				continue
+			var stretch: float = float(post[2]) / maxf(above, 0.1)
+			placements.append(Transform3D(Basis(Vector3.UP, post[1]).scaled(Vector3(1.0, stretch, 1.0)), post[0]))
+		MODELS.multimesh(self, "FencePosts", end_post[0], Transform3D.IDENTITY, placements)
+	var gate_model := MODELS.variants("gate")
+	if not gate_model.is_empty():
+		# Hinge line at the model's origin, swinging along its +X.
+		replaced.append("gate")
+		var placements: Array = []
+		for gate in _gates:
+			var dir: Vector2 = gate[1]
+			placements.append(Transform3D(Basis(Vector3.UP, atan2(-dir.y, dir.x)), gate[0]))
+		MODELS.multimesh(self, "Gates", gate_model[0], Transform3D.IDENTITY, placements)
+	if not replaced.is_empty():
+		var kept: Array = []
+		for part in _fence_parts:
+			if not replaced.has(str(part[2])):
+				kept.append(part)
+		_fence_parts = kept
 	var parts := _split(_fence_parts)
 	_instanced("Fences", _unit_box, parts[0], _mat(Color.WHITE, true))
 	_instanced("Fences_Far", _unit_box, parts[1], _mat(Color.WHITE, true), false)
@@ -1122,8 +1688,15 @@ func _commit_instances() -> void:
 	var stone := rock_mesh()
 	_instanced("GraniteOutcrops", stone, rocks[0], _mat(Color.WHITE, true))
 	_instanced("GraniteOutcrops_Far", stone, rocks[1], _mat(Color.WHITE, true), false)
+	_dress_banks()
 	for kind in _trees:
 		var mesh := tree_mesh(kind)
+		var slot: String = "gum" if kind == "gum_far" else kind
+		var models := MODELS.variants(slot)
+		if not models.is_empty() and not _trees[kind].is_empty():
+			_trees[kind] = _place_trees(kind, slot, models, mesh.get_aabb().size.y)
+			if _trees[kind].is_empty():
+				continue
 		# Tall gums would whip about at the crown with the meadow's sway.
 		var sway: float = {"gum": 0.22, "gum_far": 0.0, "jacaranda": 0.5, "reeds": 1.5, "shrub": 0.0}[kind]
 		var material := _mat(Color.WHITE, true, sway)
