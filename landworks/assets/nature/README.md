@@ -16,6 +16,8 @@ bounds, so whatever units it was made in are fine.
 | `fence_rail.glb` | one bay of post-and-rail, modelled along +Z | stretched to each gap |
 | `gate.glb` | the galvanised gates, hinge line at the origin, swinging along +X | as modelled |
 | `angus_animated.glb` | the Running Angus pack's rigged heifer (Idle, Walk, Run, Graze, Alert); used alone when present, clips paced to ground speed by `walk_mps` / `run_mps` | 2.35 m |
+| `cow.glb` | the MIT livestock pack's rigged cow (no clips); draws every herd when present, ahead of the Angus; its 3ds Max biped bones are posed by `livestock_rig.gd` (walk into trot, graze, drink, watch, tail and ears) | its own size, metres |
+| `hen_brown.glb`, `hen_white.glb`, `rooster.glb` | the farm's two chicken flocks (`poultry.gd`), round the homestead and the hay barn; posed by `livestock_rig.gd` | their own size |
 | `angus_standing.glb` + `angus_grazing.glb` | fixed poses with no rig: an animal shows the grazing one head-down, the other otherwise, and walks with a whole-body bob | 2.35 m |
 | `gum_mature.glb`, `gum_young.glb` + `lod_<same>.glb` | every gum; the `lod_` mesh is drawn past 55 m, in 40 m patches | the tallest as tall as the drawn tree |
 | `fence_wire_span.glb` | one bay of barbed wire with its post, origin at the post, wire along +X | stretched to each 3 m bay |
@@ -47,3 +49,7 @@ prefixes (the gum roots are `roots_gum.glb`, not `gum_roots.glb`).
 A slot may carry a colour grade, `"grade": {"leaf": "#6f8a52"}`: every
 material whose name contains the key has its colour multiplied by that
 colour, to bring a supplied model to the painted backdrop's palette.
+
+`cow.glb`, `hen_*.glb` and `rooster.glb` are from Microsoft's MIT-licensed
+3D livestock models (`Durham_Park_MIT_Livestock.zip`); keep
+`LICENSE-MIT-livestock.txt` alongside them.

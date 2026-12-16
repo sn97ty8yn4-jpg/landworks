@@ -8,6 +8,33 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-17 (8) — the MIT livestock pack: a rigged cow, and chickens
+
+`Durham_Park_MIT_Livestock.zip` (Microsoft, MIT; `LICENSE-MIT-livestock.txt`
+kept with the models) put `cow.glb`, `hen_brown.glb`, `hen_white.glb` and
+`rooster.glb` in `assets/nature`. They are rigged (3ds Max bipeds) with no
+clips, so `livestock_rig.gd` poses the bones by script.
+
+- Cattle: every herd is now drawn with the rigged cow (slot `cow`, ahead of
+  the Angus; the Angus, still poses and drawn cattle remain the fallbacks).
+  A four-beat walk that blends into a trot with speed, the head right down
+  to graze or drink (the neck bends at its base; the forelegs, which hang
+  off the neck in this rig, are pinned), chewing, ear flicks, tail swish,
+  and the head turned toward a machine it is watching. Posed at tiered
+  rates with the clips (`_advance_clips`).
+- Chickens: `poultry.gd`, made by `animals.gd`. Two flocks (a rooster and
+  7 hens by the homestead, a rooster and 5 by the hay barn) in herd 0's
+  paddock, kept out of `animals.herd`. They forage close together (peck
+  bursts, scratching and stepping back, head snaps), the rooster leads them
+  to new ground every so often and crows, a machine within ~8 m scatters
+  them running with wings going and they regroup after, and in rain they
+  shelter by home. Fences, gates, buildings and water are respected.
+- Test: `livestock_smoke.gd` (`LIVESTOCK PASS`, in the runner): 30/30 cattle
+  rigged, hooves stride and lift, head drops 0.7 m to graze, tail swishes;
+  14 chickens over three minutes with no fence crossings, strays or
+  buildings, mean spread 1.1 m, pecking, scratching, following, crowing;
+  scattered 6 m by a machine and back to 1.0 m after.
+
 ## Update 2026-12-16 (6) — slew and planted-bucket slides: brakes that hold, no run-on
 
 Uncommitted, on top of `463a8b1`. Playable machine only: the field-trial lab

@@ -34,6 +34,11 @@ const MANIFEST := DIR + "models.json"
 
 const DEFAULTS := {
 	"angus": {"length_m": 2.3, "yaw_deg": 0.0},
+	# The MIT livestock pack: rigged, no clips, made in metres; posed by
+	# livestock_rig.gd. "scale" is against the model's own size.
+	"cow": {"rig": "procedural", "scale": 1.0},
+	"hen": {"rig": "procedural", "scale": 1.0},
+	"rooster": {"rig": "procedural", "scale": 1.0},
 	"hereford": {"length_m": 2.3, "yaw_deg": 0.0},
 	"kangaroo": {"height_m": 1.4, "yaw_deg": 0.0},
 	"gum": {"yaw_deg": 0.0, "young_share": 0.3},

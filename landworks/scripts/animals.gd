@@ -20,6 +20,8 @@ extends Node3D
 
 const COUNTRY = preload("res://landworks/scripts/countryside.gd")
 const MODELS = preload("res://landworks/scripts/model_library.gd")
+const RIG = preload("res://landworks/scripts/livestock_rig.gd")
+const POULTRY = preload("res://landworks/scripts/poultry.gd")
 
 # Paddocks in world space, x0, z0, x1, z1, each inside one fenced paddock
 # (countryside.gd): the yard fence is at |x| = 48 and z = 52.5, the world's
@@ -66,6 +68,8 @@ var _mats := {}
 var _herd_centre: Dictionary = {}
 # One entry a herd: what it is doing together (see _herd_think).
 var herds: Array[Dictionary] = []
+# The farm's chickens (poultry.gd), round the homestead and the hay barn.
+var poultry: Node3D
 var _frame := 0
 
 func _ready() -> void:
@@ -104,7 +108,20 @@ func _ready() -> void:
 			mob["members"].append(animal)
 		mob["leader"] = mob["members"][0] if not mob["members"].is_empty() else null
 		id += 1
-	print("LANDWORKS_ANIMALS cattle=", count_of("cattle"), " kangaroos=", count_of("roo"))
+	poultry = POULTRY.new()
+	poultry.name = "Poultry"
+	poultry.animals = self
+	poultry.paddock = herds[0]["bounds"] if not herds.is_empty() else Rect2()
+	add_child(poultry)
+	print("LANDWORKS_ANIMALS cattle=", count_of("cattle"), " kangaroos=", count_of("roo"),
+		" chickens=", poultry.birds.size(), " rigged_cattle=", _rigged_count())
+
+func _rigged_count() -> int:
+	var n := 0
+	for animal in herd:
+		if animal.has("rig"):
+			n += 1
+	return n
 
 func count_of(kind: String) -> int:
 	var n := 0
@@ -199,9 +216,9 @@ func _advance_clips(delta: float, camera: Camera3D, eye: Vector3) -> void:
 	for animal in herd:
 		index += 1
 		var p: AnimationPlayer = animal.get("player")
-		if p == null:
+		if p == null and not animal.has("rig"):
 			continue
-		if p.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
+		if p != null and p.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
 			p.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		animal["anim_owed"] = float(animal.get("anim_owed", 0.0)) + delta
 		var at := Vector3(animal["pos"].x, eye.y, animal["pos"].y)
@@ -215,8 +232,18 @@ func _advance_clips(delta: float, camera: Camera3D, eye: Vector3) -> void:
 			every = 2
 		if (_frame + index) % every != 0:
 			continue
-		p.advance(minf(float(animal["anim_owed"]), 0.5))
+		var owed: float = minf(float(animal["anim_owed"]), 0.5)
 		animal["anim_owed"] = 0.0
+		if p != null:
+			p.advance(owed)
+			continue
+		# The livestock pack's cow: its bones turned by livestock_rig.gd. It
+		# looks at what it is watching.
+		var look := 0.0
+		if animal.has("threat_at"):
+			var to: Vector2 = Vector2(animal["threat_at"]) - Vector2(animal["pos"])
+			look = wrapf(atan2(to.x, to.y) - float(animal["heading"]), -PI, PI)
+		RIG.pose_cow(animal["rig"], owed, animal["state"], animal["speed"], float(animal.get("scale", 1.0)), look)
 
 func _think(animal: Dictionary, delta: float, threats: Array) -> void:
 	var pos: Vector2 = animal["pos"]
@@ -230,6 +257,8 @@ func _think(animal: Dictionary, delta: float, threats: Array) -> void:
 		var scare_at: float = reach + float(threat[1]) * (4.0 if cattle else 6.0)
 		if d < scare_at:
 			away += gap.normalized() * (scare_at - d) / scare_at
+			if d < nearest:
+				animal["threat_at"] = threat[0]
 			nearest = minf(nearest, d)
 			# Far too close: stepped out of the way at once, never run into
 			# - though not through a fence.
@@ -593,8 +622,9 @@ func _pose(animal: Dictionary, delta: float, far: bool) -> void:
 		node.position = Vector3(pos.x, y - wade * 0.25, pos.y)
 		node.rotation = Vector3(-pitch, animal["heading"], 0.0)
 		if animal.has("slot"):
-			# Far off, the clip is left running rather than switched.
-			if not far:
+			# Far off, the clip is left running rather than switched. A
+			# rigged cow is posed in _advance_clips.
+			if not far and not animal.has("rig"):
 				if animal["player"] != null:
 					_pose_model(animal, state, speed, 2.2)
 				else:
@@ -649,6 +679,13 @@ func _pose(animal: Dictionary, delta: float, far: bool) -> void:
 # only an Angus supplied, every herd is Angus rather than half the paddocks
 # being drawn in a different style from the rest.
 func _cattle_slot(coat: String) -> String:
+	# The livestock pack's rigged cow, posed by script, draws every herd
+	# when it is there - ahead of the Angus, whose name the Angus herds'
+	# coat shares - unless a breed has a model of its own.
+	if coat != "angus" and MODELS.has(coat):
+		return coat
+	if MODELS.has("cow"):
+		return "cow"
 	if MODELS.has(coat):
 		return coat
 	if MODELS.has("angus"):
@@ -661,6 +698,8 @@ func _model_animal(animal: Dictionary, slot: String) -> bool:
 	var models := MODELS.variants(slot)
 	if models.is_empty():
 		return false
+	if str(MODELS.settings(slot).get("rig", "")) == "procedural":
+		return _rig_animal(animal, slot, models[rng.randi() % models.size()])
 	# A pack may give fixed poses rather than a rig: one file with "graz" in
 	# its name is the head-down pose, the other the standing one. The animal
 	# shows whichever fits what it is doing.
@@ -728,6 +767,38 @@ func _model_animal(animal: Dictionary, slot: String) -> bool:
 			p.play(idle)
 			p.seek(rng.randf_range(0.0, p.current_animation_length), true)
 			animal["clip"] = idle
+	return true
+
+# A model with a skeleton and no clips (the MIT livestock pack's cow): built
+# to its own size in metres, a little bigger or smaller each, and posed by
+# livestock_rig.gd as it goes.
+func _rig_animal(animal: Dictionary, slot: String, path: String) -> bool:
+	var model := MODELS.instance(path)
+	if model == null:
+		return false
+	var rig := RIG.make(model, "cow", herd.size() + 101)
+	if rig.is_empty():
+		model.free()
+		return false
+	var root := Node3D.new()
+	root.name = "%s%d" % [slot.capitalize(), herd.size()]
+	add_child(root)
+	var body := Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+	var size := float(MODELS.settings(slot).get("scale", 1.0)) * rng.randf_range(0.92, 1.05)
+	model.transform = Transform3D(Basis.from_scale(Vector3.ONE * size), Vector3.ZERO)
+	body.add_child(model)
+	animal["node"] = root
+	animal["body"] = body
+	animal["slot"] = slot
+	animal["standing"] = model
+	animal["grazing"] = null
+	animal["player"] = null
+	animal["clip"] = ""
+	animal["scale"] = size
+	animal["rig"] = rig
+	RIG.pose_cow(rig, 0.0, "graze", 0.0, size)
 	return true
 
 # A posed model with no rig: head down to graze or drink, up otherwise, and
