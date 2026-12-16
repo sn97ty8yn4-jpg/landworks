@@ -8,9 +8,9 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
-## Update 2026-12-16 (4) — clean engine cover, machine self-contact
+## Update 2026-12-16 (4) — engine cover to the concept art, machine self-contact
 
-Uncommitted on top of `3e664f6`.
+The slide fix and the first cover shell are in `b728e58`. The cover was then reshaped to the concept art.
 
 ### Engine cover
 - The model's rear engine cover is a lumpy pillow: its top runs from 1.16 to
@@ -18,15 +18,47 @@ Uncommitted on top of `3e664f6`.
   tried and dropped: re-creasing the normals (the lumps showed as facets) and
   pulling the vertices onto a clean form (the triangulation and the baked
   paint still carried the lumps).
-- `rigged_machine_art._build_engine_cover` builds a plain shell around it
-  instead, as `Engine_Cover_Shell`, a child of `Upper_Housing`. It has a flat
-  top at 1.33, flat sides at ±1.12, a rear arc of R 4.01 m centred at
-  x +2.57, 80 mm chamfers on every top edge, and a lined opening in each side
-  sized from the louvre surfaces. It uses the cover's own paint material, with
-  UVs held on one texel from its top panel, so the finish pass treats it as
-  the same paint. The original cover stays inside it.
-- `_move_rear_decal` moves the rear KUBOTA lettering onto the new arc, 4 mm
-  proud of it. The KX080-3 lettering on the counterweight is not touched.
+- `rigged_machine_art._build_engine_cover` replaces it with a chamfered
+  hemisphere, after the concept sheet's rear and top views.
+  `_strip_old_cover` removes every housing triangle wholly behind x −0.48 and
+  above the counterweight, including the model's flat louvres. A clean shell,
+  `Engine_Cover_Shell`, a child of `Upper_Housing`, is built in their place:
+  - Plan: a D. The tail is a superellipse (n 2.5, 0.89 m deep) across the
+    full ±1.12 width, with its flanks on the counterweight's own outline.
+  - Section: upright walls to 0.646 m, then a quarter-ellipse dome 0.40 m
+    in and up to a flat top at 1.059 m. This is 25% lower than the first
+    dome, which ran 0.365–1.29.
+  - Grilles: each rear quarter (48–76° off the tail axis) has a recessed
+    grille with a dark backing (the model's vent material), painted
+    linings and five slats.
+  - The dome stops at 68° (`COVER_DOME_TURN`), so it meets the flat top on
+    a definite crease all round: the "chamfered hemisphere".
+  - Top grille: a dark panel with seven slats sits on the top's left side
+    (`COVER_TOP_GRILLE`), clear of the exhaust, as in the concept's top view.
+  - Paint: `_cover_paint` is a plain material in the cover's own orange,
+    read from its texture at the old top panel. The machine finish only
+    weathers plain materials (mottle, grime, mud spatter), so the shell now
+    wears like the rest of the machine, as in the concept. Using the
+    textured paint had left it clean.
+- `_move_rear_decal` scales the rear KUBOTA lettering to 75%, centres it at
+  0.505 m on the upright wall, and lays it 4 mm proud of the tail. The KX080-3 lettering on
+  the counterweight is not touched.
+- The black `Hydraulic_Valve_Bank_Moulded_Cover` on the right ran back into
+  the old, taller cover, and stood above the lowered dome.
+  `_tuck_valve_cover` draws it down by one factor that depends only on x. It
+  is full height at x −0.10 and eases (smoothstep) to meet the dome's own
+  height at the shell's front, minus 15 mm. Behind the front it is capped
+  just under the dome.
+  - A per-vertex squash was tried first. It broke the black cover into
+    spikes where the dome curves down at the side.
+  - The old housing under the black cover is flattened to the black cover's
+    foot. Drawn down by the same amount, it lay against the black and showed
+    through in orange tongues.
+- `_strip_old_cover` also presses every leftover housing vertex behind
+  x −0.25 down under the dome's surface (`_cover_height_at`). Triangles
+  reaching forward from inside the shell otherwise rose out through the dome.
+- `_raise_exhaust` lifts `Exhaust_Stack` to stand 0.18 m clear of the dome.
+  Inside the old, taller cover only its cap showed.
 - `Counterweight_Bumper` is re-shaded with 30° creases (`_crease`), and the
   shell uses the same creasing. Its normals were checked corner by corner
   against the originals: all 7176 (housing) and 390 (counterweight) agree in

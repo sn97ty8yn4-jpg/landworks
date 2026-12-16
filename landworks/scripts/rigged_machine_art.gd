@@ -225,25 +225,50 @@ static func _crease(source: Mesh, max_deg: float) -> ArrayMesh:
 		out.surface_set_name(surface, source.surface_get_name(surface))
 	return out
 
-# The engine cover, rebuilt. As modelled it is a lumpy pillow - its top
-# wanders between 1.16 and 1.32 m and its sides between 0.96 and 1.12 m -
-# and neither creased normals nor pulling its vertices onto a clean form
-# made it read cleanly: the triangulation and the baked paint both carry
-# the lumps. So a plain sheet-metal shell is built around it instead, in
-# the housing's own frame (+Y up, rear toward -X): flat top, flat sides, the
-# rear a shallow arc, every top edge chamfered at COVER_CHAMFER_M, and an
-# opening in each side for the louvres. It encloses the original cover
-# (whose crown is 1.32 m and widest point 1.12 m), which stays inside it.
-const COVER_TOP_Y := 1.33
+# The engine cover, rebuilt to the concept sheet's form: a chamfered
+# hemisphere. As modelled it is a lumpy pillow (top 1.16 to 1.32 m, sides
+# 0.96 to 1.12 m) that neither creased normals nor pulling its vertices onto
+# a clean form made read cleanly. So its panels are taken out of the housing
+# and a clean shell is built in their place, in the housing's own frame (+Y
+# up, rear toward -X):
+# - in plan, a D: the tail is a superellipse (COVER_PLAN_N) the full width
+#   of the machine, its flanks on the counterweight's own outline;
+# - in section, upright walls up to COVER_WALL_TOP_Y, then a quarter-ellipse
+#   dome (COVER_DOME_IN across, up to COVER_TOP_Y), cut off by a flat top;
+# - a slatted grille recessed into each rear flank.
+const COVER_TOP_Y := 1.059
 const COVER_BOTTOM_Y := 0.365
+const COVER_WALL_TOP_Y := 0.646
+const COVER_DOME_IN := 0.40
 const COVER_SIDE_Z := 1.12
 const COVER_FRONT_X := -0.50
-const COVER_REAR_CENTRE_X := 2.57
-const COVER_REAR_R := 4.01
-const COVER_CHAMFER_M := 0.08
-const COVER_ARC_STEPS := 16
-const COVER_REVEAL_M := 0.04
-const COVER_INSIDE := Vector3(-0.95, 0.8, 0.0)
+const COVER_TAIL_X := -0.55
+const COVER_TAIL_DEPTH := 0.89
+const COVER_PLAN_N := 2.5
+const COVER_PLAN_STEPS := 48
+const COVER_DOME_STEPS := 10
+# The dome stops short of level, so it meets the flat top on a definite
+# crease all round - the chamfer of the concept's "chamfered hemisphere".
+const COVER_DOME_TURN := deg_to_rad(68.0)
+# A slatted grille on the top panel, as on the concept's top view, clear of
+# the exhaust (which stands on the right).
+const COVER_TOP_GRILLE := Rect2(-0.98, -0.60, 0.30, 0.36)
+const COVER_TOP_SLATS := 7
+const COVER_GRILLE_DEG := Vector2(48.0, 76.0)
+const COVER_GRILLE_Y := Vector2(0.436, 0.616)
+const COVER_GRILLE_DEPTH := 0.05
+const COVER_GRILLE_SLATS := 5
+const COVER_DECAL_SCALE := 0.75
+const COVER_DECAL_FROM_Y := 0.745
+const COVER_DECAL_TO_Y := 0.505
+const COVER_INSIDE := Vector3(-0.95, 0.6, 0.0)
+const COVER_CLAMP_X := -0.25
+# The black moulded hydraulic cover on the right runs back into the engine
+# cover. Its rear is drawn down from VALVE_BLEND_X to the shell's front so
+# that it meets the dome's own surface there and dives under it.
+const VALVE_BLEND_X := -0.10
+const VALVE_TUCK_M := 0.015
+const EXHAUST_STANDS_M := 0.18
 
 static func _cover_tri(tool: SurfaceTool, uv: Vector2, a: Vector3, b: Vector3, c: Vector3,
 		outward: Vector3) -> void:
@@ -263,50 +288,116 @@ static func _cover_quad(tool: SurfaceTool, uv: Vector2, a: Vector3, b: Vector3, 
 	_cover_tri(tool, uv, a, b, c, outward)
 	_cover_tri(tool, uv, a, c, d, outward)
 
-static func _cover_arc(radius: float, half_width: float, y: float) -> PackedVector3Array:
-	var points := PackedVector3Array()
-	var reach := asin(half_width / radius)
-	for i in COVER_ARC_STEPS + 1:
-		var angle := lerpf(-reach, reach, float(i) / float(COVER_ARC_STEPS))
-		points.append(Vector3(COVER_REAR_CENTRE_X - radius * cos(angle), y, radius * sin(angle)))
-	return points
+# The tail outline at angle theta (0 straight back, +-90 degrees at the
+# sides), as a plan point (x, z).
+static func _cover_tail(theta: float) -> Vector2:
+	var power := 2.0 / COVER_PLAN_N
+	var c := absf(cos(theta))
+	var s := sin(theta)
+	return Vector2(COVER_TAIL_X - COVER_TAIL_DEPTH * pow(c, power),
+		COVER_SIDE_Z * signf(s) * pow(absf(s), power))
 
-# One side wall, z = side * COVER_SIDE_Z, from the rear corner at x_rear
-# to the front, with the louvre opening cut out of it and lined.
-static func _cover_side(tool: SurfaceTool, uv: Vector2, side: float, x_rear: float,
-		opening: AABB) -> void:
-	var z := side * COVER_SIDE_Z
-	var top := COVER_TOP_Y - COVER_CHAMFER_M
-	var out := Vector3(0, 0, side)
-	var at := func(x: float, y: float) -> Vector3: return Vector3(x, y, z)
-	if opening.size == Vector3.ZERO:
-		_cover_quad(tool, uv, at.call(x_rear, COVER_BOTTOM_Y), at.call(COVER_FRONT_X, COVER_BOTTOM_Y),
-			at.call(COVER_FRONT_X, top), at.call(x_rear, top), out)
-		return
-	var x0 := opening.position.x
-	var x1 := opening.end.x
-	var y0 := opening.position.y
-	var y1 := opening.end.y
-	_cover_quad(tool, uv, at.call(x_rear, COVER_BOTTOM_Y), at.call(COVER_FRONT_X, COVER_BOTTOM_Y),
-		at.call(COVER_FRONT_X, y0), at.call(x_rear, y0), out)
-	_cover_quad(tool, uv, at.call(x_rear, y1), at.call(COVER_FRONT_X, y1),
-		at.call(COVER_FRONT_X, top), at.call(x_rear, top), out)
-	_cover_quad(tool, uv, at.call(x_rear, y0), at.call(x0, y0), at.call(x0, y1), at.call(x_rear, y1), out)
-	_cover_quad(tool, uv, at.call(x1, y0), at.call(COVER_FRONT_X, y0),
-		at.call(COVER_FRONT_X, y1), at.call(x1, y1), out)
-	# The opening's lining, facing into it, so it reads as a cut in steel.
-	var depth := Vector3(0, 0, -side * COVER_REVEAL_M)
-	var middle := Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, z)
-	var corners := [at.call(x0, y0), at.call(x1, y0), at.call(x1, y1), at.call(x0, y1)]
-	for k in 4:
-		var p: Vector3 = corners[k]
-		var q: Vector3 = corners[(k + 1) % 4]
-		var edge_mid := (p + q) * 0.5
-		_cover_quad(tool, uv, p, q, q + depth, p + depth, middle - edge_mid)
+# The footprint as [x, z, outward x, outward z, theta] samples, from the
+# front of the left side, round the tail, to the front of the right side.
+static func _cover_plan() -> Array:
+	var plan: Array = [[COVER_FRONT_X, -COVER_SIDE_Z, 0.0, -1.0, -PI * 0.5]]
+	for i in COVER_PLAN_STEPS + 1:
+		var theta := lerpf(-PI * 0.5, PI * 0.5, float(i) / float(COVER_PLAN_STEPS))
+		var at := _cover_tail(theta)
+		var out := Vector2(0.0, signf(theta))
+		if absf(theta) < PI * 0.5 - 1e-4:
+			var along := _cover_tail(theta + 1e-3) - _cover_tail(theta - 1e-3)
+			out = Vector2(along.y, -along.x).normalized()
+			if out.dot(at - Vector2(COVER_TAIL_X, 0.0)) < 0.0:
+				out = -out
+		plan.append([at.x, at.y, out.x, out.y, theta])
+	plan.append([COVER_FRONT_X, COVER_SIDE_Z, 0.0, 1.0, PI * 0.5])
+	return plan
+
+static func _cover_in_grille(theta: float) -> bool:
+	var degrees := absf(rad_to_deg(theta))
+	return degrees >= COVER_GRILLE_DEG.x - 0.01 and degrees <= COVER_GRILLE_DEG.y + 0.01
+
+# The old cover: every triangle of the housing wholly behind the cab
+# bulkhead and above the counterweight, which the new shell replaces. The
+# model's louvres go with it; they were flat panels on the old flat sides.
+static func _strip_old_cover(housing: MeshInstance3D) -> void:
+	var source: Mesh = housing.mesh
+	var out := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays: Array = source.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array
+		if arrays[Mesh.ARRAY_INDEX] != null:
+			indices = arrays[Mesh.ARRAY_INDEX]
+		else:
+			indices.resize(verts.size())
+			for n in verts.size():
+				indices[n] = n
+		# What is left of the old cover, back to the cab, stood above the
+		# new, lower dome; it is pressed down under the dome's own surface.
+		# A triangle reaching forward from inside the shell otherwise
+		# rises out through the dome where it curves down at the sides.
+		for n in verts.size():
+			if verts[n].x < COVER_CLAMP_X and verts[n].y > COVER_WALL_TOP_Y:
+				verts[n].y = minf(verts[n].y, _cover_height_at(verts[n].x, verts[n].z) - 0.01)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		var kept := PackedInt32Array()
+		for t in indices.size() / 3:
+			var inside := true
+			for k in 3:
+				var p: Vector3 = verts[indices[t * 3 + k]]
+				if p.x > COVER_FRONT_X + 0.02 or p.y < COVER_BOTTOM_Y - 0.01:
+					inside = false
+			if not inside:
+				kept.append(indices[t * 3])
+				kept.append(indices[t * 3 + 1])
+				kept.append(indices[t * 3 + 2])
+		if kept.is_empty():
+			# A surface may not be empty; one degenerate triangle stands in.
+			kept = PackedInt32Array([0, 0, 0])
+		arrays[Mesh.ARRAY_INDEX] = kept
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(surface, source.surface_get_material(surface))
+		out.surface_set_name(surface, source.surface_get_name(surface))
+	housing.mesh = out
+
+# The shell's paint: the cover's own orange, read from its texture at the
+# top panel, as a plain material. The machine finish weathers plain
+# materials (mottle, grime, mud spatter) but leaves textured ones as
+# painted, and the concept's cover is as worn as the rest of the machine.
+static func _cover_paint(paint: Material, uv: Vector2) -> Material:
+	var made := StandardMaterial3D.new()
+	made.resource_name = "Engine_Cover_Paint"
+	made.albedo_color = Color(0.93, 0.42, 0.09)
+	if paint is StandardMaterial3D:
+		var source := paint as StandardMaterial3D
+		made.roughness = source.roughness
+		made.metallic = source.metallic
+		var colour := source.albedo_color
+		if source.albedo_texture != null:
+			var image := source.albedo_texture.get_image()
+			if image != null:
+				if image.is_compressed():
+					image.decompress()
+				var texel := Vector2i(clampi(int(fposmod(uv.x, 1.0) * image.get_width()), 0, image.get_width() - 1),
+					clampi(int(fposmod(uv.y, 1.0) * image.get_height()), 0, image.get_height() - 1))
+				colour *= image.get_pixelv(texel)
+		made.albedo_color = Color(colour.r, colour.g, colour.b, 1.0)
+	return made
 
 static func _build_engine_cover(housing: MeshInstance3D) -> MeshInstance3D:
 	var mesh: Mesh = housing.mesh
 	var paint: Material = mesh.surface_get_material(0)
+	var dark: Material = null
+	for surface in mesh.get_surface_count():
+		if "vent" in mesh.surface_get_name(surface).to_lower():
+			dark = mesh.surface_get_material(surface)
+	if dark == null:
+		var plain := StandardMaterial3D.new()
+		plain.albedo_color = Color(0.09, 0.09, 0.09)
+		plain.roughness = 0.8
+		dark = plain
 	var shell: Array = mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = shell[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = shell[Mesh.ARRAY_NORMAL]
@@ -322,79 +413,217 @@ static func _build_engine_cover(housing: MeshInstance3D) -> MeshInstance3D:
 				counted += 1
 	if counted > 0:
 		uv /= float(counted)
-	# Each side's louvre opening, from the louvre surfaces themselves.
-	var openings := {-1.0: AABB(), 1.0: AABB()}
-	for surface in mesh.get_surface_count():
-		var name: String = mesh.surface_get_name(surface)
-		if surface == 0 or not ("vent" in name.to_lower() or surface == 2):
-			continue
-		for p in (mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
-			if absf(p.z) < 0.8:
-				continue
-			var side: float = signf(p.z)
-			var box: AABB = openings[side]
-			box = AABB(Vector3(p.x, p.y, 0), Vector3.ZERO) if box.size == Vector3.ZERO and box.position == Vector3.ZERO else box.expand(Vector3(p.x, p.y, 0))
-			openings[side] = box
+	_strip_old_cover(housing)
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var top := COVER_TOP_Y - COVER_CHAMFER_M
-	var inner_z := COVER_SIDE_Z - COVER_CHAMFER_M
-	var inner_r := COVER_REAR_R - COVER_CHAMFER_M
-	var arc_low := _cover_arc(COVER_REAR_R, COVER_SIDE_Z, COVER_BOTTOM_Y)
-	var arc_high := _cover_arc(COVER_REAR_R, COVER_SIDE_Z, top)
-	var arc_inner := _cover_arc(inner_r, inner_z, COVER_TOP_Y)
-	# Rear: the arc wall, then its chamfer up to the top.
-	for i in COVER_ARC_STEPS:
-		_cover_quad(tool, uv, arc_low[i], arc_low[i + 1], arc_high[i + 1], arc_high[i])
-		_cover_quad(tool, uv, arc_high[i], arc_high[i + 1], arc_inner[i + 1], arc_inner[i])
-	# Sides and their chamfers.
-	for side in [-1.0, 1.0]:
-		var corner: Vector3 = arc_high[0] if side < 0.0 else arc_high[COVER_ARC_STEPS]
-		var inner_corner: Vector3 = arc_inner[0] if side < 0.0 else arc_inner[COVER_ARC_STEPS]
-		var box: AABB = openings[side]
-		if box.size != Vector3.ZERO:
-			box = box.grow(0.01)
-			box.position.x = maxf(box.position.x, corner.x + 0.05)
-			box.end.x = minf(box.end.x, COVER_FRONT_X - 0.05)
-			box.position.y = maxf(box.position.y, COVER_BOTTOM_Y + 0.05)
-			box.end.y = minf(box.end.y, top - 0.03)
-		_cover_side(tool, uv, side, corner.x, box)
-		_cover_quad(tool, uv, corner, Vector3(COVER_FRONT_X, top, side * COVER_SIDE_Z),
-			Vector3(COVER_FRONT_X, COVER_TOP_Y, side * inner_z), inner_corner)
-	# The top, fanned from its middle (it is convex).
-	var rim := PackedVector3Array([Vector3(COVER_FRONT_X, COVER_TOP_Y, -inner_z)])
-	rim.append_array(arc_inner)
-	rim.append(Vector3(COVER_FRONT_X, COVER_TOP_Y, inner_z))
+	var recess := SurfaceTool.new()
+	recess.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var plan := _cover_plan()
+	var dome_up := COVER_TOP_Y - COVER_WALL_TOP_Y
+	# Each plan sample swept up its section: the wall's foot, the grille's
+	# sill and head, the wall's head, then the dome over into the top.
+	var rings: Array = []
+	for sample in plan:
+		var base := Vector3(sample[0], 0.0, sample[1])
+		var out := Vector3(sample[2], 0.0, sample[3])
+		var section: Array = [base + Vector3.UP * COVER_BOTTOM_Y, base + Vector3.UP * COVER_GRILLE_Y.x,
+			base + Vector3.UP * COVER_GRILLE_Y.y]
+		for k in COVER_DOME_STEPS + 1:
+			var turn := float(k) / float(COVER_DOME_STEPS) * COVER_DOME_TURN
+			section.append(base - out * COVER_DOME_IN * (1.0 - cos(turn)) / (1.0 - cos(COVER_DOME_TURN))
+				+ Vector3.UP * (COVER_WALL_TOP_Y + dome_up * sin(turn) / sin(COVER_DOME_TURN)))
+		rings.append(section)
+	var last := plan.size() - 1
+	var depth_of := func(i: int, p: Vector3) -> Vector3:
+		return p - Vector3(plan[i][2], 0.0, plan[i][3]) * COVER_GRILLE_DEPTH
+	for i in last:
+		var a: Array = rings[i]
+		var b: Array = rings[i + 1]
+		var grille: bool = _cover_in_grille(plan[i][4]) and _cover_in_grille(plan[i + 1][4]) \
+			and i > 0 and i < last - 1
+		for k in a.size() - 1:
+			if k == 1 and grille:
+				continue
+			_cover_quad(tool, uv, a[k], b[k], b[k + 1], a[k + 1])
+		if not grille:
+			continue
+		# The grille: a dark recess behind the opening, lined in paint, with
+		# slats across it sloping down and in, like the concept's louvres.
+		var out := (Vector3(plan[i][2], 0.0, plan[i][3]) + Vector3(plan[i + 1][2], 0.0, plan[i + 1][3])) * 0.5
+		var a0: Vector3 = a[1]
+		var a1: Vector3 = a[2]
+		var b0: Vector3 = b[1]
+		var b1: Vector3 = b[2]
+		var da0: Vector3 = depth_of.call(i, a0)
+		var da1: Vector3 = depth_of.call(i, a1)
+		var db0: Vector3 = depth_of.call(i + 1, b0)
+		var db1: Vector3 = depth_of.call(i + 1, b1)
+		_cover_quad(recess, uv, da0, db0, db1, da1, out)
+		_cover_quad(tool, uv, a1, b1, db1, da1, Vector3.DOWN)
+		_cover_quad(tool, uv, a0, b0, db0, da0, Vector3.UP)
+		for side_end in [[i, i - 1, a0, a1, da0, da1, b0], [i + 1, i + 2, b0, b1, db0, db1, a0]]:
+			var beyond: int = side_end[1]
+			if beyond >= 0 and beyond <= last and _cover_in_grille(plan[beyond][4]):
+				continue
+			_cover_quad(tool, uv, side_end[2], side_end[3], side_end[5], side_end[4],
+				(side_end[6] as Vector3) - (side_end[2] as Vector3))
+		for j in range(1, COVER_GRILLE_SLATS + 1):
+			var f := float(j) / float(COVER_GRILLE_SLATS + 1)
+			var ya := a0.lerp(a1, f)
+			var yb := b0.lerp(b1, f)
+			var drop := Vector3.DOWN * 0.035
+			_cover_quad(tool, uv, ya, yb, (depth_of.call(i + 1, yb) as Vector3) + drop,
+				(depth_of.call(i, ya) as Vector3) + drop, out + Vector3.UP)
+	# The flat top that cuts the dome off, fanned from its middle.
 	var hub := Vector3.ZERO
-	for p in rim:
-		hub += p
-	hub /= float(rim.size())
-	for i in rim.size():
-		_cover_tri(tool, uv, hub, rim[i], rim[(i + 1) % rim.size()], Vector3.UP)
+	for ring in rings:
+		hub += (ring as Array)[-1]
+	hub /= float(rings.size())
+	for i in last:
+		_cover_tri(tool, uv, hub, rings[i][-1], rings[i + 1][-1], Vector3.UP)
+	_cover_tri(tool, uv, hub, rings[last][-1], rings[0][-1], Vector3.UP)
 	# The front, where the cover meets the cab and valve bank.
-	var front := PackedVector3Array([
-		Vector3(COVER_FRONT_X, COVER_BOTTOM_Y, -COVER_SIDE_Z), Vector3(COVER_FRONT_X, COVER_BOTTOM_Y, COVER_SIDE_Z),
-		Vector3(COVER_FRONT_X, top, COVER_SIDE_Z), Vector3(COVER_FRONT_X, COVER_TOP_Y, inner_z),
-		Vector3(COVER_FRONT_X, COVER_TOP_Y, -inner_z), Vector3(COVER_FRONT_X, top, -COVER_SIDE_Z)])
-	for i in range(1, front.size() - 1):
-		_cover_tri(tool, uv, front[0], front[i], front[i + 1], Vector3.RIGHT)
+	var front := PackedVector3Array()
+	for p in rings[0]:
+		front.append(p)
+	var right: Array = (rings[last] as Array).duplicate()
+	right.reverse()
+	for p in right:
+		front.append(p)
+	var middle := Vector3.ZERO
+	for p in front:
+		middle += p
+	middle /= float(front.size())
+	for i in front.size():
+		_cover_tri(tool, uv, middle, front[i], front[(i + 1) % front.size()], Vector3.RIGHT)
+	# The top grille: a dark panel laid on the top, with slats across it.
+	var g: Rect2 = COVER_TOP_GRILLE
+	var lift := Vector3.UP * 0.004
+	var at_top := func(x: float, z: float) -> Vector3: return Vector3(x, COVER_TOP_Y, z) + lift
+	_cover_quad(recess, uv, at_top.call(g.position.x, g.position.y), at_top.call(g.end.x, g.position.y),
+		at_top.call(g.end.x, g.end.y), at_top.call(g.position.x, g.end.y), Vector3.UP)
+	for j in COVER_TOP_SLATS:
+		var x := lerpf(g.position.x + 0.02, g.end.x - 0.02, float(j) / float(COVER_TOP_SLATS - 1))
+		var half := 0.009
+		var high := Vector3.UP * 0.025
+		var a := Vector3(x - half, COVER_TOP_Y, g.position.y)
+		var b := Vector3(x + half, COVER_TOP_Y, g.position.y)
+		var c := Vector3(x + half, COVER_TOP_Y, g.end.y)
+		var d := Vector3(x - half, COVER_TOP_Y, g.end.y)
+		_cover_quad(tool, uv, a + high, b + high, c + high, d + high, Vector3.UP)
+		_cover_quad(tool, uv, a, d, d + high, a + high, Vector3.LEFT)
+		_cover_quad(tool, uv, b, c, c + high, b + high, Vector3.RIGHT)
 	tool.generate_normals()
 	tool.generate_tangents()
 	var built := tool.commit()
-	built.surface_set_material(0, paint)
+	built.surface_set_material(0, _cover_paint(paint, uv))
+	recess.generate_normals()
+	recess.generate_tangents()
+	built = recess.commit(built)
+	built.surface_set_material(1, dark)
 	var cover := MeshInstance3D.new()
 	cover.name = "Engine_Cover_Shell"
 	cover.mesh = _crease(built, CREASE_DEG)
 	housing.add_child(cover)
 	return cover
 
-# The rear lettering sat on the old cover; it goes onto the new arc, just
-# proud of it. The KX080-3 lettering lower down is on the counterweight.
+# The shell's height at a plan point: the flat top, or the dome's fall
+# toward the nearest edge of the footprint. Ahead of the shell, its front
+# section.
+static func _cover_height_at(x: float, z: float) -> float:
+	var edge := COVER_SIDE_Z - absf(z)
+	if x < COVER_FRONT_X:
+		var at := Vector2(x, z)
+		for i in COVER_PLAN_STEPS + 1:
+			var theta := lerpf(-PI * 0.5, PI * 0.5, float(i) / float(COVER_PLAN_STEPS))
+			edge = minf(edge, at.distance_to(_cover_tail(theta)))
+	if edge >= COVER_DOME_IN:
+		return COVER_TOP_Y
+	if edge <= 0.0:
+		return COVER_WALL_TOP_Y
+	var turn := acos(1.0 - edge / COVER_DOME_IN * (1.0 - cos(COVER_DOME_TURN)))
+	return COVER_WALL_TOP_Y + (COVER_TOP_Y - COVER_WALL_TOP_Y) * sin(turn) / sin(COVER_DOME_TURN)
+
+static func _tuck_valve_cover(housing: MeshInstance3D, valve: MeshInstance3D) -> void:
+	if valve == null or valve.mesh == null:
+		return
+	var to_housing: Transform3D = housing.transform.affine_inverse() * valve.transform
+	# Its foot, its width, and its crest where it meets the shell's front.
+	var foot := INF
+	var width := Vector2(INF, -INF)
+	var crest := Vector3(0, -INF, 0)
+	for surface in valve.mesh.get_surface_count():
+		for p in (valve.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			var at: Vector3 = to_housing * p
+			foot = minf(foot, at.y)
+			width = Vector2(minf(width.x, at.z), maxf(width.y, at.z))
+			if absf(at.x - COVER_FRONT_X) < 0.05 and at.y > crest.y:
+				crest = at
+	if crest.y <= foot:
+		return
+	# Drawn down by a factor that depends only on the distance along it, so
+	# it stays one smooth surface, easing from full height at VALVE_BLEND_X
+	# to meeting the dome at the shell's front. Behind that it is inside the
+	# shell's footprint, and is kept just under the dome's surface.
+	var meet := clampf((_cover_height_at(COVER_FRONT_X, crest.z) - VALVE_TUCK_M - foot)
+		/ (crest.y - foot), 0.0, 1.0)
+	var tuck := func(at: Vector3) -> Vector3:
+		if at.x >= VALVE_BLEND_X or at.y <= foot:
+			return at
+		var blend := clampf((VALVE_BLEND_X - at.x) / (VALVE_BLEND_X - COVER_FRONT_X), 0.0, 1.0)
+		blend = blend * blend * (3.0 - 2.0 * blend)
+		at.y = foot + (at.y - foot) * lerpf(1.0, meet, blend)
+		if at.x < COVER_FRONT_X:
+			at.y = maxf(foot, minf(at.y, _cover_height_at(at.x, at.z) - VALVE_TUCK_M))
+		return at
+	valve.mesh = _moved_mesh(valve.mesh, to_housing, tuck)
+	# The old housing under it was hidden by its full height. Drawn down
+	# by the same amount it lay against the black and showed through it, so
+	# under the drawn-down stretch it is flattened to the black cover's foot.
+	var under := func(at: Vector3) -> Vector3:
+		if at.z < width.x - 0.03 or at.z > width.y + 0.03 or at.x >= VALVE_BLEND_X:
+			return at
+		at.y = minf(at.y, foot)
+		return at
+	housing.mesh = _moved_mesh(housing.mesh, Transform3D.IDENTITY, under)
+
+# Every vertex of a mesh through move(), which works in the housing's frame.
+static func _moved_mesh(source: Mesh, to_housing: Transform3D, move: Callable) -> ArrayMesh:
+	var back: Transform3D = to_housing.affine_inverse()
+	var out := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays: Array = source.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for i in verts.size():
+			verts[i] = back * (move.call(to_housing * verts[i]) as Vector3)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(surface, source.surface_get_material(surface))
+		out.surface_set_name(surface, source.surface_get_name(surface))
+	return out
+
+# The exhaust stack stood inside the old, taller cover with only its cap
+# showing. It is raised to stand EXHAUST_STANDS_M clear of the new top.
+static func _raise_exhaust(housing: MeshInstance3D, exhaust: MeshInstance3D) -> void:
+	if exhaust == null or exhaust.mesh == null:
+		return
+	var to_housing: Transform3D = housing.transform.affine_inverse() * exhaust.transform
+	var box: AABB = to_housing * exhaust.mesh.get_aabb()
+	var middle := box.get_center()
+	var lift := _cover_height_at(middle.x, middle.z) + EXHAUST_STANDS_M - box.end.y
+	# The stack and the housing hang from the same parent.
+	exhaust.position += housing.transform.basis * Vector3.UP * lift
+
+# The rear lettering sat on the old cover, partly where the dome now curves
+# in. It is shrunk to COVER_DECAL_SCALE, lowered onto the upright rear wall
+# and laid on it, just proud.
+# The KX080-3 lettering lower down is on the counterweight.
 static func _move_rear_decal(housing: MeshInstance3D, decals: MeshInstance3D) -> void:
 	if decals == null or decals.mesh == null:
 		return
 	var to_housing: Transform3D = housing.transform.affine_inverse() * decals.transform
 	var back: Transform3D = to_housing.affine_inverse()
+	var power := COVER_PLAN_N / 2.0
 	var out := ArrayMesh.new()
 	for surface in decals.mesh.get_surface_count():
 		var arrays: Array = decals.mesh.surface_get_arrays(surface)
@@ -403,9 +632,14 @@ static func _move_rear_decal(housing: MeshInstance3D, decals: MeshInstance3D) ->
 			var at: Vector3 = to_housing * verts[i]
 			if at.y < COVER_BOTTOM_Y or at.x > -1.2:
 				continue
-			var plan := Vector2(at.x - COVER_REAR_CENTRE_X, at.z)
-			plan = plan.normalized() * (COVER_REAR_R + 0.004)
-			verts[i] = back * Vector3(COVER_REAR_CENTRE_X + plan.x, at.y, plan.y)
+			at.z *= COVER_DECAL_SCALE
+			var theta := asin(clampf(signf(at.z) * pow(absf(at.z) / COVER_SIDE_Z, power), -1.0, 1.0))
+			var on := _cover_tail(theta)
+			var along := _cover_tail(theta + 1e-3) - _cover_tail(theta - 1e-3)
+			var normal := Vector2(along.y, -along.x).normalized()
+			if normal.x > 0.0:
+				normal = -normal
+			verts[i] = back * Vector3(on.x + normal.x * 0.004, COVER_DECAL_TO_Y + (at.y - COVER_DECAL_FROM_Y) * COVER_DECAL_SCALE, on.y + normal.y * 0.004)
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		out.surface_set_material(surface, decals.mesh.surface_get_material(surface))
@@ -813,6 +1047,8 @@ func attach_excavator(machine: Node3D) -> void:
 	if cover is MeshInstance3D and (cover as MeshInstance3D).mesh != null:
 		_build_engine_cover(cover)
 		_move_rear_decal(cover, _find(machine_root, "Upper_Decals") as MeshInstance3D)
+		_tuck_valve_cover(cover, _find(machine_root, "Hydraulic_Valve_Bank_Moulded_Cover") as MeshInstance3D)
+		_raise_exhaust(cover, _find(machine_root, "Exhaust_Stack") as MeshInstance3D)
 	for crease_name in CREASED_PARTS:
 		var housing := _find(machine_root, crease_name)
 		if housing is MeshInstance3D and (housing as MeshInstance3D).mesh != null:
