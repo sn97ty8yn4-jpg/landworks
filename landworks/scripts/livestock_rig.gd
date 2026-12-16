@@ -106,43 +106,65 @@ static func _stride(p: float, duty: float) -> Vector2:
 
 # `state` is what animals.gd calls it (graze, walk, follow, drink, drinking,
 # watch, flee, huddle); `speed` its ground speed; `size` its scale against
-# the model; `look` which way a thing it is watching lies (radians, + left).
-static func pose_cow(rig: Dictionary, delta: float, state: String, speed: float, size: float, look := 0.0) -> void:
+# the model; `look` which way a thing it is watching lies (radians, + left);
+# `turning` how fast it is coming round (radians a second).
+static func pose_cow(rig: Dictionary, delta: float, state: String, speed: float, size: float, look := 0.0,
+		turning := 0.0) -> void:
 	var noise: RandomNumberGenerator = rig["noise"]
 	rig["t"] = float(rig["t"]) + delta
 	var t: float = rig["t"]
 	# The gait: a four-beat walk, easing into a diagonal trot.
 	var trot := clampf((speed - 1.15) / 0.7, 0.0, 1.0)
 	var cycle := lerpf(1.55, 2.6, trot) * size
-	rig["step"] = fposmod(float(rig["step"]) + speed * delta / cycle, 1.0)
+	# Coming round, it walks its feet round too: its ends swing about its
+	# middle, so a turn is stepped as if walking at the speed its ends move
+	# (about 0.75 m a radian), and the legs never stand still under a body
+	# that turns on them.
+	var stepping := maxf(speed, absf(turning) * 0.75 * size)
+	# Coming round slowly it pivots: the forelegs side-step round toward the
+	# turn, crossing as they go, while the hind legs shuffle a little the
+	# other way under the hindquarters it turns about. The steps are short
+	# and quicker than a walk's, and mostly sideways, not forward.
+	var pivot := clampf(absf(turning) / 0.35, 0.0, 1.0) * (1.0 - clampf(speed / 0.5, 0.0, 1.0))
+	var toward := signf(turning)
+	# Its forefeet are a little over a metre from the hindquarters it turns
+	# about, so they must cover that much ground a radian: about three
+	# short side-steps a radian, or they would skate.
+	var rate := lerpf(stepping / cycle, absf(turning) * 3.0, pivot)
+	rig["step"] = fposmod(float(rig["step"]) + rate * delta, 1.0)
 	var phase: float = rig["step"]
-	var moving := clampf(speed / 0.35, 0.0, 1.0)
-	var swing := lerpf(0.3, 0.46, trot) * moving
+	var moving := clampf(stepping / 0.35, 0.0, 1.0)
+	var swing := lerpf(0.3, 0.46, trot) * moving * (1.0 - 0.95 * pivot)
 	var duty := lerpf(0.68, 0.5, trot)
 	var legs := [["L Thigh", 0.0, true], ["L UpperArm", lerpf(0.25, 0.5, trot), false],
 		["R Thigh", 0.5, true], ["R UpperArm", lerpf(0.75, 1.0, trot), false]]
 	for leg in legs:
 		var s := _stride(fposmod(phase + float(leg[1]), 1.0), duty)
 		var reach := s.x * swing
-		var lift := s.y * moving
+		var lift := s.y * moving * (1.0 + 0.25 * pivot)
 		var side: String = str(leg[0]).substr(0, 2)
+		# Sideways: each foot is set down toward where it is going and the
+		# body turns over it (+ to the left, as roll swings a hanging leg).
+		var aside := s.x * moving * pivot * toward * (-0.015 if leg[2] else 0.17)
 		if leg[2]:
 			# Hind: the thigh swings from the hip; in the swing the stifle and
 			# hock fold the hoof up under the body.
-			_turn(rig, leg[0], pitch(-reach))
+			_turn(rig, leg[0], pitch(-reach) * roll(aside))
 			_turn(rig, side + "Calf", pitch(0.42 * lift))
 			_turn(rig, side + "Foot", pitch(-0.75 * lift))
 			_turn(rig, side + "Toe0", pitch(0.35 * lift))
 		else:
 			# Fore: the shoulder swings; in the swing the knee folds the
 			# cannon and hoof back and up.
-			_turn(rig, leg[0], pitch(-reach))
+			_turn(rig, leg[0], pitch(-reach) * roll(aside))
 			_turn(rig, side + "Forearm", pitch(-0.12 * lift))
 			_turn(rig, side + "Hand", pitch(1.0 * lift))
 			_turn(rig, side + "Finger0", pitch(0.45 * lift))
 	# The back gives a little with each step.
-	_turn(rig, "Spine1", roll(sin(TAU * phase * 2.0) * 0.025 * moving))
-	_turn(rig, "Spine2", yaw(sin(TAU * phase) * 0.03 * moving))
+	# Pivoting, the back bends into the turn, and it leans a little out of it.
+	var bend := toward * pivot
+	_turn(rig, "Spine1", roll(sin(TAU * phase * 2.0) * 0.025 * moving - 0.03 * bend) * yaw(0.06 * bend))
+	_turn(rig, "Spine2", yaw(sin(TAU * phase) * 0.03 * moving + 0.08 * bend))
 	# Head down to graze or drink, standing still; up and looking when
 	# watching something; low and still huddled in the rain.
 	var down := 1.0 if (state == "graze" or state == "drinking") and speed < 0.25 else 0.0
@@ -159,20 +181,26 @@ static func pose_cow(rig: Dictionary, delta: float, state: String, speed: float,
 		rig["look_to"] = noise.randf_range(-0.5, 0.5)
 	var aim: float = lerpf(float(rig["look_to"]), clampf(look, -1.1, 1.1), alert)
 	rig["look"] = lerp_angle(float(rig["look"]), aim, minf(1.0, delta * 2.0))
-	var turned: float = rig["look"]
+	# Pivoting, the head leads round into the turn.
+	var turned: float = rig["look"] + 0.7 * bend
 	var nod := sin(TAU * phase * 2.0) * 0.06 * moving
 	var sweep := sin(t * 0.6) * 0.22 * graze
 	if rig["pins"].is_empty():
 		for bone in ["L Clavicle", "R Clavicle"]:
 			if rig["bones"].has(bone):
 				rig["pins"].append(rig["bones"][bone])
-	var base := 0.68 * graze
+	# Grazing, the neck drops from the withers in one near-straight line
+	# and the head tips back on it, so the face hangs down and the muzzle
+	# reaches the grass just ahead of the forefeet. (Bent along its length
+	# instead, the neck hooked and the head curled under the chest, short
+	# of the ground.)
+	var base := 1.8 * graze
 	_turn(rig, "Neck", pitch(base))
 	_turn(rig, "L Clavicle", pitch(-base))
 	_turn(rig, "R Clavicle", pitch(-base))
-	_turn(rig, "Neck1", pitch(0.55 * graze - 0.18 * alert + nod) * yaw(turned * 0.25 + sweep * 0.5))
-	_turn(rig, "Neck2", pitch(0.45 * graze - 0.1 * alert) * yaw(turned * 0.35 + sweep * 0.5))
-	_turn(rig, "Head", pitch(0.05 * graze - 0.12 * alert + nod * 0.5) * yaw(turned * 0.25))
+	_turn(rig, "Neck1", pitch(0.0 * graze - 0.18 * alert + nod) * yaw(turned * 0.25 + sweep * 0.5))
+	_turn(rig, "Neck2", pitch(-0.1 * graze - 0.1 * alert) * yaw(turned * 0.35 + sweep * 0.5))
+	_turn(rig, "Head", pitch(-0.75 * graze - 0.12 * alert + nod * 0.5) * yaw(turned * 0.25))
 	# Chewing, head down.
 	_turn(rig, "Xtra Mouth", pitch(-0.1 * maxf(0.0, sin(t * 8.5)) * graze))
 	# Ears: a flick now and then, forward when it watches.

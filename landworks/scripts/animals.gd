@@ -243,7 +243,8 @@ func _advance_clips(delta: float, camera: Camera3D, eye: Vector3) -> void:
 		if animal.has("threat_at"):
 			var to: Vector2 = Vector2(animal["threat_at"]) - Vector2(animal["pos"])
 			look = wrapf(atan2(to.x, to.y) - float(animal["heading"]), -PI, PI)
-		RIG.pose_cow(animal["rig"], owed, animal["state"], animal["speed"], float(animal.get("scale", 1.0)), look)
+		RIG.pose_cow(animal["rig"], owed, animal["state"], animal["speed"], float(animal.get("scale", 1.0)), look,
+			float(animal.get("turn", 0.0)))
 
 func _think(animal: Dictionary, delta: float, threats: Array) -> void:
 	var pos: Vector2 = animal["pos"]
@@ -507,6 +508,14 @@ func _waters_edge(pos: Vector2, bounds: Rect2) -> Vector2:
 				break
 	return best
 
+# How fast it is coming round, eased, for the rig to step its feet through
+# the turn.
+func _note_turn(animal: Dictionary, was: float, now: float, delta: float) -> void:
+	if delta <= 0.0:
+		return
+	var rate := wrapf(now - was, -PI, PI) / delta
+	animal["turn"] = lerpf(float(animal.get("turn", 0.0)), rate, minf(1.0, delta * 8.0))
+
 func _clamp_in(at: Vector2, bounds: Rect2) -> Vector2:
 	return Vector2(clampf(at.x, bounds.position.x + 1.5, bounds.end.x - 1.5),
 		clampf(at.y, bounds.position.y + 1.5, bounds.end.y - 1.5))
@@ -532,15 +541,29 @@ func _move(animal: Dictionary, delta: float) -> void:
 	if to_goal.length() < 0.6 and state != "graze":
 		want = 0.0
 	var heading: float = animal["heading"]
+	var was := heading
 	if to_goal.length() > 0.3 and want > 0.0:
 		var aim := atan2(to_goal.x, to_goal.y)
-		heading = rotate_toward(heading, aim, delta * (2.5 if state == "flee" else 1.1))
+		# A beast stood still comes round slowly, stepping its feet round
+		# (the rig walks them through the turn); under way it turns faster.
+		var rate := lerpf(0.5, 1.1, clampf(float(animal["speed"]) / 0.6, 0.0, 1.0))
+		heading = rotate_toward(heading, aim, delta * (2.5 if state == "flee" else rate))
+		# A long way round, it pivots most of the way where it stands before
+		# it walks on, as cattle do, rather than walking a wide circle.
+		if cattle and state != "flee" and absf(wrapf(aim - heading, -PI, PI)) > 1.0:
+			want = minf(want, 0.12)
 	# Tails to the weather in the rain: the wind comes from the south-west.
 	if state == "huddle" and to_goal.length() < 1.0:
 		heading = rotate_toward(heading, atan2(0.6, 0.8), delta * 0.4)
 	var speed: float = move_toward(float(animal["speed"]), want, delta * (3.0 if cattle else 9.0))
 	var dir := Vector2(sin(heading), cos(heading))
 	var next := pos + dir * speed * delta
+	# Turning slowly, cattle come round about their hindquarters, half a
+	# metre behind the middle, not spinning about the middle: the forequarters
+	# swing round and the hind feet shuffle.
+	if cattle:
+		var behind := 0.5 * (1.0 - clampf(speed / 0.5, 0.0, 1.0))
+		next += (dir - Vector2(sin(was), cos(was))) * behind
 	# Keep apart from one another.
 	for other in herd:
 		if is_same(other, animal) or other["herd"] != animal["herd"]:
@@ -581,6 +604,7 @@ func _move(animal: Dictionary, delta: float) -> void:
 	var limit := CATTLE_WADE_M if cattle else ROO_WADE_M
 	if state == "drinking":
 		limit = 0.35
+	_note_turn(animal, was, heading, delta)
 	if next.distance_squared_to(pos) < 0.0001:
 		animal["pos"] = next
 		animal["heading"] = heading
@@ -592,9 +616,12 @@ func _move(animal: Dictionary, delta: float) -> void:
 		if state != "drinking" and state != "drink":
 			_choose(animal)
 	elif not _walkable(next, animal["kind"]):
+		# Off somewhere it cannot walk: a goal off to the side, which it
+		# turns to and walks to like any other, not a quarter turn at once.
 		next = pos
 		speed = 0.0
-		animal["heading"] = heading + PI * 0.5
+		var aside := Vector2(sin(heading + PI * 0.5), cos(heading + PI * 0.5))
+		animal["goal"] = _clamp_in(pos + aside * 4.0, bounds) if cattle else pos + aside * 4.0
 	animal["pos"] = next
 	animal["heading"] = heading
 	animal["speed"] = speed

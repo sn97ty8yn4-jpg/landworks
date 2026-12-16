@@ -29,6 +29,37 @@ or the repository.
   for a frame (frame_post_draw never fires). It now fails at once with
   "LANDSCAPE FAIL needs a window" (exit 4). Run with a window, it passes.
   `docs/LANDSCAPE_INTEGRATION.md` says so.
+- **Frame rate after the farm work** (`frame_profile.gd`, digging, this
+  laptop, back to back): `0e04da7` (before the fences, gates, herds,
+  livestock pack and grass decals) 20.2 fps, physics 20.8 ms a frame; now
+  20.5 fps, 20.2 ms. GPU and draw calls (about 4,450) unchanged, every probe
+  section within a few percent. A first run straight after the test sweep
+  read 17.4 fps and 29 ms physics: throttling, not the build. Draw calls
+  are well above the ~2,600 in "Frame rate" below on both builds, so that
+  rise predates this work.
+- **Livestock checked in game**: all 30 cattle rigged, grazing heads-down
+  and walking as herds inside their paddocks; 14 chickens foraging in two
+  flocks by the homestead and hay barn. Every herd draws the pack's black
+  cow, including those `HERDS` lists as Hereford and Murray Grey. Kept as
+  all-Angus by choice: a hide recolour (Hereford red and white, Murray
+  Grey) was tried and dropped.
+- **Cow grazing pose and turning** (`livestock_rig.gd`, `animals.gd`):
+  grazing now drops the neck from the withers in one line (Neck 1.8 rad,
+  Neck1 0, Neck2 -0.1, Head -0.75 at full graze) so the muzzle reaches the
+  grass; before, the bend was spread down the neck and the head curled
+  under, about 0.5 m short.
+- **Cow turning: a pivot gait.** `_move` records each beast's turn rate
+  (`"turn"`). Slow turns pivot about the hindquarters (0.5 m behind the
+  middle; `_move` shifts the body for it), at 0.5 rad/s standing, and a turn
+  of over a radian is mostly made standing before it walks on. In
+  `pose_cow`, `pivot` (turning, not under way) gives about three short steps
+  a radian: forelegs side-step toward the turn (roll 0.17), crossing and
+  spreading; hind legs step nearly in place; the forward swing is cut 95%;
+  the back bends into the turn, leans out of it, and the head leads. Planted
+  forefeet slide 0.2-0.45 m a radian (1.15 m if turned on still feet). The
+  instant quarter turn on unwalkable ground is now a goal to the side.
+  In game, 1,376 near-still turning samples, legs stepping in all but 5.
+  `livestock_smoke` and `cattle_smoke` PASS.
 - **`playable_dig_regression` with fine ground**: the open note was stale
   and is marked resolved (see below). Fine ground is on in the test (13
   fine chunks headless), shell 52 mm against the 60 mm limit.
