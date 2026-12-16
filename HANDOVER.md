@@ -8,6 +8,67 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-16 (4) — clean engine cover, machine self-contact
+
+Uncommitted on top of `3e664f6`.
+
+### Engine cover
+- The model's rear engine cover is a lumpy pillow: its top runs from 1.16 to
+  1.32 m and its sides from 0.96 to 1.12 m (housing frame). Two fixes were
+  tried and dropped: re-creasing the normals (the lumps showed as facets) and
+  pulling the vertices onto a clean form (the triangulation and the baked
+  paint still carried the lumps).
+- `rigged_machine_art._build_engine_cover` builds a plain shell around it
+  instead, as `Engine_Cover_Shell`, a child of `Upper_Housing`. It has a flat
+  top at 1.33, flat sides at ±1.12, a rear arc of R 4.01 m centred at
+  x +2.57, 80 mm chamfers on every top edge, and a lined opening in each side
+  sized from the louvre surfaces. It uses the cover's own paint material, with
+  UVs held on one texel from its top panel, so the finish pass treats it as
+  the same paint. The original cover stays inside it.
+- `_move_rear_decal` moves the rear KUBOTA lettering onto the new arc, 4 mm
+  proud of it. The KX080-3 lettering on the counterweight is not touched.
+- `Counterweight_Bumper` is re-shaded with 30° creases (`_crease`), and the
+  shell uses the same creasing. Its normals were checked corner by corner
+  against the originals: all 7176 (housing) and 390 (counterweight) agree in
+  sign.
+
+### Machine self-contact (the slide)
+- `sandbox_excavator._exclude_self_contact`: the machine's bodies no longer
+  collide with each other through Jolt. The only pairs kept are bucket↔blade
+  and stick↔blade. Contacts between the arm, boom, upper and undercarriage
+  leaked a net push into the chassis through Jolt's position correction.
+- The bucket-on-blade contact was also replaced once, by a scripted
+  equal-and-opposite force pair. That twisted the upper against the
+  undercarriage about the slew, and was taken back out.
+- Measured with a parked probe (drift m / yaw °, "after" = 3 s with no
+  input):
+
+| Scenario | Before | Scripted blade stop | Now |
+|---|---|---|---|
+| Bucket curled hard onto the blade | 0.104 / −3.6 | 0.204 / 9.4 | 0.053 / 0.02 |
+| Boom-down drag along the ground | 0.308 after, peak 0.72 m/s | 0.056 | 0.051, peak 0.24 m/s |
+| Tucked onto the blade | 0.052 | 0.097 | 0.052 |
+| Tucked, blade down | 0.092 | 0.104 | 0.092 |
+| Slew with the bucket pressed down | 7.2° → 11.3° after | — | unchanged |
+
+- Not fixed: slewing with the bucket pressed into the ground still turns the
+  tracks about 7°, and they carry on to about 11° after the lever is let go.
+  That is the slew reaction against the tracks' small sideways grip
+  (`LATERAL_GRIP_FRACTION` 0.18, which must not be raised; see its comment).
+- Tried and dropped:
+  - A ground grip on the bucket's bearing points (60 and 12 kN·s/m, only with
+    all four track patches down and only when not cutting). It stopped the
+    curled-press slide but made the slew run on to 17–19°.
+  - A grip only while leaning on the bucket. It changed nothing in the
+    curled press and made the ground drag worse (0.056 → 0.785).
+
+Tests after these changes, run one at a time, 18 of 18 PASS: rigged_model,
+machine_visual, detailed_skin, detailed_cab, playable_dig, boom_plant,
+machine_feel, machine_controls, unpowered_soil, slope_stability,
+earthwork_machine, full_bucket, coupling, track_runaway, machine_sound_pack,
+auger, work_pad_access, below_grade. The full suite was not re-run.
+
+
 ## Update 2026-12-16 (3) — V17N excavator, lower arm torques, solid bucket, softer ground, sound pack
 
 All uncommitted on top of `fd7e755`, together with update (2) below.

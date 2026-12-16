@@ -61,6 +61,32 @@ var blade_edge_local := Vector3(0, -0.23, -0.90)
 # further forward and its tail 0.14 m shorter than V15D's, which at the
 # V15D figure of 0.62 put the whole machine's centre 9 cm ahead of the
 # slew; at 0.76 it is back within a few centimetres.
+# The machine's own parts do not collide with each other through Jolt,
+# EXCEPT the bucket and stick against the dozer blade. Each part is one body
+# of one articulated machine, so a contact between two of them should net to
+# nothing - but the arm, boom, upper and undercarriage brushing each other
+# leaked a net push into the chassis through the solver's position
+# correction. Measured parked, nothing on the tracks: after a boom-down drag
+# of the bucket along the ground, 0.2 m more slide AFTER every lever was
+# released, at up to 0.7 m/s; excluded, 0.05 m.
+# The bucket-on-blade contact was excluded too at first and replaced by a
+# scripted force pair, which could not push the machine as a whole but did
+# twist the upper against the undercarriage about the slew: curled hard
+# onto the blade, the parked machine slid 0.20 m and turned 9 degrees.
+# Real contact there measured 0.05 m and 0.02 degrees, so the blade keeps
+# its steel-on-steel contact with the bucket and stick.
+func _exclude_self_contact() -> void:
+    var parts: Array[RigidBody3D] = []
+    for body in [undercarriage, upper, king_post, dozer_blade, boom, stick, bucket]:
+        if body != null:
+            parts.append(body)
+    for i in parts.size():
+        for j in range(i + 1, parts.size()):
+            var pair := [parts[i], parts[j]]
+            if pair.has(dozer_blade) and (pair.has(stick) or pair.has(bucket)):
+                continue
+            parts[i].add_collision_exception_with(parts[j])
+
 func _fit_v17n_geometry() -> void:
     boom_length = 2.336623
     stick_length = 1.613730
@@ -246,6 +272,7 @@ func _ready() -> void:
     fit_blade_and_offset = true
     _fit_v17n_geometry()
     _build_machine()
+    _exclude_self_contact()
     # The playable machine has the full hydraulic supply available to its
     # single-axis controls. The lab defaults made the boom and stick take
     # longer to respond than the rigged machine needs; shared flow still
