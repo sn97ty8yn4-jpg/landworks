@@ -8,6 +8,50 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-17 — floods: the river comes up, the creek goes over its banks
+
+**Creek flow.** Base 1.0 m3/s (was 0.6), storm 3.5 m3/s (was 2.2), in
+`water.gd`. The storm brings the creek bank-full. 4.0 m3/s was tried: the
+creek alone then spilled into the yard inside three minutes, because the
+bank lip west of the creek stands only ~5 cm above the yard's grade. That
+fails water_smoke's "flat yard holds standing water" gate, so 3.5 it is.
+
+**East edge drains.** The world's east edge used to be a wall, so every drop
+over the banks ran west into the yard. It is now a broad weir like the south
+edge, counted in `total_out_edge`.
+
+**The river floods, slowly.** `weather.river_flood` follows rain over 240 s
+up and 900 s down (the creek's `wet_spell` takes 90 s / 600 s).
+`countryside.river_level()` is −1.0 m plus up to 0.75 m. The river sheet is
+drawn 45 m half-width (was 16), so it spreads over its flats as far as the
+ground allows. The downstream creek ribbon is backed up to the river's level.
+
+**The creek meets the river.** Once `river_flood` > 0.3, weather sets
+`water.river_stage` to the river's level. At the east and south edges
+(`_over_edge`), outflow is then only the head above the river: the edge is
+drowned. Where the river stands above the water inside, it comes in over the
+edge (`total_in_river`, part of the budget). So a few minutes into a storm
+the creek can't get away. It backs up and spreads over the low strip either
+side, up to the yard fences. At its peak the river is −0.25 m, still below
+the yard's grade (~−0.03), so the yard itself stays dry.
+
+**Dammed, it spreads sooner and wider.** Probe at 4 m3/s for 4 minutes:
+
+| Case | Over the banks |
+|---|---|
+| Open creek | ~120 m2 |
+| Dammed | ~1800 m2, reaching 50 m |
+| Dammed, river up | ~2100 m2, reaching 64 m |
+
+**Cost.** A water step costs 2–3 ms with the creek in its banks. With the
+wide floods above it was 10–16 ms. That is the price of a big flood; it is
+still one step at 15 Hz.
+
+**Test.** water_smoke passes: creek 1.00 in / 0.88 out, dam rise 0.31 m,
+storm pond 0.35 m, yard dry, ford crosses. Its storm runs the weather by
+`step()` only, never `apply()`, so `river_stage` stays −INF there. The gate
+tests the creek's own storm, not the river's backwater.
+
 ## Update 2026-12-17 (9) — grass decals on bare ground, landscape test, dig note
 
 - **Grass decals.** The pack's `sparse_kikuyu` (a creeping runner) and

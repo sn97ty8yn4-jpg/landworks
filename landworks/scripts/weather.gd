@@ -32,6 +32,15 @@ var cloud := 0.0
 var rain := 0.0
 var wet := 0.0
 var wet_spell := 0.0
+# The river, slower again: a big river peaks well after the rain on its
+# catchment, so it climbs over about four minutes of storm and takes a
+# quarter of an hour to go down. In flood it stands up to the world's edges,
+# and the creek can no longer get away into it.
+var river_flood := 0.0
+const RIVER_RISE_S := 240.0
+const RIVER_FALL_S := 900.0
+# Below this the river is down in its own channel, under the creek's mouth.
+const RIVER_REACHES := 0.3
 var auto := true
 var _next_change_s := 0.0
 var _flash := 0.0
@@ -83,6 +92,8 @@ func describe() -> String:
 	var line: String = NAMES[state]
 	if water != null:
 		line += "  creek %.2f m3/s" % lerpf(water.CREEK_BASE_M3S, water.CREEK_STORM_M3S, wet_spell)
+		if river_flood > RIVER_REACHES:
+			line += "  river in flood"
 	return line + ("" if auto else "  (held)")
 
 # Step to the next weather; it then holds for a while before it changes by
@@ -131,6 +142,7 @@ func step(delta: float) -> void:
 	rain = move_toward(rain, falling, delta / (8.0 if falling > rain else 5.0))
 	wet = move_toward(wet, 1.0, delta * rain / 40.0) if rain > 0.05 else move_toward(wet, 0.0, delta / 240.0)
 	wet_spell = move_toward(wet_spell, rain, delta / (90.0 if rain > wet_spell else 600.0))
+	river_flood = move_toward(river_flood, rain, delta / (RIVER_RISE_S if rain > river_flood else RIVER_FALL_S))
 	# Lightning, in a storm: a flash, and thunder after it as far off as it is.
 	if state == STORM and rain > 0.6:
 		_flash_clock -= delta
@@ -175,10 +187,13 @@ func apply() -> void:
 	if water != null:
 		water.rain = rain
 		water.wet_spell = wet_spell
+		water.river_stage = -INF
+		if countryside != null and river_flood > RIVER_REACHES and countryside.has_method("river_level"):
+			water.river_stage = countryside.river_level(river_flood)
 	if earth != null:
 		earth.wetness = wet
 	if countryside != null and countryside.has_method("set_flood"):
-		countryside.set_flood(wet_spell)
+		countryside.set_flood(wet_spell, river_flood)
 	if streaks != null:
 		streaks.emitting = rain > 0.02
 		streaks.amount_ratio = clampf(rain, 0.0, 1.0)

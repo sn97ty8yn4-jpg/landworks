@@ -60,6 +60,17 @@ const FENCE_REACH_M := 200.0
 # The river: water level, and where its channel runs.
 const RIVER_LEVEL := -1.0
 const RIVER_HALF_M := 7.0
+# How far it rises in full flood: out of its channel and over the low flats
+# either side, to a quarter of a metre under the yard's grade. At the world's
+# east and south edges the simulated water meets it at the same level
+# (water.gd's river_stage), so the flood runs on into the world with no seam:
+# it fills the low strip east of the creek and backs the creek up, so a long
+# storm puts the creek over its banks. Raised to the yard's lip it drowned
+# the whole yard on its own and cost the water three times the time.
+const RIVER_FLOOD_RISE_M := 0.75
+# Its sheet is drawn this wide, so in flood it spreads as far as the ground
+# lets it; where the ground stands higher, the ground hides it.
+const RIVER_SHEET_HALF_M := 45.0
 
 var keep_clear: Array = []
 var earth: Node3D
@@ -826,7 +837,7 @@ func _river() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var edge := grid_max().x + 1.0
 	var z := -RING_REACH_M
-	var half := 16.0
+	var half := RIVER_SHEET_HALF_M
 	while z < RING_REACH_M:
 		var z1 := z + 5.0
 		var a := river_x(z)
@@ -951,13 +962,25 @@ func _creek_ribbon(label: String, z0: float, z1: float) -> void:
 	add_child(ribbon)
 	creek_ribbons.append(ribbon)
 
+# The river's level in a flood of `river_flood` (0..1).
+static func river_level(river_flood: float) -> float:
+	return RIVER_LEVEL + RIVER_FLOOD_RISE_M * clampf(river_flood, 0.0, 1.0)
+
 # Rain raises the river and the creek out in the country; `flood` is the
-# wet spell, 0..1.
-func set_flood(flood: float) -> void:
+# wet spell, 0..1, which the creek follows, and `river_flood` the river's
+# own slower flood. Low down the creek runs into the river, so with the
+# river up it is backed up to the river's level.
+func set_flood(flood: float, river_flood := -1.0) -> void:
+	if river_flood < 0.0:
+		river_flood = flood
+	var level := river_level(river_flood)
 	if river != null:
-		river.position.y = 0.7 * flood
+		river.position.y = level - RIVER_LEVEL
 	for ribbon in creek_ribbons:
-		ribbon.position.y = 0.25 * flood
+		var rise := 0.45 * flood
+		if ribbon.name == "CreekDownstream":
+			rise = maxf(rise, level - RIVER_LEVEL - 0.1)
+		ribbon.position.y = rise
 
 # ------------------------------------------------------------------- fences
 

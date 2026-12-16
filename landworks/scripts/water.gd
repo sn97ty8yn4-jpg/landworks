@@ -39,11 +39,21 @@ const WET_M := 0.002
 const SHOW_M := 0.01
 # Bed friction, as a linear drag that bites harder the shallower the water.
 const FRICTION := 0.07
-# A free fall over the world's south edge, as over a broad weir.
+# A free fall over the world's south edge, as over a broad weir. The east
+# edge falls the same way: past it the paddocks run down to the river, so a
+# creek in flood spills out over its east bank and away, as well as spreading
+# toward the yard. (Before, the east edge was a wall, and every drop over the
+# banks ran west into the yard.)
 const WEIR := 0.55
-# The creek's base flow, and what a storm upstream brings down.
-const CREEK_BASE_M3S := 0.6
-const CREEK_STORM_M3S := 2.2
+# The creek's base flow, and what a storm upstream brings down: a storm
+# brings it bank-full in a minute or two. What puts it over its banks is the
+# river: a few minutes into a storm the river is up at the world's edges
+# (river_stage), the creek can no longer get away, and it backs up and
+# spreads over the low ground either side. Dammed, it does the same sooner
+# and wider. (At 4 m3/s the creek alone spilled into the yard inside three
+# minutes, over a bank lip only 5 cm above the yard's grade.)
+const CREEK_BASE_M3S := 1.0
+const CREEK_STORM_M3S := 3.5
 # Rain at full storm, time-lapsed (m/s of rainfall).
 const STORM_RAIN_MS := 0.0016
 # What fraction of the rain on each kind of ground runs off rather than
@@ -79,6 +89,8 @@ var _stamp := PackedInt32Array()
 var _stamp_n := 1
 var _wake := PackedInt32Array()
 var _sources := PackedInt32Array()
+# The cells along the east and south edges, where the river is met.
+var _edges := PackedInt32Array()
 var _below_table := PackedInt32Array()
 var _listed_below := PackedByteArray()
 var _sinks := PackedInt32Array()
@@ -92,11 +104,19 @@ var _tick := 0
 # water follow.
 var rain := 0.0
 var wet_spell := 0.0
+# The river's level (world height) at the world's east and south edges,
+# where the creek and its flood water leave for it. Low, they fall away
+# freely; once the river is up above the ground at an edge, they are drowned:
+# what runs out is only what stands above the river, and where the river
+# stands higher than the water inside, it comes in over the edge. Set by
+# weather.gd from the river's own slow flood; -INF lets every edge run free.
+var river_stage := -INF
 
 # The budget, for the tests and the HUD.
 var total_in_creek := 0.0
 var total_in_rain := 0.0
 var total_in_seep := 0.0
+var total_in_river := 0.0
 var total_out_edge := 0.0
 var total_out_soak := 0.0
 var total_lost := 0.0
@@ -143,6 +163,9 @@ func _ready() -> void:
 	creek_bed.resize(count)
 	_stamp.resize(count)
 	_stamp.fill(0)
+	for c in count:
+		if c % W == W - 1 or c >= W * (W - 1):
+			_edges.append(c)
 	for c in count:
 		_read_ground(c)
 		var p := _local(c)
@@ -417,6 +440,19 @@ func step(dt: float) -> void:
 			top[c] += v
 			total_in_seep += v * AREA
 			_wake.append(c)
+	# The river in flood, coming in over the edges where it stands above the
+	# water inside: over a broad weir, as the water leaving does.
+	if river_stage > -1e6:
+		var weir_in := WEIR * DX * sqrt(G)
+		for c in _edges:
+			var head := river_stage - top[c]
+			if head <= 0.0 or river_stage <= g[c] + o[c]:
+				continue
+			var v := minf(weir_in * head * sqrt(head) * dt, head * AREA * 0.5)
+			d[c] += v / AREA
+			top[c] += v / AREA
+			total_in_river += v
+			_wake.append(c)
 	# Gather the cells to work on: every wet cell and its neighbours.
 	_stamp_n += 1
 	var stamp := _stamp
@@ -461,6 +497,7 @@ func step(dt: float) -> void:
 			a_fd[c] = 0.0
 	var push := dt * G * DX
 	var weir := WEIR * DX * sqrt(G)
+	var stage := river_stage
 	var hold := AREA / dt
 	var rub := dt * FRICTION
 	# 1. Outflows.
@@ -488,6 +525,8 @@ func step(dt: float) -> void:
 		if i < W - 1:
 			r = (a_fr[c] + push * (here - top[c + 1])) * damp
 			if r < 0.0: r = 0.0
+		else:
+			r = _over_edge(h, here, stage, weir)
 		if c >= W:
 			u = (a_fu[c] + push * (here - top[c - W])) * damp
 			if u < 0.0: u = 0.0
@@ -495,7 +534,7 @@ func step(dt: float) -> void:
 			w = (a_fd[c] + push * (here - top[c + W])) * damp
 			if w < 0.0: w = 0.0
 		else:
-			w = weir * h * sqrt(h)
+			w = _over_edge(h, here, stage, weir)
 		var out := l + r + u + w
 		if out > h * hold:
 			var s := h * hold / out
@@ -524,6 +563,8 @@ func step(dt: float) -> void:
 			if f > 0.0:
 				inflow += f
 				carried += f * m[c + 1]
+		else:
+			total_out_edge += a_fr[c] * dt
 		if c >= W:
 			f = a_fd[c - W]
 			if f > 0.0:
@@ -617,8 +658,19 @@ func volume_m3() -> float:
 
 # What has come in less what has gone out, against what is here: zero when
 # the books balance.
+# Water over an edge cell's outer side: a free fall while the river is
+# below the ground there, and once it is up, only the head above it.
+static func _over_edge(h: float, here: float, stage: float, weir: float) -> float:
+	var bed := here - h
+	if stage <= bed:
+		return weir * h * sqrt(h)
+	var head := here - stage
+	if head <= 0.0:
+		return 0.0
+	return weir * head * sqrt(head)
+
 func budget_error_m3() -> float:
-	return volume_m3() - (total_in_creek + total_in_rain + total_in_seep
+	return volume_m3() - (total_in_creek + total_in_rain + total_in_seep + total_in_river
 		- total_out_edge - total_out_soak - total_lost)
 
 # --- things in the way --------------------------------------------------------
