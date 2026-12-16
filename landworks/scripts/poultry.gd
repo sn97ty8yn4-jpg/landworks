@@ -132,6 +132,14 @@ func step(delta: float) -> void:
 			if b is RigidBody3D:
 				v = (b as RigidBody3D).linear_velocity
 			threats.append([Vector2(b.global_position.x, b.global_position.z), Vector2(v.x, v.z).length()])
+	# Machines are solid to them too: one that runs into a hen sends her
+	# clear in a flurry, and hardly notices.
+	for bird in birds:
+		if animals.shove(bird, BODY_M, animals.HEN_HEIGHTS, animals.HEN_KG, false):
+			if bird["state"] != "run":
+				bird["flap"] = 1.0
+			bird["state"] = "run"
+			bird["timer"] = 1.2
 	for flock in flocks:
 		_flock_think(flock, delta)
 	_frame += 1

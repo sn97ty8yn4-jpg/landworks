@@ -11,12 +11,12 @@ func _initialize() -> void:
 
 func _run(sandbox: Node3D) -> void:
     await process_frame
-    # The initial 1500kg crate is deliberately within 1.6 m of the bucket
-    # hook. Being attachable does not imply the arm has sufficient lifting torque.
-    # Hook smoke separately stages a load within capture range. The playable
-    # entry lane is left clear of the permanent 1500kg sandbox crate.
-    sandbox.digger.test_mass.global_position = sandbox.digger.hook_point() \
-        + Vector3.DOWN * 0.50
+    # A block from the yard is staged under the hook, within capture range.
+    # Being attachable does not imply the arm has the torque to lift it.
+    # (The excavator's own test crate is out of the sandbox world now.)
+    var load: RigidBody3D = sandbox.block_yard.blocks[0]
+    load.global_position = sandbox.digger.hook_point() + Vector3.DOWN * 0.50
+    load.linear_velocity = Vector3.ZERO
     var status: String = sandbox.digger.toggle_hook(sandbox.props)
     if not is_instance_valid(sandbox.digger.load_hook_joint):
         push_error("SANDBOX_HOOK_FAIL: " + status)

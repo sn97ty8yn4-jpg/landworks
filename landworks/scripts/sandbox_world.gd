@@ -627,56 +627,20 @@ func _far_sleep() -> void:
             count += 1
     far_sleeping = count
 
-func _make_prop(name: String, kg: float, location: Vector3,
-        radius: float, cylinder: bool, tint: Color) -> void:
-    # Seat it on whatever is actually there. The props used to be placed
-    # against a flat yard, and the pad they stand on now has stockpiles, a
-    # bench and a basin in it - the timber log landed a metre inside a bank.
-    if earth != null and earth.has_position(location):
-        var ground: float = earth.surface_height(location)
-        location.y = maxf(location.y, ground + radius + 0.08)
-    var body := RigidBody3D.new()
-    body.name = name
-    body.mass = kg
-    body.can_sleep = false
-    body.continuous_cd = true
-    body.collision_layer = 1
-    body.collision_mask = 3
-    body.linear_damp = 0.035
-    body.angular_damp = 0.10
-    add_child(body)
-    body.global_position = location
-    var col := CollisionShape3D.new()
-    body.add_child(col)
-    if cylinder:
-        var shape := CylinderShape3D.new()
-        shape.radius = radius
-        shape.height = 2.2
-        col.shape = shape
-        col.rotation.z = PI * 0.5
-        M.cylinder(body, radius, 2.2, Vector3.ZERO, tint, true)
-    else:
-        var shape := BoxShape3D.new()
-        shape.size = Vector3(radius * 2, radius * 2, radius * 2)
-        col.shape = shape
-        M.block(body, shape.size, Vector3.ZERO, tint)
-    var mat := PhysicsMaterial.new()
-    mat.friction = 0.48
-    body.physics_material_override = mat
-    props.append(body)
-
 func _build_loose_objects() -> void:
-    _make_prop("Timber_Log_450kg", 450.0, Vector3(-6, 0.60, -15), 0.57, true, Color("#80603a"))
-    _make_prop("Rock_900kg", 900.0, Vector3(7, 0.80, -12), 0.80, false, Color("#747e7d"))
-    _make_prop("Crate_650kg", 650.0, Vector3(11, 0.60, -7), 0.57, false, Color("#ad8f65"))
-    # Moved in off x 27, which is now the lip of the dig rather than open yard.
-    _make_prop("Clay_Test_Block_650kg", 650.0, Vector3(31, 0.60, -11), 0.57, false, Color("#ab9073"))
-    props.append(digger.test_mass) # Existing 1,500 kg free crate from tested rig
+    # The plain test shapes that stood about the yard - a box "rock", a
+    # crate, a clay block and a timber cylinder, drawn as bare primitives -
+    # are gone; the modelled work props and the block yard are the loads.
+    # The excavator's own 1.5 t test crate is part of the lab rig it is built
+    # on, which reads it every tick, so it stays but is put out of the world:
+    # hidden, frozen and colliding with nothing, and not a load.
+    var crate: RigidBody3D = digger.test_mass
+    crate.freeze = true
+    crate.visible = false
+    crate.collision_layer = 0
+    crate.collision_mask = 0
+    crate.global_position = digger.undercarriage.global_position + Vector3.DOWN * 20.0
     _build_work_props()
-    if not smoke:
-        # Keep the direct north-to-south crawler entrance unobstructed.
-        # The 1.5t crate still exists to push and drag on the far-right pad.
-        digger.test_mass.global_position = Vector3(7.0, 0.63, -8.0)
 
 # Interlocking site blocks: a part-built wall to show what they do, and loose
 # stock beside it to build with.

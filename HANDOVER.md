@@ -104,6 +104,25 @@ tests the creek's own storm, not the river's backwater.
   instant quarter turn on unwalkable ground is now a goal to the side.
   In game, 1,376 near-still turning samples, legs stepping in all but 5.
   `livestock_smoke` and `cattle_smoke` PASS.
+- **Machines are solid to the stock** (`animals.gd` `shove`, called for
+  every cow each frame and from `poultry.gd` for every hen). Every body of
+  each watched machine (each `watch` body, the bodies under it, and its
+  machine's other bodies - excavator tracks, house, boom, bucket, blade) is
+  tested as a box in its own frame. A beast inside is pushed out of the
+  nearest side and bolts; the first touch costs the machine the momentum it
+  gives the beast (cow 550 kg, hen 2.2 kg), then only hoof drag (0.6 g of
+  its weight); a cow pinned on a fence stands and all but stops it. Probe:
+  tractor at 2.3 m/s into a cow drops to 1.3, then shoves it 3.6 m in 2 s at
+  1.5 m/s. `animals.bumps` counts touches. A new vehicle is covered once it
+  is in `animals.watch`.
+- **Old primitive props gone**: the box "rock", crate, clay block and
+  timber cylinder (`_make_prop`) are removed. The excavator's built-in
+  1.5 t `Suspended_Test_Load` stays (the lab rig reads it every tick) but is
+  hidden, frozen, collides with nothing and is not in `props`;
+  `sandbox_hook_smoke` now hooks a block-yard block.
+- **No wires over the creek**: fences used to sling two strands across it
+  with no posts (`_floodgate`); they now end on a strainer at each bank. The
+  cattle barrier across the water is kept.
 - **`playable_dig_regression` with fine ground**: the open note was stale
   and is marked resolved (see below). Fine ground is on in the test (13
   fine chunks headless), shell 52 mm against the 60 mm limit.

@@ -1123,8 +1123,9 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 		count += 1
 		# Not past the reach of the fenced country. Where it meets a
 		# building, the creek or the river nothing is drawn, but cattle still
-		# may not pass. (No paddock line crosses the working yard; the flat
-		# apron along the world's edge is fenced like the rest.)
+		# may not pass: the fence ends on a strainer at the bank, and the
+		# water is the boundary. (No paddock line crosses the working yard;
+		# the flat apron along the world's edge is fenced like the rest.)
 		var beyond := maxf(absf(mid.x), absf(mid.y - 20.0)) > FENCE_REACH_M
 		var creek := creek_clearance(mid.x, mid.y) < 2.0
 		var skip := beyond or creek or not _clear_of_buildings(mid, 1.0) \
@@ -1135,8 +1136,6 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 		if open and (skip or inside):
 			_strainers.append([Vector3(last_end.x, ground(last_end.x, last_end.y), last_end.y), -dir])
 			open = false
-		if creek and not beyond:
-			_floodgate(p0, p1)
 		if skip:
 			continue
 		if inside:
@@ -1153,13 +1152,9 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 	if open:
 		_strainers.append([Vector3(last_end.x, ground(last_end.x, last_end.y), last_end.y), -dir])
 
-# Where a fence crosses the creek: two wires slung across from bank to bank,
-# high enough for the water to run under. Drawn only: a machine fording the
-# creek drives through, but it holds cattle.
-func _floodgate(p0: Vector2, p1: Vector2) -> void:
-	var top := maxf(ground(p0.x, p0.y), ground(p1.x, p1.y))
-	for y in [0.7, 1.05]:
-		_part(Vector3(p0.x, top + y, p0.y), Vector3(p1.x, top + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"), "flood")
+# (Fences once slung two wires across the creek here, bank to bank with no
+# posts in the water. They read as wire hanging in the air, so the fence now
+# stops at each bank and the creek is the boundary.)
 
 # --- what cattle cannot cross ---
 

@@ -72,6 +72,24 @@ var herds: Array[Dictionary] = []
 var poultry: Node3D
 var _frame := 0
 
+# Bumping into the stock. A machine is solid to them: a beast it drives into
+# is pushed clear and bolts, and the machine takes the momentum of what it
+# moved - a cow is felt, a hen is not. A cow it pins against a fence holds
+# it back hard. Tested against the collision shapes of every body of each
+# watched machine (the excavator's tracks, house, boom, bucket and blade),
+# as boxes in the body's own frame.
+const CATTLE_KG := 550.0
+const HEN_KG := 2.2
+# Sampled at these heights above the ground: a cow's legs and belly and its
+# back; a hen's middle.
+const CATTLE_HEIGHTS := [0.45, 1.05]
+const HEN_HEIGHTS := [0.22]
+var _bodies: Array = []
+var _bodies_at := -1.0
+var _footprints := {}
+# How many times a machine has bumped into the stock (for the tests).
+var bumps := 0
+
 func _ready() -> void:
 	rng.seed = 4407
 	var id := 0
@@ -130,6 +148,123 @@ func count_of(kind: String) -> int:
 			n += 1
 	return n
 
+# Every rigid body of every watched machine that collides with anything:
+# each watched body, the bodies under it, and the other bodies of the
+# machine it is part of (its parent's, unless that parent is the world).
+# Refreshed every couple of seconds, as machines come and go.
+func machine_bodies() -> Array:
+	var now := Time.get_ticks_msec() * 0.001
+	if now - _bodies_at < 2.0:
+		return _bodies
+	_bodies_at = now
+	_bodies.clear()
+	var world := get_parent()
+	for body in watch:
+		if not is_instance_valid(body):
+			continue
+		var found: Array = [body]
+		found.append_array((body as Node).find_children("*", "RigidBody3D", true, false))
+		var machine: Node = (body as Node).get_parent()
+		if machine != null and machine != world:
+			found.append_array(machine.find_children("*", "RigidBody3D", true, false))
+		for b in found:
+			if b is RigidBody3D and not b in _bodies and (b as RigidBody3D).collision_layer != 0:
+				_bodies.append(b)
+	return _bodies
+
+# A body's own collision shapes as one box in its own frame (only the shapes
+# that belong to it, not to bodies under it), and how far its corners reach.
+func _footprint(body: RigidBody3D) -> Array:
+	var key := body.get_instance_id()
+	if _footprints.has(key):
+		return _footprints[key]
+	var box := AABB()
+	var any := false
+	var inverse := body.global_transform.affine_inverse()
+	for node in body.find_children("*", "CollisionShape3D", true, false):
+		var shape_node := node as CollisionShape3D
+		if shape_node.shape == null or shape_node.disabled:
+			continue
+		var owner_body: Node = shape_node.get_parent()
+		while owner_body != null and not owner_body is CollisionObject3D:
+			owner_body = owner_body.get_parent()
+		if owner_body != body:
+			continue
+		var part: AABB = (inverse * shape_node.global_transform) * shape_node.shape.get_debug_mesh().get_aabb()
+		box = part if not any else box.merge(part)
+		any = true
+	var out: Array = [box, box.get_longest_axis_size() * 0.9 + 2.0] if any else []
+	_footprints[key] = out
+	return out
+
+# Pushes a beast out of any machine it overlaps, and gives the machine the
+# momentum it took to move it. True if it was touched.
+func shove(subject: Dictionary, radius: float, heights: Array, kg: float, fenced: bool) -> bool:
+	var pos: Vector2 = subject["pos"]
+	var touched := false
+	for b in machine_bodies():
+		# A body freed since the list was made (a load let go, a machine
+		# rebuilt) is passed over until the list is next refreshed.
+		if not is_instance_valid(b):
+			continue
+		var body := b as RigidBody3D
+		if body.freeze:
+			continue
+		var print_of := _footprint(body)
+		if print_of.is_empty():
+			continue
+		var centre := Vector2(body.global_position.x, body.global_position.z)
+		if centre.distance_to(pos) > float(print_of[1]) + radius:
+			continue
+		var box: AABB = print_of[0]
+		var inverse := body.global_transform.affine_inverse()
+		var g := ground(pos)
+		for h in heights:
+			var at := Vector3(pos.x, g + float(h), pos.y)
+			var local := inverse * at
+			if local.y < box.position.y or local.y > box.end.y:
+				continue
+			var lo := box.position - Vector3(radius, 0.0, radius)
+			var hi := box.end + Vector3(radius, 0.0, radius)
+			if local.x <= lo.x or local.x >= hi.x or local.z <= lo.z or local.z >= hi.z:
+				continue
+			# Out the nearest side, across the ground.
+			var exits := [[local.x - lo.x, Vector3(-1, 0, 0)], [hi.x - local.x, Vector3(1, 0, 0)],
+				[local.z - lo.z, Vector3(0, 0, -1)], [hi.z - local.z, Vector3(0, 0, 1)]]
+			exits.sort_custom(func(p, q): return float(p[0]) < float(q[0]))
+			var out3: Vector3 = body.global_transform.basis.orthonormalized() * Vector3(exits[0][1])
+			var out := Vector2(out3.x, out3.z)
+			if out.length() < 0.2:
+				out = (pos - centre).normalized() if pos != centre else Vector2(1, 0)
+			out = out.normalized()
+			var clear := pos + out * (float(exits[0][0]) + 0.03)
+			var pinned: bool = fenced and countryside != null and countryside.fence_hit(pos, clear, CATTLE_BODY_M) != Vector2.ZERO
+			if not pinned:
+				pos = clear
+				subject["pos"] = pos
+			# The machine's speed into the beast at the touch.
+			var arm := at - body.global_position
+			var v := body.linear_velocity + body.angular_velocity.cross(arm)
+			var dir := Vector3(out.x, 0.0, out.y)
+			var into := v.dot(dir)
+			if into > 0.0:
+				# The first touch costs the machine the momentum it gives the
+				# beast; pushed on after that it only drags its hooves
+				# (a grip of about 0.6 of its weight). Held by a fence it
+				# stands its ground, and the machine is all but stopped.
+				var now := Time.get_ticks_msec() * 0.001
+				var fresh := now - float(subject.get("shoved_at", -9.0)) > 0.6
+				subject["shoved_at"] = now
+				var impulse := kg * into if fresh else kg * 9.81 * 0.6 * get_process_delta_time()
+				if pinned:
+					impulse = minf(body.mass, kg * 6.0) * into
+				body.apply_impulse(-dir * impulse, arm)
+			touched = true
+			break
+	if touched:
+		bumps += 1
+	return touched
+
 func ground(at: Vector2) -> float:
 	return countryside.ground(at.x, at.y) if countryside != null else 0.0
 
@@ -186,6 +321,11 @@ func step(delta: float) -> void:
 			if b is RigidBody3D:
 				v = (b as RigidBody3D).linear_velocity
 			threats.append([Vector2(b.global_position.x, b.global_position.z), Vector2(v.x, v.z).length()])
+	# Machines are solid to them, checked every frame for every beast.
+	for animal in herd:
+		if shove(animal, CATTLE_BODY_M, CATTLE_HEIGHTS, CATTLE_KG, animal["kind"] == "cattle"):
+			animal["scare"] = 1.0
+			animal["speed"] = 0.0
 	# Each animal thinks and moves every third frame, with the time it
 	# missed; one far from the camera, every tenth. Only near ones are
 	# posed every frame.
