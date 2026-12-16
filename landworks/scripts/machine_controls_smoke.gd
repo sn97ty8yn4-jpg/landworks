@@ -60,11 +60,17 @@ func _run() -> void:
 	# shows on screen as the arm coming away from the boom.
 	var anchors := {}
 	for id in ["boom", "stick", "bucket"]:
-		var joint: HingeJoint3D = digger.hinges[id]["joint"]
 		var a: RigidBody3D = digger.hinges[id]["a"]
 		var b: RigidBody3D = digger.hinges[id]["b"]
-		anchors[id] = [a, b, a.to_local(joint.global_position),
-			b.to_local(joint.global_position)]
+		# Anchored on the pin itself: each limb is built with its origin on
+		# its own pin. The joint NODE stays where the machine was built, so
+		# once the chain has settled away from that pose it is no longer on
+		# the pin, and sweeping about the real pin read as the pin "pulling
+		# apart" - 172 mm on the V15D geometry (2026-12-16), whose arm sits
+		# 0.23 m off its build pose here, while stick end and bucket origin
+		# agreed to 0.02 mm. The gates below are unchanged.
+		var pin: Vector3 = b.global_position
+		anchors[id] = [a, b, a.to_local(pin), b.to_local(pin)]
 	# Two cases. Working the mechanism in clear air is what "the arm breaks
 	# when used" was about, and it is held strictly. Sweeping the boom down as
 	# well drives the arm into ground it cannot shift, which genuinely loads
@@ -406,7 +412,7 @@ func _sweep(digger, anchors: Dictionary, ids: Array) -> Dictionary:
 # arm. Curling closes the bucket, so this falls.
 func _closure_deg(digger) -> float:
 	var pin: Vector3 = digger.bucket.global_position
-	var tooth: Vector3 = digger.bucket.to_global(digger.BUCKET_TIP)
+	var tooth: Vector3 = digger.bucket.to_global(digger.bucket_tip)
 	return rad_to_deg((tooth - pin).normalized().angle_to(
 		(digger.stick.global_position - pin).normalized()))
 

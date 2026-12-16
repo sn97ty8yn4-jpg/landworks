@@ -60,8 +60,13 @@ func _exercise() -> void:
 			worst_pin = maxf(worst_pin, rod.global_position.distance_to(rod_pin.global_position))
 			var span: Vector3 = rod_pin.global_position-barrel_pin.global_position
 			if span.length() > 0.01:
+				# Along the barrel's own running axis, which is not always X:
+				# V17N models its swing ram along Z (by design; see
+				# rigged_machine_art._running_axis).
+				var run: Vector3 = barrel.global_basis[int(cylinder.get("barrel_axis", 0))] \
+					* float(cylinder.get("barrel_sign", 1.0))
 				worst_aim = maxf(worst_aim,
-					absf(barrel.global_basis.x.normalized().dot(span.normalized())-1.0))
+					absf(run.normalized().dot(span.normalized())-1.0))
 	# The bucket guide rods must stay on both live pin centres at every pose,
 	# and their rendered cylinders must actually reach those pins.
 	# Aim the art from the transforms as they are RIGHT NOW, immediately

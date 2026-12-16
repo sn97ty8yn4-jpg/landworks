@@ -71,6 +71,7 @@ var _gates: Array = []
 # each unbroken stretch of them [base, direction the brace leans].
 var _spans: Array = []
 var _strainers: Array = []
+var _tree_turn := 0
 var _trees := {"gum": [], "gum_far": [], "shrub": [], "jacaranda": [], "reeds": []}
 var _rocks: Array = []
 var _painted: Shader
@@ -591,7 +592,49 @@ func homestead(x: float, z: float, yaw: float, size := 1.0, roof := Color("#8e3a
 	_add_tree("gum", Vector2(corner.x, corner.z), rng.randf_range(0.8, 1.0), true)
 	var bush := s.to_global(Vector3(w * 0.5 + 3.8, 0, -d * 0.3))
 	_add_tree("gum", Vector2(bush.x, bush.z), 0.7, true)
+	_bake(s)
 	return s
+
+# Merges the plain painted parts under a building into one mesh per colour.
+#
+# A homestead is about 300 boxes - every weatherboard, rail and stump its own
+# node - and six of them were 1,800 nodes for the renderer to cull and draw
+# one at a time: measured, hiding the countryside saved 15 ms a frame. Same
+# boxes, same colours, same places; just drawn as a few meshes.
+func _bake(site: Node3D) -> void:
+	var groups := {}
+	for node in site.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.material_override == null or mi.get_child_count() > 0:
+			continue
+		var xform := mi.transform
+		var up := mi.get_parent()
+		while up != null and up != site:
+			if up is Node3D:
+				xform = (up as Node3D).transform * xform
+			up = up.get_parent()
+		if up != site:
+			continue
+		var key := mi.material_override
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append([mi, xform])
+	var made := 0
+	for material in groups:
+		var st := SurfaceTool.new()
+		for entry in groups[material]:
+			var mesh: Mesh = entry[0].mesh
+			for surface in range(mesh.get_surface_count()):
+				st.append_from(mesh, surface, entry[1])
+		var merged := MeshInstance3D.new()
+		merged.name = "Baked_%d" % made
+		merged.mesh = st.commit()
+		merged.material_override = material
+		site.add_child(merged)
+		for entry in groups[material]:
+			entry[0].get_parent().remove_child(entry[0])
+			entry[0].free()
+		made += 1
 
 # An open-sided hay barn: posts, a curved iron roof and round bales.
 func hay_barn(x: float, z: float, yaw: float) -> Node3D:
@@ -1299,6 +1342,19 @@ func _add_tree(kind: String, at: Vector2, scale: float, by_house := false, by_wa
 		# dug out from under a tree, and clear of the lane through the gate.
 		if (rise(at.x, at.y) < 0.3 and not by_water) or absf(at.x) < 10.0:
 			return
+	# Half the trees, as asked: every other one that would stand, so the
+	# timber keeps its pattern and is just thinner, while each tree keeps
+	# its full canopy. The ones by the houses always stand. A skipped tree
+	# still draws its random numbers, so everything placed after it lands
+	# exactly where it did before.
+	if not by_house:
+		_tree_turn += 1
+		if _tree_turn % 2 == 0:
+			rng.randf_range(0.0, TAU)
+			rng.randf_range(0.85, 1.1)
+			rng.randf_range(0.88, 1.12)
+			rng.randf_range(0.8, 1.05)
+			return
 	_add_instance(kind, at, scale)
 	if inside and kind != "shrub":
 		var shape := CylinderShape3D.new()
@@ -1527,7 +1583,10 @@ func _place_trees(kind: String, slot: String, models: Array[String], drawn_heigh
 			var label := "Trees_%s_%d_%d_%d" % [kind, m, key.x, key.y]
 			if has_lod:
 				MODELS.multimesh(self, label + "_full", path, fit, trees, true, TREE_DETAIL_M)
-				MODELS.multimesh(self, label + "_far", lod, fit, trees, near_yard, 0.0, TREE_DETAIL_M)
+				# Simplified sooner: measured on this machine's integrated GPU, the
+				# distant gums were 15 ms of a 37 ms frame at full detail, and
+				# 0.25 brings that to about 3 ms with no change at that range.
+				MODELS.multimesh(self, label + "_far", lod, fit, trees, near_yard, 0.0, TREE_DETAIL_M, 0.25)
 			else:
 				MODELS.multimesh(self, label, path, fit, trees, near_yard)
 			stats["model_trees"] = int(stats.get("model_trees", 0)) + trees.size()

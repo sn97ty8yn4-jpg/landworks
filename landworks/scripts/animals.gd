@@ -141,6 +141,37 @@ func step(delta: float) -> void:
 		_think(animal, owed, threats)
 		_move(animal, owed)
 		_pose(animal, owed, far)
+	_advance_clips(delta, camera, eye)
+
+# The skeletons are posed by hand, at a rate set by distance.
+#
+# Thirty AnimationPlayers each posing a full skeleton every frame cost about
+# 9 ms a frame, most of it on cattle the width of a paddock away. Near ones
+# still move every frame; further out a pose every few frames, with the time
+# missed added on, is indistinguishable; off screen it hardly matters.
+func _advance_clips(delta: float, camera: Camera3D, eye: Vector3) -> void:
+	var index := 0
+	for animal in herd:
+		index += 1
+		var p: AnimationPlayer = animal.get("player")
+		if p == null:
+			continue
+		if p.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
+			p.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		animal["anim_owed"] = float(animal.get("anim_owed", 0.0)) + delta
+		var at := Vector3(animal["pos"].x, eye.y, animal["pos"].y)
+		var away := eye.distance_to(at)
+		var every := 1
+		if camera != null and not camera.is_position_in_frustum(at):
+			every = 10
+		elif away > 90.0:
+			every = 5
+		elif away > 35.0:
+			every = 2
+		if (_frame + index) % every != 0:
+			continue
+		p.advance(minf(float(animal["anim_owed"]), 0.5))
+		animal["anim_owed"] = 0.0
 
 func _think(animal: Dictionary, delta: float, threats: Array) -> void:
 	var pos: Vector2 = animal["pos"]

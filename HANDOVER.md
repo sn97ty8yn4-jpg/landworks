@@ -8,6 +8,373 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-16 (3) — V17N excavator, lower arm torques, solid bucket, softer ground, sound pack
+
+All uncommitted on top of `fd7e755`, together with update (2) below.
+
+### V17N KX080-3 model
+- `assets/engineered/kx080_3_machine.glb` is now `KX080-3_V17N_Bearing.glb`
+  (SHA256 `794d1055…bb363`, byte-for-byte). Same hierarchy and pin names as
+  V15D; boom 2.337 m and stick 1.614 m are unchanged. The king post moved
+  140 mm forward and the boom foot 180 mm. `sandbox_excavator._fit_v17n_geometry`
+  holds the measured pins, boxes and masses. The upper's CoM is at z +0.76.
+- The model has its own cab interior, glass, mirrors, beacon, wiper, handle
+  and work lights, so `_add_cab_fittings` is no longer called. The seated eye
+  is now (−0.67, 1.90, −0.18). Hoses were removed in the model on purpose.
+- The fitted 1.05 m bucket (`BUCKET_FIT`) is still used, not the model's own.
+- `machine_finish._keeps_clean`: any transparent material, or one named
+  glass/glazing/lens, gets no mud or outline pass. V17N's glass had been
+  made opaque and muddy.
+- `rigged_machine_art._running_axis`: a ram is aimed along its mesh's own
+  long axis. V17N's swing ram is modelled along Z, and aiming its X turned it
+  90° off its pins.
+- The V17N textures are extracted next to the GLB as
+  `kx080_3_machine_*.png`. Rollbacks are in the session scratchpad only:
+  the V15D GLB plus its textures, and the original model.
+
+### Arm torques (reduced)
+Each cap is relief (29.4 MPa) × ram area × lever about its pin. Levers come
+from the model's pins at neutral. Bores are ASSUMED, not OEM: boom 115 mm
+with a 75 mm rod, arm 100 mm, bucket 85 mm.
+
+| Service | Was (kN·m) | Now (kN·m) |
+|---|---|---|
+| Boom up | 100 | 87.3 |
+| Boom down (rod side) | 74 | 50.2 |
+| Arm | 58 | 44.8 |
+| Bucket | 27.9 | 26.4 |
+
+- `cylinder_moments` now feeds `hydraulic_model.allocate` as well. It takes an
+  optional moments dictionary; the lab passes none and is unchanged.
+- Boom-down on V17N is knife-edge in boom_plant_smoke: 55.5 held flat in one
+  run and 55.0 ran to the boom stop in the next. 50 holds with margin.
+
+### The bucket no longer sinks into solid ground
+- The bucket is excluded from the terrain collider so the teeth can cut.
+  The guard used to hold only nine points on the bottom arc. A curled
+  bucket pressed down went 442 mm into untouched ground, and dragged back
+  650 mm, without moving any soil.
+- `sandbox_world._read_bucket_outline` takes the fitted bucket's side
+  profile (a convex hull of its vertices), leaving out the teeth and the
+  mouth. `_guard_bucket_shell` bears on it at the side plates and centre,
+  but only where a face points down into the ground.
+- Only the deepest outline point per station bears. All three together
+  carry at most `OUTLINE_BEARING_N` (60 kN), and past that the ground gives.
+  Uncapped, a bucket tucked under the front was squeezed against the dozer
+  blade, and Jolt threw the machine 1.7 m.
+- Measured: a curled press now goes 12–22 mm in, and the machine stands on
+  its bucket. The abuse pose (stick fully in, boom down, the front settling
+  onto the bucket) still sinks up to ~0.4 m once that load passes 60 kN.
+
+### Softer ground
+- `earthworks.DIG_EASE = 0.6` scales cut resistance for topsoil, clay and
+  gravel in `propose_cut`, so the bucket, dozer blade and rear blade all
+  soften alike. Rock stays at full strength, as the refusal floor.
+
+### Machine audio: Durham Park Machine Audio v1
+- 80 OGG clips plus manifest are in `assets/audio/machine/`. The WAVs and
+  `generator.py` were not brought in.
+- `machine_sound_pack.gd` is the mixer. Loop layers get a target gain and
+  pitch each tick and are smoothed (90 ms). A player runs only while its
+  layer is audible. One-shots pick among numbered variants. Group gains
+  follow the pack README.
+- `sandbox_world._update_pack_voices` maps the sounds:
+  - Engine: equal-power crossfade of the idle/low/mid/high bands at the
+    manifest rpms, with pitch clamped to 0.90–1.12. The load band follows
+    hydraulic power for the excavator, and throttle or blade force for the
+    tractor. Key and engine start play at load-in.
+  - Auto-idle: steps play throttle up/down.
+  - Hydraulics: each service plays its own loop by command and direction
+    (boom raise/lower, stick in/out, bucket curl/dump, slew). Blade and
+    offset play from their target movement. Relief plays only while a
+    worked service is at ≥ 93 % of relief, then the release hiss.
+  - Tracks: running gear, a pivot scrub, and one ground surface (grass
+    crossfaded against gravel or mud, from the ground kind and wetness).
+    A clunk plays as the tracks take up, and the reverse alarm sounds while
+    tracking backwards.
+  - Bucket: soil or rock scrape by cut rate. The ground contact (or rock
+    hit) one-shot comes from the guard's bearing force. Dump sounds are
+    chosen by material (gravel / clay→mud / soil), and an empty-bucket shake
+    plays at the dump stop.
+  - Auger: aux motor while it spins, boring while in soil, spoil release,
+    and quick-hitch on mount/unmount.
+  - Tractor: HST forward/reverse (exclusive), with the gear selector on a
+    change of direction. Tyre roll plus surface. Trailer rattle while towing,
+    less when loaded. Hitch pin on any couple or uncouple. Tipper
+    lift/lower, tip start/end and load slide. Rear-blade lift/lower, release
+    and ground contact.
+- Not used, because the game has nothing for them yet: horn, engine stop,
+  PTO and mower, mowing grass, parking brake, warning beep.
+- `machine_audio.gd` (the synthesiser) stays as the fallback if the pack is
+  missing. `machine_audio_smoke` still tests it.
+
+### Tests
+- New: `machine_sound_pack_smoke` (in RUN_INTEGRATION_TESTS.ps1).
+- Changed by design, with comments:
+  - `detailed_cab_smoke` uses the V17N cab group.
+  - `machine_visual_smoke` checks aim along each ram's own axis.
+  - `auger_tool` applies no push to the machine while a test overrides its
+    tip. auger_smoke had rolled the excavator over at 88°.
+- Passing on this state:
+  - boom_plant, playable_dig_regression (shell 52 mm, carried 0.195 m³),
+    auger, machine_visual, machine_feel and machine_controls.
+  - earthwork_machine, full_bucket, below_grade, work_pad_access and
+    detailed_cab.
+  - The 23-test machine and soil set: earthworks, material_mechanics,
+    rear_blade, tipper, trailer_load, block_traction, unpowered_soil,
+    slope_stability, rigged_model, detailed_skin, coupling and sandbox_hook.
+- Full suite (44 tests) on this state: 42 passed first time. site_fx_smoke
+  read `rpm` from the new voice, so the mixer now exposes `rpm` and
+  `engine_load`; it passed after that. block_kit_smoke settled its starting
+  wall with 3 interlocks instead of 4 once, and passed unchanged on re-run:
+  treat it as intermittent.
+
+## Update 2026-12-16 (2) — V15D excavator, rearward CoG, far-field sleep
+
+Everything here is UNCOMMITTED on top of `fd7e755`, along with the fine
+ground work below. The full suite has NOT been run end to end since these
+changes; the tests listed were run one by one.
+
+### The V15D KX080-3 model
+
+- `assets/engineered/kx080_3_machine.glb` is the V15D-R1 model from
+  `KX080-3_Final_Landworks_Handover`. The old model is not in the repo.
+- Its unused animation was stripped from the GLB: Godot's glTF parser
+  logged `ERROR: ... decode_as_quaternions` for it on every import (its
+  rotation tracks are VEC3), which fails the integration script's import
+  step. The import is now clean.
+- New geometry (`sandbox_excavator._fit_v15d_geometry`): boom 2.337 m
+  (was 3.6), arm 1.614 m (was 1.75), king post, boom foot, blade pin and
+  blade edge moved to the model's pins, track loop 0.335 m up on a 0.256 m
+  radius.
+- The lab rigs (`excavator_work_lab`, `physical_excavator_lab`) keep their
+  own constants; the geometry is now per-instance vars the sandbox sets
+  before `_build_machine`.
+- **Bucket: the old 1.05 m fitted GP bucket is kept** (user's choice over the
+  model's 0.574 m one). The model's bucket meshes are hidden; capacity stays
+  1.15 m3 in `earthworks.MAX_BUCKET_M3` and `BUCKET_CAPACITY_M3`.
+- The added counterweight shoulder and boom/arm hoses are no longer fitted:
+  the V15D model has its own, and they doubled up.
+- **Centre of gravity moved rearward.** Boom 430 kg, arm 370 kg, bucket
+  300 kg; the 250 kg the shorter front shed went into the counterweight, so
+  the machine is still 8,760 kg. The upper's centre of mass is set 0.62 m
+  behind the slew. Measured whole-machine CoG: 3 cm ahead of the slew at
+  rest (was about 0.6 m ahead), 7 cm at full reach.
+- Boom build pose 0.30 rad (lab 0.24): at 0.24 the shorter boom built the
+  bucket shell 8 cm into the ground.
+
+Tests changed by design, each with a comment saying why:
+- `rigged_model_smoke`: V15D pin spacing; tooth is the fitted bucket's.
+- `detailed_skin_smoke`: the arm's clevis head covers the last 0.36 m of
+  the boom, so the boom's own steel stops short of the arm pin.
+- `machine_controls_smoke`: the pin sweep anchored on the joint NODE, which
+  stays at the build pose; on this geometry that is 0.23 m off the real pin
+  and read as a 172 mm "gap". Now anchored on the pin. Gates unchanged.
+- `playable_dig_regression`: crowd 150 ticks (was 240, which jammed the
+  bucket on the dozer blade with the shorter front) and lift 360 (was 180).
+  Gates unchanged.
+
+**Open:** `playable_dig_regression` still fails its shell gate: 98 mm
+against 60 (71 mm before the swap, 49.8 mm with fine ground off). The
+bucket fills (0.47 m3) and lifts clear. Not relaxed.
+
+### Far-field sleep (`sandbox_world._far_sleep`, `block_yard.gd`)
+
+Profiled first. Bodies far from the machines were already mostly asleep
+(7 of 100 far blocks awake), so freezing them would have saved about 2% of
+a frame - and freezing props was dangerous (a frozen body jointed to or
+touching something live sent physics to 4.6 s a frame). The cost was the
+per-tick SCRIPT work on them.
+
+- Beyond 30 m from both machines a prop or block may sleep and is put to
+  sleep once still; inside 22 m props go back to never sleeping, as before
+  (they stay awake near machines because Jolt does not wake a body when the
+  terrain under it is cut).
+- The block yard re-files only awake blocks in its index (full rebuild every
+  60 ticks or when the block set changes), skips break checks on sleeping
+  blocks, and does not repeat a placement search for a block that has
+  already had one while asleep.
+- Block yard per tick: 1.89 ms → 0.39 ms (index 0.35 → 0.15, breaks 0.39 →
+  0.05, placement 1.07 → 0.10). The sleep pass itself costs 0.04 ms.
+- Passed after the change: coupling, reset, unpowered_soil, sandbox_hook,
+  block_kit, block_traction, trailer_load, block_yard_stock, tipper,
+  chain_limit.
+
+**Measurement caveat:** profiled on battery. The whole frame read 137 ms
+(7.3 fps) against 39 ms on mains before, with untouched sections 2-3x
+slower too, so absolute numbers from this session are not comparable.
+Re-measure on mains; the new 70 MB model (157 materials, 150 textures)
+may also cost GPU time and has not been A/B'd.
+
+## Update 2026-12-16 — fine ground near working machines; frame rate
+
+### Fine ground (`earthworks.gd`, "fine ground" section)
+
+- Within `FINE_RADIUS_M` (12 m) of a machine working ground, the ground is
+  0.15 m. That means the excavator always, and the tractor for 3 s after its
+  rear blade cut or a tray it pulls tipped (`sandbox_world.gd`,
+  `set_fine_focus`). Everywhere else it is the 0.45 m grid.
+- **The ledger is unchanged.** Every 0.45 m cell still owns one conserved
+  `MaterialBatch` and one height. The fine layer is `fine_detail`, one offset
+  per 0.15 m point on a 937 × 937 grid, so each cell owns 3 × 3 points.
+- **Cuts** (`commit_cut`, `press_surface`, `displace_surface_sweep`,
+  `deform_track_sweep`):
+  - Each op sets `_tool` (a swept segment with reach and tooth level, or the
+    two track footprints).
+  - `_fine_imprint` puts a cell's lowered volume on its points by how far
+    each stands above the tooth inside the reach, never below the tooth.
+  - The surrounding 25 points are held still through a fixed weight table,
+    `_fine_weights`. A cut changes only what it cut, and a rim never heaves.
+- **Deposits** leave offsets alone and follow the coarse surface, which
+  gives soft spoil.
+- **`propose_cut`** in fine cells uses the fine penetration
+  (`_fine_penetration`). A groove already cut to the tooth has nothing left
+  to give.
+- **Fine slump** (`_fine_slump`, every 0.12 s, budget 80 cells):
+  - Each material's steepest face at 0.15 m is set in `FINE_STEEPEST`: clay
+    2.7, topsoil 1.6, gravel 0.9, loose spoil 0.75 (rise over run).
+  - Settling across a cell boundary moves the real volume between the two
+    batches (`_fine_ledger_move`, split/absorb, with the fine shape held via
+    `_fine_holding`).
+  - Two earlier versions spread the change over the cell instead. Both
+    pushed the far side of a slumping rim up into spikes and fins. Do not
+    go back to that.
+- **Drawing**:
+  - Per fine chunk (same 20-cell chunks), one shared flat grid mesh is lifted
+    by an R32F height texture in a vertex shader.
+  - The shader is the ground shader with its vertex stage swapped
+    (`_make_fine_shader`), so the look cannot drift.
+  - The coarse chunk keeps its blades and shelves and stops drawing ground
+    there. Chunk-edge points next to coarse ground are forced to the coarse
+    surface (`_fine_open`), so there are no cracks.
+- **Collision**:
+  - Each fine chunk is a `HeightMapShape3D` added as a **shape on the
+    existing `MutableSoilCollider` body**.
+  - It has to be that body: the bucket's collision exception and the track
+    grip check both identify the ground by that body. A separate body
+    stopped all digging.
+  - The coarse collider is sunk 4 m (`FINE_SINK_M`) under cells that are fine
+    on every side.
+  - The sink is uploaded with the regular 0.18 s terrain pass (the full
+    upload is 3.6 ms).
+- **Letting go** (`_fine_deactivate`):
+  - A chunk goes coarse 10 s after the last working machine leaves
+    (`FINE_LINGER_S`).
+  - Its fine mesh and collider stay in `_fine_retiring` until the coarse
+    chunk is rebuilt and the coarse collider raised, so no frame lacks ground.
+  - Offsets are kept, so the worked shape is back when a machine returns.
+- **Ticks, not frames**: the fine colliders are refreshed at the end of
+  every earthworks physics tick. The height textures are still uploaded on
+  the drawn frame. Refreshing on the drawn frame made the machine's
+  ground lag by a frame-rate-dependent number of ticks, and test results
+  varied between identical runs.
+- **Ruts** (`deform_track_sweep`): a coarse cell sinks whole by the rut
+  depth. A fine cell gives up only the share of its points under the
+  shoes (`_fine_cover`), so fine ruts are no deeper than the rut model
+  says.
+- **Shell press and smear** (`press_surface`, `displace_surface_sweep`):
+  in fine ground everything under the tool's own footprint gives way
+  alike. Their reference point is not the lowest steel, so it is no floor.
+- **Saves**: `site_memory.gd` FORMAT 3 stores offsets of worked cells as
+  signed bytes of 2 cm (`fine_snapshot` / `restore_fine`). Format 2 saves are
+  refused, so the site starts fresh.
+- **Cost**:
+  - Bringing a chunk in costs about 6.7 ms, at most one per 0.1 s, nearest
+    first. Letting one go costs 0.7 ms.
+  - While digging, the per-tick fine collider refresh is 0.37 ms (1.2 ms
+    p95). The drawn-frame texture upload is 0.02 ms.
+  - About 13 chunks are fine around one machine.
+- **Test**: `fine_ground_smoke.gd` (FINE_GROUND PASS). It checks:
+  - which chunks go fine;
+  - an edge inside one cell (0.70 m on the cut line against 0.999 m on the
+    row beside it, with the tooth at 0.70);
+  - no heave above the bank;
+  - fine points average to the ledger;
+  - mass;
+  - collider equals drawn ground;
+  - coarsen after the linger, then restore;
+  - save round trip.
+- The scripted dig in `frame_profile.gd` does not actually cut, with or
+  without fine ground (Dug 0 L). It measures a pressed bucket, not a cutting
+  one.
+
+### Open: `playable_dig_regression` fails with fine ground on
+
+- With fine ground on, the shell is buried 71 mm on the curl, against the
+  gate's 60 mm limit. It is 49.8 mm with fine ground off, so the gate
+  passes without fine ground. The gate is not relaxed.
+- During the curl the machine levers on the bucket (its front lifts 4-7
+  cm), and **no cut is happening** at the peak. The coarse grid averaged
+  the face ahead of the bucket away. On the sharp fine face, a levering
+  machine's lean bears on one corner point of the shell guard
+  (`row -0.68, x -0.45`) and sinks it.
+- Tried, none passed:
+
+  | Attempt | Result |
+  |---|---|
+  | Lifting the tooth floor on the imprint | No change |
+  | Fine slump off | No change |
+  | Side plates pushing soil to a berm | 76 mm; the berm raises the interpolated surface under the bucket |
+  | Cutting to the lowest front steel | No effect, because no cut is happening |
+  | Tapered tooth edge | 93 mm, and the trench edge is lost |
+  | Five-point guard at 3/5 stiffness | 83 mm |
+
+### Frame rate (this laptop: i7-1355U, Iris Xe, 1600 × 900)
+
+| Digging (`frame_profile.gd`) | Before this phase | Now |
+|---|---|---|
+| Wall frame | 57.7 ms (17.3 fps) | 39.0 ms (25.6 fps), p5 17.8 fps |
+| Triangles | 49.1 M | 5.3 M |
+| Draw calls | 11,443 | about 2,600 |
+| GPU | – | 30 ms |
+| Render CPU | – | 10 ms |
+| Physics per frame | – | 17 ms (about 3.4 ms a tick) |
+
+**30 fps is not reached while digging on this machine.** Run-to-run spread
+is about ±10% (the CPU throttles).
+
+What changed:
+- `model_library.gd`:
+  - placements tiled 64 m;
+  - LODs generated, with leaf cards never simplified;
+  - canopy copies baked into the leaf surface;
+  - surfaces differing only by flat colour merged into one vertex-coloured
+    surface (`_merged_flat`).
+- `countryside.gd`:
+  - far gums `lod_bias` 0.25;
+  - homesteads baked per material (about 1,800 nodes down to 102);
+  - **half the trees** at the user's request, foliage kept dense (gums 472
+    down to 242). `countryside_smoke` tree floor 600 → 300, by design.
+- `rigged_machine_art.gd`: track shoes drawn as one MultiMesh per side.
+- `animals.gd`: cattle skeletons posed by hand at a distance-tiered rate.
+  This took about 9 ms down to under 1.
+- Sun: 2 shadow splits, 70 m.
+- Ground blades are their own instance per chunk, not drawn past 60 m
+  (`GRASS_VISIBLE_M`).
+- Block lifting inserts and eyes: not drawn past 35 m, no shadow.
+- `sandbox_excavator.update_strap`: only loads that could be nearest get
+  their points transformed (0.26 → 0.15 ms a tick).
+- Sleeping props are skipped in ground drag (0.30 → 0.09 ms a tick).
+  Asleep means zero velocity, so it was a no-op anyway.
+- `frame_profile.gd` now also reports `gpu frame` and `render cpu`.
+
+Tried and not kept:
+
+| Change | Result |
+|---|---|
+| One shadow split | Saved about 3 ms; excavator shadow visibly blocky |
+| Physics on its own thread | Slower |
+| 3D at 70% resolution | GPU −5 ms, wall only −2 ms (CPU-bound) |
+| Fewer far canopy copies | Not where the cost was |
+
+Where the rest is:
+- Each 120 Hz tick costs about 3.8 ms. Of that, 1.7 ms is
+  `sandbox_world._physics_process`: block yard 0.6, track soil 0.4, cut 0.2,
+  strap 0.15. Earthworks is 0.45 and water 0.37.
+- Render submission is 10 ms.
+- The block yard's per-tick bookkeeping is the next pure-optimisation target.
+  It is gameplay-critical; any change needs the block tests watched.
+
 ## Update 2026-12-15 (5) — denser gums, excavator export
 
 - **Gums** (`assets/nature/models.json` "gum"): darker leaf grade `#4f7834`,

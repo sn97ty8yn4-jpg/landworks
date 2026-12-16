@@ -22,6 +22,17 @@ const BUCKET_LENGTH := 0.943
 # not move, because that line IS the reach and the cylinder geometry.
 const BUCKET_WIDTH := 1.05
 
+# What a particular machine is built with. The constants above are this
+# lab's measured rig, which the thirteen field trials are calibrated on; a
+# machine with a different model (sandbox_excavator, from the V15D KX080-3)
+# sets its own before _build_machine, and everything that needs the lengths,
+# the tooth or the cutting width reads these.
+var boom_length := BOOM_LENGTH
+var stick_length := STICK_LENGTH
+var bucket_tip := BUCKET_TIP
+var bucket_length := BUCKET_LENGTH
+var bucket_width := BUCKET_WIDTH
+
 var undercarriage: RigidBody3D
 var boom: RigidBody3D
 var stick: RigidBody3D

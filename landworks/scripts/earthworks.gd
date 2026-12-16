@@ -78,6 +78,8 @@ const STRATA := [
 # Mobile volume is conserved; particles remain non-interacting proxies.
 const MAX_PARTICLES := 800
 const PARCEL_M3 := 0.00075
+# The 1.05 m fitted GP bucket. The V15D model ships a 0.574 m bucket (0.28
+# m3 heaped), but the larger one is kept by choice (2026-12-16).
 const MAX_BUCKET_M3 := 1.15
 const GRAVITY := 9.81
 # Maximum persistent tread deformation by material. These are game-scale
@@ -133,6 +135,14 @@ const SHELF_REACH_M := 1.35
 
 const CUT_HARDNESS := {"topsoil": 1.60, "clay": 1.05, "gravel": 1.42,
     "rock": 28.0}
+# How much of that the diggable layers actually put up (2026-12-16, asked
+# for: "reduce the strength of the ground so it's more easily dug"). Every
+# cut - bucket, dozer blade, rear blade - takes its force from propose_cut,
+# so this one factor softens them all alike and keeps their order: clay is
+# still the easiest, topsoil still the stiffest of the three. Rock is left
+# at full strength: it is the refusal floor, and softening it would let a
+# bucket dig to the bottom of the map.
+const DIG_EASE := 0.6
 
 # Overhangs: a second span of solid ground above the floor.
 #
@@ -296,6 +306,72 @@ var last_cut_force_n := 0.0
 var peak_cut_force_n := 0.0
 var cut_events := 0
 var spill_events := 0
+# When a trailer or tray last tipped soil out, so the sandbox can treat the
+# machine doing it as working ground.
+var last_discharge_ms := -100000
+
+# ------------------------------------------------------------- fine ground
+#
+# Close to a working machine the ground is drawn, felt and cut at 0.15 m;
+# everywhere else it stays at the 0.45 m of the soil ledger.
+#
+# The ledger does not change. Every coarse cell still owns one conserved
+# MaterialBatch and one height, and that height is still the cell's mean.
+# What the fine ground adds is SHAPE inside a cell: nine offsets, one per
+# 0.15 m point, that always sum to zero. A trench wall can then stand in the
+# middle of a cell instead of being smeared across 0.45 m, a track leaves a
+# rut with an edge, a blade leaves a cut line - and none of it can create or
+# destroy a gram, because the offsets carry no volume of their own.
+#
+# Offsets are given by what made the change. A cut takes its volume from the
+# points under the tooth that stand above it, a track from the points under
+# the shoes; soil arriving (spoil, berms, slumps) raises the cell evenly and
+# keeps the shape it had. Each material then holds its own steepest face at
+# 0.15 m - clay a near-vertical cut, loose spoil its angle of repose.
+#
+# Only chunks within FINE_RADIUS_M of a machine working ground are drawn and
+# collided fine. Ten seconds after the machine leaves, the chunk goes back to
+# the coarse mesh; its offsets are kept, so the ground it left is exactly
+# what it finds when it comes back.
+const FINE_CELL := CELL / 3.0
+const FINE_N := (N - 1) * 3 + 1
+const FINE_SPAN := CHUNK * 3
+const FINE_RADIUS_M := 12.0
+const FINE_LINGER_S := 10.0
+# Under a fine chunk the coarse collider is dropped out of the way, so the
+# fine one is the ground; it is lowered rather than removed so that nothing
+# can ever fall out of the world through a gap between the two.
+const FINE_SINK_M := 4.0
+# Steepest a face can stand at 0.15 m, as rise over run, per material.
+const FINE_STEEPEST := {"topsoil": 1.6, "clay": 2.7, "gravel": 0.9, "rock": 6.0}
+const FINE_LOOSE_STEEPEST := 0.75
+const FINE_SLUMP_BUDGET := 80
+# Saved offsets are whole steps of this, in a signed byte each.
+const FINE_SAVE_STEP_M := 0.02
+var fine_detail := PackedFloat32Array()
+var fine_focus: Array[Vector3] = []
+# Active fine chunks, by chunk slot.
+var fine_chunks: Dictionary = {}
+# Per coarse cell: 0 coarse, 1 inside some fine chunk, 2 inside fine chunks
+# on every side (its coarse collider is sunk).
+var _fine_cell := PackedByteArray()
+var _fine_relax: Dictionary = {}
+# Cells whose offsets are not all zero, so a save need not walk the grid.
+var _fine_worked: Dictionary = {}
+var _fine_time := 0.0
+var _fine_check := 0.0
+# What is changing the ground right now, set by the operation doing it.
+var _tool: Dictionary = {}
+# Set while the fine slump moves soil between cells: the coarse heights
+# change and the fine shape must not move with them.
+var _fine_holding := false
+var _fine_meshes: Dictionary = {}
+var _fine_retiring: Array[Dictionary] = []
+var _fine_root: Node3D
+var _fine_shader: Shader
+# Distant ground. The meadow blades are their own instance per chunk and
+# are not drawn past this; the painted ground shader carries the grass there.
+const GRASS_VISIBLE_M := 60.0
 
 func _ready() -> void:
     _initialise_data()
@@ -306,6 +382,7 @@ func _ready() -> void:
         initial_mass = mass_totals()
     _make_collision()
     _make_visuals()
+    _fine_setup()
     _ground_m3 = measure_ground_volume_m3()
     initial_ground_m3 = _ground_m3
     for id in range(N * N):
@@ -468,6 +545,9 @@ func _initialise_data() -> void:
     water_dirty.fill(1)
     _chunk_dirty.fill(1)
     _collision_map.resize(N * N)
+    if _fine_cell.size() != N * N:
+        _fine_cell.resize(N * N)
+        _fine_cell.fill(0)
     # A 54 m site rather than a flat square: the two original banks, two
     # stockpiles, a bench to cut into and a basin already open below grade.
     # Nine times the ground of a flat pad would otherwise just be more flat.
@@ -700,6 +780,7 @@ void light() {
 """
     var soil_mat := ShaderMaterial.new()
     soil_mat.shader = soil_shader
+    _fine_shader = _make_fine_shader(soil_shader.code)
     var grass_tex: Texture2D = GROUND_TEX.tile("kikuyu")
     var soil_tex: Texture2D = GROUND_TEX.tile("clay_gravel")
     if grass_tex != null and soil_tex != null:
@@ -859,11 +940,27 @@ func deform_track_sweep(previous: Transform3D, current: Transform3D,
                         candidates[id] = {"sink":sink,"side":side}
         z += 0.15
     var moved := 0.0
+    # The ruts are pressed by the shoes, so in fine ground the soil goes from
+    # under the two track footprints and the edges of the rut stay sharp.
+    var boxes: Array = []
+    var forward2 := Vector2(current.basis.z.x, current.basis.z.z).normalized()
+    var right2 := Vector2(right.x, right.z).normalized()
+    for side in [-1.0, 1.0]:
+        var middle := to_local(current * Vector3(0.86 * side, 0.0, 0.0))
+        boxes.append([Vector2(middle.x, middle.z), right2, forward2,
+            track_width_m * 0.5, track_length_m * 0.5])
+    _tool = {"kind": "boxes", "boxes": boxes}
     for id_value in candidates:
         var id := int(id_value)
         var record: Dictionary = candidates[id]
         var area := CELL * CELL
         var max_bulk := maxf(0.0, height_values[id] - (BEDROCK_HEIGHT + 0.08)) * area
+        # A coarse cell sinks whole by the rut depth. A fine one gives up
+        # only what is under the shoes, to that same depth: all of the
+        # cell's sink put under the part a shoe covers dug ruts deeper than
+        # the rut limit, and the machine settled into them.
+        if _fine_cell[id] != 0:
+            area *= _fine_cover(id)
         var amount := minf(float(record["sink"]) * area, max_bulk)
         amount = minf(amount, columns[id].volume() * 0.08)
         if amount <= 0.000001:
@@ -899,6 +996,7 @@ func deform_track_sweep(previous: Transform3D, current: Transform3D,
         loose_depth[inner_id] += inner_volume / area
         loose_depth[outer_id] += outer_volume / area
         moved += amount
+    _tool = {}
     if moved > 0.0:
         terrain_dirty = true
         terrain_revision += 1
@@ -932,13 +1030,23 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var face := _cell_normal(i, j)
             normal.append(face)
             colour.append(_cell_colour(i, j, id, face))
-    for j in range(j1 - j0):
-        for i in range(i1 - i0):
-            var a: int = j * wide + i
-            var b: int = a + 1
-            var c: int = a + wide
-            var d: int = c + 1
-            triangles.append_array(PackedInt32Array([a, c, b, b, c, d]))
+    # Under a fine chunk the ground itself is drawn by the fine mesh; this
+    # one keeps the blades and the shelves, and hands it the colours.
+    var fine_rec = fine_chunks.get(cz * _chunks_across + cx)
+    if fine_rec != null:
+        _fine_colours(fine_rec, colour, wide)
+    else:
+        for j in range(j1 - j0):
+            for i in range(i1 - i0):
+                var a: int = j * wide + i
+                var b: int = a + 1
+                var c: int = a + wide
+                var d: int = c + 1
+                triangles.append_array(PackedInt32Array([a, c, b, b, c, d]))
+    var gv := PackedVector3Array()
+    var gn := PackedVector3Array()
+    var gc := PackedColorArray()
+    var gt := PackedInt32Array()
     # Meadow blades are part of the editable terrain chunk. They are rebuilt
     # with the surface, so topsoil cuts, spoil deposits and grading remove or
     # regrow grass without leaving decorative plants hanging in the air.
@@ -959,8 +1067,12 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
             var here := _grid_local(i, j)
             var offset_x := (float(hash % 101) / 100.0 - 0.5) * CELL * 0.60
             var offset_z := (float(posmod(hash * 17 + 31, 101)) / 100.0 - 0.5) * CELL * 0.60
+            var root_y: float = height_values[id]
+            if fine_rec != null:
+                root_y = _fine_surface(here.x + CELL * 0.5 + offset_x,
+                    here.y + CELL * 0.5 + offset_z)
             var centre := Vector3(here.x + CELL * 0.5 + offset_x,
-                height_values[id] + 0.012, here.y + CELL * 0.5 + offset_z)
+                root_y + 0.012, here.y + CELL * 0.5 + offset_z)
             var blade_count := 3 + int(posmod(hash * 7 + 19, 3))
             # About one clump in twenty-five carries a flower: white, butter
             # yellow or pale pink, on a stem a little above the grass.
@@ -981,12 +1093,12 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
                 var right_base := blade_base + side_axis * blade_width
                 var left_mid := mid_centre - side_axis * blade_width * 0.58
                 var right_mid := mid_centre + side_axis * blade_width * 0.58
-                var vertex_start := v.size()
-                v.append_array(PackedVector3Array([
+                var vertex_start := gv.size()
+                gv.append_array(PackedVector3Array([
                     left_base, right_base, left_mid, right_mid, tip]))
                 var blade_normal := side_axis.cross(Vector3.UP).normalized()
                 for _vertex in range(5):
-                    normal.append(blade_normal)
+                    gn.append(blade_normal)
                 # The painting's grass: green blades with straw-gold ones
                 # through them, not one lime.
                 var base_colour: Color = [Color("#4d6d2a"), Color("#66873a"),
@@ -1002,9 +1114,9 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
                 var mid_colour: Color = base_colour.lightened(0.08)
                 mid_colour.a = 0.71
                 tip_colour.a = 0.5
-                colour.append_array(PackedColorArray([root_colour, root_colour,
+                gc.append_array(PackedColorArray([root_colour, root_colour,
                     mid_colour, mid_colour, tip_colour]))
-                triangles.append_array(PackedInt32Array([
+                gt.append_array(PackedInt32Array([
                     vertex_start, vertex_start + 2, vertex_start + 1,
                     vertex_start + 1, vertex_start + 2, vertex_start + 3,
                     vertex_start + 2, vertex_start + 4, vertex_start + 3]))
@@ -1066,6 +1178,7 @@ func _rebuild_chunk(cx: int, cz: int) -> void:
     _rebuild_shelf_collision(cx, cz, i0, j0, i1, j1)
 
     var node: MeshInstance3D = surface_chunks[cz * _chunks_across + cx]
+    _set_grass(node, gv, gn, gc, gt)
     if triangles.is_empty():
         node.mesh = null
         return
@@ -1154,6 +1267,15 @@ func _rebuild_terrain(budget := CHUNK_BUDGET) -> void:
         height_shape.map_data = _collision_map
         _collision_dirty = false
         PROBE.leave("    collision upload")
+    for n in range(_fine_retiring.size() - 1, -1, -1):
+        var old: Dictionary = _fine_retiring[n]
+        var back: int = old["slot"]
+        if fine_chunks.has(back) or _chunk_dirty[back] == 0:
+            (old["node"] as Node).queue_free()
+            (old["body"] as Node).queue_free()
+            _fine_retiring.remove_at(n)
+    if not _fine_retiring.is_empty():
+        remaining = true
     # Leave the flag up while chunks are still queued, so the next pass picks
     # them up instead of the surface staying stale until something else moves.
     terrain_dirty = remaining
@@ -1264,6 +1386,12 @@ func surface_height(world_pos: Vector3) -> float:
 # that kind.
 func surface_height_mesh(world_pos: Vector3) -> float:
     var p := to_local(world_pos)
+    if not fine_chunks.is_empty():
+        var near := Vector2i(
+            clampi(int(round((p.x - GRID_MIN.x) / CELL)), 0, N - 1),
+            clampi(int(round((p.z - GRID_MIN.y) / CELL)), 0, N - 1))
+        if _fine_cell[_idx(near.x, near.y)] != 0:
+            return position.y + _fine_surface(p.x, p.z)
     var gx: float = clampf((p.x - GRID_MIN.x) / CELL, 0.0, float(N - 1) - 0.0001)
     var gz: float = clampf((p.z - GRID_MIN.y) / CELL, 0.0, float(N - 1) - 0.0001)
     var i: int = int(floor(gx))
@@ -1296,6 +1424,13 @@ func ground_volume_m3() -> float:
 # arrangement had five separate assignments and each new one was a chance to
 # forget one of the four.
 func _set_height(id: int, value: float) -> void:
+    if _fine_cell[id] != 0:
+        var dh: float = value - height_values[id]
+        if _fine_holding:
+            _fine_hold(id, dh)
+        elif dh < -1e-7 and not _tool.is_empty():
+            _fine_imprint(id, dh)
+        _fine_mark(id)
     _ground_m3 += (maxf(0.0, value - BEDROCK_HEIGHT)
         - maxf(0.0, height_values[id] - BEDROCK_HEIGHT)) * CELL * CELL
     height_values[id] = value
@@ -1384,6 +1519,12 @@ func press_surface(centre: Vector3, tool_width_m: float,
     under.sort_custom(func(a, b): return height_values[a] > height_values[b])
     var moved := 0.0
     var next_out := 0
+    # In fine ground the soil under the tool's own footprint gives way.
+    var pressed := to_local(centre)
+    _tool = {"kind": "seg", "a": Vector2(pressed.x, pressed.z),
+        "b": Vector2(pressed.x, pressed.z),
+        "r2": pow(maxf(tool_width_m * 0.5, FINE_CELL * 1.5), 2.0),
+        "level": pressed.y, "flat": true}
     for id in under:
         if moved >= max_transfer_m3:
             break
@@ -1402,6 +1543,7 @@ func press_surface(centre: Vector3, tool_width_m: float,
         _sync_column(id)
         _sync_column(dest)
         moved += parcel_m3
+    _tool = {}
     if moved > 0.0:
         terrain_dirty = true
         terrain_revision += 1
@@ -1424,6 +1566,11 @@ func displace_surface_sweep(start: Vector3, finish: Vector3,
     var samples := maxi(1, int(ceil(distance / (CELL * 0.75))))
     var side_steps := maxi(1, int(ceil(tool_width_m / (CELL * 1.5))))
     var moved := 0.0
+    var from_l := to_local(start)
+    var to_l := to_local(finish)
+    _tool = {"kind": "seg", "a": Vector2(from_l.x, from_l.z), "b": Vector2(to_l.x, to_l.z),
+        "r2": pow(maxf(tool_width_m * 0.5, CELL), 2.0),
+        "level": minf(from_l.y, to_l.y), "flat": true}
     for sample in range(samples + 1):
         var t := float(sample) / float(samples)
         var centre := start.lerp(finish, t)
@@ -1460,6 +1607,7 @@ func displace_surface_sweep(start: Vector3, finish: Vector3,
             moved += parcel_m3
         if moved >= max_transfer_m3:
             break
+    _tool = {}
     if moved > 0.0:
         terrain_dirty = true
         terrain_revision += 1
@@ -1497,6 +1645,10 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
     var occupied := 0.0
     var a_cell := _index_from_world(start)
     var b_cell := _index_from_world(finish)
+    var start_l := to_local(start)
+    var finish_l := to_local(finish)
+    var local_a := Vector2(start_l.x, start_l.z)
+    var local_b := Vector2(finish_l.x, finish_l.z)
     var margin := int(ceil(sqrt(width_sq)/CELL))+1
     for j in range(maxi(1,mini(a_cell.y,b_cell.y)-margin),mini(N-2,maxi(a_cell.y,b_cell.y)+margin)+1):
         for i in range(maxi(1,mini(a_cell.x,b_cell.x)-margin),mini(N-2,maxi(a_cell.x,b_cell.x)+margin)+1):
@@ -1507,6 +1659,11 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
                 continue
             var id := _idx(i, j)
             var penetrated := height_values[id] - cut_level
+            # In fine ground the tooth meets the points actually in its
+            # path: a groove already cut to this level has nothing left in
+            # it, and a ridge the cell average hides is still there to cut.
+            if _fine_cell[id] != 0:
+                penetrated = _fine_penetration(i, j, local_a, local_b, width_sq, cut_level)
             if penetrated <= 0.0:
                 continue
             var cell_capacity := minf(minf(0.044, penetrated * 0.38),
@@ -1531,6 +1688,8 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
             cut_kinds[cut_kind] = float(cut_kinds.get(cut_kind, 0.0)) + parcel_volume
             var soil: Dictionary = SOIL_TYPES[cut_kind]
             var hardness: float = float(CUT_HARDNESS.get(cut_kind, 1.0))
+            if cut_kind != "rock":
+                hardness *= DIG_EASE
             pressure_sum += hardness * (columns[id].resistance(tool_width_m,minf(penetrated,0.5),rake_rad,surcharge_pa) if material_mechanics else float(soil["cut_pressure_pa"]) * removed * tool_width_m)
             candidate_count += 1
     var force := pressure_sum/maxf(1.0,float(candidate_count)*(1.0 if material_mechanics else 0.25))
@@ -1538,7 +1697,7 @@ func propose_cut(start: Vector3, finish: Vector3, tool_width_m: float,
     return {"volume_m3":volume,"loose_m3":occupied,"force_n":force,
         "gravel_m3":cut_gravel_m3,"clay_m3":cut_clay_m3,"kinds":cut_kinds,
         "entries":entries,"revision":terrain_revision,"travel_m":moved,
-        "cut_level":cut_level}
+        "cut_level":cut_level,"tool":[local_a, local_b, width_sq, cut_level]}
 
 func commit_cut(proposal: Dictionary, available_force: float, available_work: float,
         receipt_id: int = 0, sink: MaterialBatch = null) -> Dictionary:
@@ -1564,6 +1723,9 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
     var volume := 0.0
     var loose := 0.0
     var tooth: float = float(proposal.get("cut_level", -INF))
+    var path: Array = proposal.get("tool", [])
+    if path.size() == 4:
+        _tool = {"kind": "seg", "a": path[0], "b": path[1], "r2": path[2], "level": path[3]}
     for entry in proposal["entries"]:
         var id := int(entry["id"])
         var amount := float(entry["m3"])*fraction
@@ -1591,6 +1753,7 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
         # Cutting removes from the top: any loose cover goes first.
         loose_depth[id] = clampf(loose_depth[id]-amount/(CELL*CELL),0.0,maxf(0.0,height_values[id]-BEDROCK_HEIGHT))
         volume += amount
+    _tool = {}
     if volume > 0.0:
         terrain_dirty = true
         extracted_total_m3 += volume
@@ -1819,6 +1982,7 @@ func register_container(node: Node3D, size: Vector3, centre: Vector3) -> int:
 # Puts the ground back the way it ships, discarding everything dug.
 func reset_ground() -> void:
     _initialise_data()
+    _fine_clear()
     _shelf_m3 = 0.0
     if material_mechanics:
         columns.clear()
@@ -1846,6 +2010,7 @@ func reset_ground() -> void:
 func restore_ground(heights: PackedFloat32Array, materials: PackedByteArray,
         loose: PackedFloat32Array, base: PackedFloat32Array,
         top: PackedFloat32Array) -> void:
+    _fine_clear()
     _shelf_m3 = 0.0
     for id in range(N * N):
         material_ids[id] = materials[id]
@@ -1912,6 +2077,8 @@ func discharge_container(index: int, world_point: Vector3, direction: Vector3,
         amount_m3: float) -> float:
     if index < 0 or index >= containers.size(): return 0.0
     var store: MaterialBatch = containers[index]["inventory"]
+    if amount_m3 > 0.0 and store.volume() > 0.0:
+        last_discharge_ms = Time.get_ticks_msec()
     return release_soil(world_point,direction,minf(amount_m3,store.volume()),
         store.kind(),store)
 
@@ -2076,7 +2243,8 @@ func _touch(id: int) -> void:
     # The collision heightmap is patched at the one cell that moved. Every
     # caller sets the height and then marks, so this is always the new value,
     # and it replaces re-dividing every cell in the grid on each rebuild.
-    _collision_map[id] = height_values[id] / CELL
+    _collision_map[id] = (height_values[id]
+        - (FINE_SINK_M if _fine_cell[id] == 2 else 0.0)) / CELL
     var i := id % N
     var j := id / N
     if i > 0: _mark_slump(id - 1)
@@ -2237,10 +2405,14 @@ func _physics_process(delta: float) -> void:
     PROBE.leave("  mobile parcels")
     slump_clock += delta
     dirty_clock += delta
+    _fine_update(delta)
     if slump_clock >= 0.12:
         PROBE.enter("  slump sweep")
         _slump(slump_clock)
         PROBE.leave("  slump sweep")
+        PROBE.enter("  fine slump")
+        _fine_slump()
+        PROBE.leave("  fine slump")
         slump_clock = 0.0
     if terrain_dirty and dirty_clock >= 0.18:
         PROBE.enter("  terrain rebuild")
@@ -2251,6 +2423,16 @@ func _physics_process(delta: float) -> void:
         PROBE.enter("  particle rebuild")
         _rebuild_particles()
         PROBE.leave("  particle rebuild")
+    # Fine colliders follow the ground every tick, as the cut does: on the
+    # drawn frame they lagged by a varying number of ticks, and what the
+    # machine stood on depended on the frame rate.
+    if not fine_chunks.is_empty():
+        PROBE.enter("  fine collider")
+        for slot in fine_chunks:
+            var rec: Dictionary = fine_chunks[slot]
+            if bool(rec["full"]) or not (rec["dirty"] as Dictionary).is_empty():
+                _fine_refresh(rec, false)
+        PROBE.leave("  fine collider")
     PROBE.leave("earthworks")
 
 # Dozer blade. The blade cuts below grade and pushes what it cuts straight
@@ -2267,3 +2449,777 @@ func blade_push(start: Vector3, finish: Vector3, blade_width_m: float,
     if float(result["volume_m3"]) > 0.0:
         release_soil(release_point,direction,blade_inventory.volume(),"gravel",blade_inventory)
     return result
+
+# ------------------------------------------------------------- fine ground
+
+func _fine_setup() -> void:
+    fine_detail.resize(FINE_N * FINE_N)
+    fine_detail.fill(0.0)
+    _fine_cell.resize(N * N)
+    _fine_cell.fill(0)
+    _fine_root = Node3D.new()
+    _fine_root.name = "FineGround"
+    add_child(_fine_root)
+
+# The machines working ground, in world space; the sandbox calls this every
+# tick. Nothing given, nothing is fine - which is what the headless soil
+# fixtures get.
+func set_fine_focus(points: Array[Vector3]) -> void:
+    fine_focus.clear()
+    for point in points:
+        var here := to_local(point)
+        fine_focus.append(Vector3(here.x, 0.0, here.z))
+
+func is_fine_at(world_pos: Vector3) -> bool:
+    if fine_chunks.is_empty() or not has_position(world_pos):
+        return false
+    var cell := _index_from_world(world_pos)
+    return _fine_cell[_idx(cell.x, cell.y)] != 0
+
+func fine_chunk_count() -> int:
+    return fine_chunks.size()
+
+# The ground shader, with its vertex stage replaced by one that lifts a flat
+# 0.15 m grid onto the heights in a texture. Everything the fragment stage
+# paints - soil colour, strata, wet, grass wash, cloud shadow - is the same
+# code, so fine and coarse ground cannot drift apart in look.
+func _make_fine_shader(code: String) -> Shader:
+    var from := code.find("void vertex() {")
+    var to := code.find("void fragment() {")
+    if from < 0 or to < 0:
+        return null
+    var vertex := """uniform sampler2D fine_heights : filter_nearest;
+uniform sampler2D fine_colours : filter_linear;
+uniform float fine_cell = 0.15;
+uniform vec2 coarse_size = vec2(21.0);
+void vertex() {
+    // UV carries the fine vertex index; the height texture has a one-vertex
+    // border so the normals at a chunk edge see the next chunk's ground.
+    ivec2 k = ivec2(UV + vec2(0.5)) + ivec2(1);
+    float h = texelFetch(fine_heights, k, 0).r;
+    float hl = texelFetch(fine_heights, k - ivec2(1, 0), 0).r;
+    float hr = texelFetch(fine_heights, k + ivec2(1, 0), 0).r;
+    float hn = texelFetch(fine_heights, k - ivec2(0, 1), 0).r;
+    float hf = texelFetch(fine_heights, k + ivec2(0, 1), 0).r;
+    VERTEX.y = h;
+    NORMAL = normalize(vec3(hl - hr, 2.0 * fine_cell, hn - hf));
+    COLOR = vec4(texture(fine_colours, (UV / 3.0 + vec2(0.5)) / coarse_size).rgb, 1.0);
+    soil_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    sway = 0.0;
+}
+"""
+    var shader := Shader.new()
+    shader.code = code.substr(0, from) + vertex + code.substr(to)
+    return shader
+
+# A flat grid of w x d vertices 0.15 m apart, shared by every chunk of that
+# size. Wound like the coarse chunks, split on the same diagonal, so with no
+# offsets it lies exactly in the coarse ground's triangles.
+func _fine_grid_mesh(w: int, d: int) -> ArrayMesh:
+    var key := Vector2i(w, d)
+    if _fine_meshes.has(key):
+        return _fine_meshes[key]
+    var v := PackedVector3Array()
+    var uv := PackedVector2Array()
+    var normal := PackedVector3Array()
+    var triangles := PackedInt32Array()
+    for l in range(d):
+        for k in range(w):
+            v.append(Vector3(k * FINE_CELL, 0.0, l * FINE_CELL))
+            uv.append(Vector2(k, l))
+            normal.append(Vector3.UP)
+    for l in range(d - 1):
+        for k in range(w - 1):
+            var a: int = l * w + k
+            var b: int = a + 1
+            var c: int = a + w
+            triangles.append_array(PackedInt32Array([a, c, b, b, c, c + 1]))
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = v
+    arrays[Mesh.ARRAY_NORMAL] = normal
+    arrays[Mesh.ARRAY_TEX_UV] = uv
+    arrays[Mesh.ARRAY_INDEX] = triangles
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    _fine_meshes[key] = mesh
+    return mesh
+
+# Height of the coarse surface at a fine vertex: the same two triangles per
+# cell the coarse mesh draws.
+func _fine_base(k: int, l: int) -> float:
+    var i := mini(k / 3, N - 2)
+    var j := mini(l / 3, N - 2)
+    var fx := float(k - i * 3) / 3.0
+    var fz := float(l - j * 3) / 3.0
+    var a := j * N + i
+    var ha: float = height_values[a]
+    var hb: float = height_values[a + 1]
+    var hc: float = height_values[a + N]
+    var hd: float = height_values[a + N + 1]
+    if fx + fz <= 1.0:
+        return ha + (hb - ha) * fx + (hc - ha) * fz
+    return hd + (hc - hd) * (1.0 - fx) + (hb - hd) * (1.0 - fz)
+
+# Whether every chunk a fine vertex on a chunk edge belongs to is fine.
+# Where one is not, that edge must lie exactly on the coarse ground next
+# door or the two would show a crack, so its offset is not used.
+func _fine_open(k: int, l: int) -> bool:
+    var xs := [mini(k / FINE_SPAN, _chunks_across - 1)]
+    if k % FINE_SPAN == 0 and k > 0 and k / FINE_SPAN <= _chunks_across:
+        xs.append(k / FINE_SPAN - 1)
+    var zs := [mini(l / FINE_SPAN, _chunks_across - 1)]
+    if l % FINE_SPAN == 0 and l > 0 and l / FINE_SPAN <= _chunks_across:
+        zs.append(l / FINE_SPAN - 1)
+    for cz in zs:
+        for cx in xs:
+            if not fine_chunks.has(int(cz) * _chunks_across + int(cx)):
+                return false
+    return true
+
+func _fine_vertex_height(k: int, l: int) -> float:
+    var detail: float = fine_detail[l * FINE_N + k]
+    if detail != 0.0 and (k % FINE_SPAN == 0 or l % FINE_SPAN == 0) \
+            and not _fine_open(k, l):
+        detail = 0.0
+    return _fine_base(k, l) + detail
+
+# The fine ground at a point in the grid's frame, between its vertices the
+# way the fine mesh draws it.
+func _fine_surface(x: float, z: float) -> float:
+    var gx: float = clampf((x - GRID_MIN.x) / FINE_CELL, 0.0, float(FINE_N - 1) - 0.0001)
+    var gz: float = clampf((z - GRID_MIN.y) / FINE_CELL, 0.0, float(FINE_N - 1) - 0.0001)
+    var k: int = int(gx)
+    var l: int = int(gz)
+    var fx: float = gx - float(k)
+    var fz: float = gz - float(l)
+    var ha := _fine_vertex_height(k, l)
+    var hb := _fine_vertex_height(k + 1, l)
+    var hc := _fine_vertex_height(k, l + 1)
+    var hd := _fine_vertex_height(k + 1, l + 1)
+    if fx + fz <= 1.0:
+        return ha + (hb - ha) * fx + (hc - ha) * fz
+    return hd + (hc - hd) * (1.0 - fx) + (hb - hd) * (1.0 - fz)
+
+# How deep the tooth is into the points of cell (i, j) that lie in its path.
+func _fine_penetration(i: int, j: int, a: Vector2, b: Vector2, width_sq: float,
+        level: float) -> float:
+    var deepest := 0.0
+    for q in range(3):
+        for r in range(3):
+            var k := 3 * i - 1 + r
+            var l := 3 * j - 1 + q
+            var at := Vector2(GRID_MIN.x + k * FINE_CELL, GRID_MIN.y + l * FINE_CELL)
+            if _point_to_segment_sq(at, a, b) > width_sq:
+                continue
+            deepest = maxf(deepest, _fine_vertex_height(k, l) - level)
+    return deepest
+
+# The share of cell `id`'s nine fine points the current tool covers.
+func _fine_cover(id: int) -> float:
+    var ci := id % N
+    var cj := id / N
+    var covered := 0
+    for q in range(3):
+        for r in range(3):
+            var k := 3 * ci - 1 + r
+            var l := 3 * cj - 1 + q
+            var at := Vector2(GRID_MIN.x + k * FINE_CELL, GRID_MIN.y + l * FINE_CELL)
+            if _tool_share(at, 0.0).x > 0.0:
+                covered += 1
+    return float(covered) / 9.0
+
+# How much of a lowering one fine point should take, and the most it can
+# take, from what the current tool is.
+func _tool_share(at: Vector2, height: float) -> Vector2:
+    var kind: String = _tool.get("kind", "")
+    if kind == "seg":
+        if _point_to_segment_sq(at, _tool["a"], _tool["b"]) > float(_tool["r2"]):
+            return Vector2.ZERO
+        # The shell pressing or smearing: everything under it gives way
+        # alike.
+        if _tool.has("flat"):
+            return Vector2(1.0, INF)
+        var above := maxf(0.0, height - float(_tool["level"]))
+        return Vector2(above + 0.002, above)
+    if kind == "boxes":
+        for box in _tool["boxes"]:
+            var off: Vector2 = at - box[0]
+            if absf(off.dot(box[1])) <= float(box[3]) \
+                    and absf(off.dot(box[2])) <= float(box[4]):
+                return Vector2(1.0, INF)
+    return Vector2.ZERO
+
+# A coarse cell has just gone down by dh (negative) under a tool.
+#
+# The cut is put where the tool is: the cell's nine points share the lowered
+# volume by how far each stands above the tooth inside its reach, and no
+# point is taken below the tooth. Everything else is held where it was - the
+# coarse surface under the neighbouring points has sagged a little with this
+# cell, and their offsets take that back, so a cut changes the ground only
+# where it cut and the rim of a trench never heaves as it is deepened.
+# Arriving soil (dh > 0, or no tool) leaves the offsets alone and so follows
+# the coarse surface, soft-edged, as spoil does.
+func _fine_imprint(id: int, dh: float) -> void:
+    var ci := id % N
+    var cj := id / N
+    if ci < 2 or cj < 2 or ci > N - 3 or cj > N - 3 or has_shelf(id):
+        return
+    if _fine_weights.is_empty():
+        _fine_weight_table()
+    var weight := PackedFloat32Array()
+    var room := PackedFloat32Array()
+    weight.resize(9)
+    room.resize(9)
+    var total := 0.0
+    for q in range(3):
+        for r in range(3):
+            var k := 3 * ci - 1 + r
+            var l := 3 * cj - 1 + q
+            var at := Vector2(GRID_MIN.x + k * FINE_CELL, GRID_MIN.y + l * FINE_CELL)
+            var share := _tool_share(at, _fine_vertex_height(k, l))
+            weight[q * 3 + r] = share.x
+            room[q * 3 + r] = share.y
+            total += share.x
+    if total <= 1e-9:
+        return
+    var change := dh * 9.0
+    var change_at := PackedFloat32Array()
+    change_at.resize(9)
+    var left := 0.0
+    for s in range(9):
+        var want := change * weight[s] / total
+        var got := maxf(want, -room[s])
+        change_at[s] = got
+        left += want - got
+    for b in range(5):
+        var row := (3 * cj - 2 + b) * FINE_N + 3 * ci - 2
+        for a in range(5):
+            var moved := 0.0
+            if a >= 1 and a <= 3 and b >= 1 and b <= 3:
+                moved = change_at[(b - 1) * 3 + a - 1] + left / 9.0
+            fine_detail[row + a] += moved - dh * _fine_weights[b * 5 + a]
+    _fine_worked[id] = true
+    _fine_relax[id] = true
+    for n in [id - 1, id + 1, id - N, id + N]:
+        _fine_worked[n] = true
+
+# How much the coarse surface at each of the 25 fine points around a coarse
+# vertex moves when that vertex moves by one: the same two triangles per
+# cell, so the same table everywhere.
+var _fine_weights := PackedFloat32Array()
+func _fine_weight_table() -> void:
+    _fine_weights.resize(25)
+    for b in range(-2, 3):
+        for a in range(-2, 3):
+            var fx: float = float(a + 3) / 3.0 if a < 0 else float(a) / 3.0
+            var fz: float = float(b + 3) / 3.0 if b < 0 else float(b) / 3.0
+            var cx := 1 if a < 0 else 0
+            var cz := 1 if b < 0 else 0
+            var w := 0.0
+            if fx + fz <= 1.0:
+                if cx == 0 and cz == 0: w = 1.0 - fx - fz
+                elif cx == 1 and cz == 0: w = fx
+                elif cx == 0 and cz == 1: w = fz
+            else:
+                if cx == 1 and cz == 0: w = 1.0 - fz
+                elif cx == 0 and cz == 1: w = 1.0 - fx
+                elif cx == 1 and cz == 1: w = fx + fz - 1.0
+            _fine_weights[(b + 2) * 5 + a + 2] = w
+
+# Holds every fine point where it is while cell `id` moves by dh: their
+# offsets take back exactly what the coarse surface under them did.
+func _fine_hold(id: int, dh: float) -> void:
+    var ci := id % N
+    var cj := id / N
+    if ci < 2 or cj < 2 or ci > N - 3 or cj > N - 3:
+        return
+    if _fine_weights.is_empty():
+        _fine_weight_table()
+    for b in range(5):
+        var row := (3 * cj - 2 + b) * FINE_N + 3 * ci - 2
+        for a in range(5):
+            fine_detail[row + a] -= dh * _fine_weights[b * 5 + a]
+
+# Soil settling from a point in one cell to a point in the next is real soil
+# changing cells, so it goes through the ledger: the volume of a 0.15 m
+# column `m` high is split off one cell's batch and absorbed by the other's,
+# and the fine shape is held while their coarse heights catch up. Returns
+# false, and moves nothing, where it cannot be done honestly.
+func _fine_ledger_move(from_id: int, to_id: int, m: float) -> bool:
+    if columns.size() != N * N or has_shelf(from_id) or has_shelf(to_id):
+        return false
+    var source := from_id
+    var target := to_id
+    var volume := m * FINE_CELL * FINE_CELL
+    if volume < 0.0:
+        source = to_id
+        target = from_id
+        volume = -volume
+    if columns[source].volume() <= volume * 1.01:
+        return false
+    _fine_holding = true
+    columns[target].absorb(columns[source].split(volume))
+    _sync_column(source)
+    _sync_column(target)
+    _fine_holding = false
+    terrain_dirty = true
+    terrain_revision += 1
+    return true
+
+# The fine faces settle to what each material can hold at 0.15 m. Only
+# cells whose shape changed are visited, a bounded number per pass.
+const _RING := [-1, 1, -5, 5]
+func _fine_slump() -> void:
+    if _fine_relax.is_empty():
+        return
+    var done := 0
+    var again: Array = []
+    for id_value in _fine_relax.keys():
+        if done >= FINE_SLUMP_BUDGET:
+            break
+        _fine_relax.erase(id_value)
+        var id := int(id_value)
+        if _fine_cell[id] == 0:
+            continue
+        done += 1
+        if _fine_relax_cell(id):
+            again.append(id)
+    for id in again:
+        _fine_relax[id] = true
+        for n in [id - 1, id + 1, id - N, id + N]:
+            if n >= 0 and n < N * N and _fine_worked.has(n):
+                _fine_relax[n] = true
+
+func _fine_relax_cell(id: int) -> bool:
+    var ci := id % N
+    var cj := id / N
+    if ci < 2 or cj < 2 or ci > N - 3 or cj > N - 3 or has_shelf(id):
+        return false
+    var steep: float = float(FINE_STEEPEST.get(_soil_type(ci, cj), 1.6))
+    if loose_depth[id] > 0.03:
+        steep = minf(steep, FINE_LOOSE_STEEPEST)
+    var limit := steep * FINE_CELL
+    var k0 := 3 * ci - 2
+    var l0 := 3 * cj - 2
+    var h := PackedFloat32Array()
+    h.resize(25)
+    for b in range(5):
+        for a in range(5):
+            h[b * 5 + a] = _fine_vertex_height(k0 + a, l0 + b)
+    var moved := false
+    for b in range(1, 4):
+        for a in range(1, 4):
+            var s := b * 5 + a
+            for step in _RING:
+                var n: int = s + int(step)
+                var diff: float = h[s] - h[n]
+                if absf(diff) <= limit + 0.004:
+                    continue
+                var m: float = (absf(diff) - limit) * 0.25 * signf(diff)
+                var na: int = n % 5
+                var nb: int = n / 5
+                if na == 0 or na == 4 or nb == 0 or nb == 4:
+                    # Into the next cell: the soil changes cells in the
+                    # ledger too, or it does not move at all.
+                    var owner := _idx((k0 + na + 1) / 3, (l0 + nb + 1) / 3)
+                    if not _fine_ledger_move(id, owner, m):
+                        continue
+                    _fine_mark(owner)
+                    _fine_worked[owner] = true
+                    _fine_relax[owner] = true
+                h[s] -= m
+                h[n] += m
+                fine_detail[(l0 + b) * FINE_N + k0 + a] -= m
+                fine_detail[(l0 + nb) * FINE_N + k0 + na] += m
+                moved = true
+    if not moved:
+        return false
+    _fine_mark(id)
+    return true
+
+# Which chunks a coarse vertex belongs to (two on a chunk edge).
+func _chunks_of(i: int) -> Array:
+    var list := [mini(i / CHUNK, _chunks_across - 1)]
+    if i % CHUNK == 0 and i > 0 and i / CHUNK < _chunks_across:
+        list.append(i / CHUNK - 1)
+    return list
+
+func _fine_state(i: int, j: int) -> int:
+    var any := false
+    var every := true
+    for cz in _chunks_of(j):
+        for cx in _chunks_of(i):
+            if fine_chunks.has(int(cz) * _chunks_across + int(cx)):
+                any = true
+            else:
+                every = false
+    if not any:
+        return 0
+    return 2 if every else 1
+
+# Re-reads which cells are fine across a block, and moves their coarse
+# collision out of the way or back.
+func _fine_flags(i0: int, j0: int, i1: int, j1: int) -> void:
+    for j in range(maxi(0, j0), mini(N - 1, j1) + 1):
+        for i in range(maxi(0, i0), mini(N - 1, i1) + 1):
+            var id := _idx(i, j)
+            _fine_cell[id] = _fine_state(i, j)
+            _collision_map[id] = (height_values[id]
+                - (FINE_SINK_M if _fine_cell[id] == 2 else 0.0)) / CELL
+
+# A cell's height or shape changed: every fine chunk that draws any of the
+# fine points it moves is told.
+func _fine_mark(id: int) -> void:
+    var ci := id % N
+    var cj := id / N
+    for cz in range(maxi(0, (cj - 1) / CHUNK), mini(_chunks_across - 1, (cj + 1) / CHUNK) + 1):
+        for cx in range(maxi(0, (ci - 1) / CHUNK), mini(_chunks_across - 1, (ci + 1) / CHUNK) + 1):
+            var rec = fine_chunks.get(cz * _chunks_across + cx)
+            if rec != null:
+                rec["dirty"][id] = true
+
+func _chunk_rect_distance(cx: int, cz: int, point: Vector3) -> float:
+    var lo := _grid_local(cx * CHUNK, cz * CHUNK)
+    var hi := _grid_local(mini(cx * CHUNK + CHUNK, N - 1), mini(cz * CHUNK + CHUNK, N - 1))
+    var dx := maxf(0.0, maxf(lo.x - point.x, point.x - hi.x))
+    var dz := maxf(0.0, maxf(lo.y - point.z, point.z - hi.y))
+    return sqrt(dx * dx + dz * dz)
+
+# Which chunks should be fine: brought in nearest first, one per check so no
+# single tick pays for more than one, and let go FINE_LINGER_S after the
+# last working machine has left.
+func _fine_update(delta: float) -> void:
+    _fine_time += delta
+    _fine_check -= delta
+    if _fine_check > 0.0:
+        return
+    _fine_check = 0.1
+    var span := CHUNK * CELL
+    var best := -1
+    var best_away := INF
+    for point in fine_focus:
+        var cx0 := clampi(int(floor((point.x - FINE_RADIUS_M - GRID_MIN.x) / span)), 0, _chunks_across - 1)
+        var cx1 := clampi(int(floor((point.x + FINE_RADIUS_M - GRID_MIN.x) / span)), 0, _chunks_across - 1)
+        var cz0 := clampi(int(floor((point.z - FINE_RADIUS_M - GRID_MIN.y) / span)), 0, _chunks_across - 1)
+        var cz1 := clampi(int(floor((point.z + FINE_RADIUS_M - GRID_MIN.y) / span)), 0, _chunks_across - 1)
+        for cz in range(cz0, cz1 + 1):
+            for cx in range(cx0, cx1 + 1):
+                var away := _chunk_rect_distance(cx, cz, point)
+                if away > FINE_RADIUS_M:
+                    continue
+                var slot := cz * _chunks_across + cx
+                if fine_chunks.has(slot):
+                    fine_chunks[slot]["seen"] = _fine_time
+                elif away < best_away:
+                    best_away = away
+                    best = slot
+    if best >= 0:
+        _fine_activate(best)
+    for slot in fine_chunks.keys():
+        if _fine_time - float(fine_chunks[slot]["seen"]) > FINE_LINGER_S:
+            _fine_deactivate(int(slot))
+
+func _fine_activate(slot: int) -> void:
+    var cx := slot % _chunks_across
+    var cz := slot / _chunks_across
+    var i0 := cx * CHUNK
+    var j0 := cz * CHUNK
+    var i1 := mini(i0 + CHUNK, N - 1)
+    var j1 := mini(j0 + CHUNK, N - 1)
+    var w := (i1 - i0) * 3 + 1
+    var d := (j1 - j0) * 3 + 1
+    var heights := PackedFloat32Array()
+    heights.resize((w + 2) * (d + 2))
+    var map := PackedFloat32Array()
+    map.resize(w * d)
+    var rec := {"slot": slot, "i0": i0, "j0": j0, "i1": i1, "j1": j1,
+        "w": w, "d": d, "heights": heights, "map": map, "dirty": {},
+        "full": true, "seen": _fine_time, "lo": INF, "hi": -INF}
+    fine_chunks[slot] = rec
+    var image := Image.create(w + 2, d + 2, false, Image.FORMAT_RF)
+    rec["image"] = image
+    rec["tex"] = ImageTexture.create_from_image(image)
+    var colours := Image.create(i1 - i0 + 1, j1 - j0 + 1, false, Image.FORMAT_RGBA8)
+    rec["colours"] = colours
+    for j in range(j0, j1 + 1):
+        for i in range(i0, i1 + 1):
+            var id := _idx(i, j)
+            colours.set_pixel(i - i0, j - j0, _cell_colour(i, j, id, _cell_normal(i, j)))
+    rec["ctex"] = ImageTexture.create_from_image(colours)
+    var material := ShaderMaterial.new()
+    material.shader = _fine_shader
+    material.set_shader_parameter("fine_heights", rec["tex"])
+    material.set_shader_parameter("fine_colours", rec["ctex"])
+    material.set_shader_parameter("fine_cell", FINE_CELL)
+    material.set_shader_parameter("coarse_size", Vector2(i1 - i0 + 1, j1 - j0 + 1))
+    var coarse: ShaderMaterial = terrain_mesh.material_override
+    for key in ["grass_tile", "soil_tile", "tiles_on", "wetness"]:
+        material.set_shader_parameter(key, coarse.get_shader_parameter(key))
+    rec["material"] = material
+    var node := MeshInstance3D.new()
+    node.name = "FineSoil_%d_%d" % [cx, cz]
+    node.mesh = _fine_grid_mesh(w, d)
+    node.material_override = material
+    var corner := _grid_local(i0, j0)
+    node.position = Vector3(corner.x, 0.0, corner.y)
+    _fine_root.add_child(node)
+    rec["node"] = node
+    # A shape on the soil's own body, not a body of its own: everything that
+    # knows the ground by its collider - the bucket's exception from it, the
+    # tracks' grip on it - then knows the fine ground too.
+    var holder := CollisionShape3D.new()
+    holder.name = "FineSoilShape_%d_%d" % [cx, cz]
+    holder.scale = Vector3.ONE * FINE_CELL
+    holder.position = Vector3(corner.x + (w - 1) * FINE_CELL * 0.5, 0.0,
+        corner.y + (d - 1) * FINE_CELL * 0.5)
+    var shape := HeightMapShape3D.new()
+    shape.map_width = w
+    shape.map_depth = d
+    holder.shape = shape
+    rec["shape"] = shape
+    rec["body"] = holder
+    _fine_refresh(rec)
+    terrain_collider.get_parent().add_child(holder)
+    # Edges this chunk now shares with fine neighbours open up on both sides.
+    _fine_flags(i0, j0, i1, j1)
+    _fine_mark_edges(rec)
+    # The coarse collider is sunk at the next regular upload rather than
+    # now: uploading the whole field is 3.6 ms, and until it lands the two
+    # colliders simply agree everywhere the ground has not been worked.
+    _collision_dirty = true
+    _chunk_dirty[slot] = 1
+    terrain_dirty = true
+
+func _fine_deactivate(slot: int) -> void:
+    var rec: Dictionary = fine_chunks[slot]
+    fine_chunks.erase(slot)
+    var i0: int = rec["i0"]
+    var j0: int = rec["j0"]
+    var i1: int = rec["i1"]
+    var j1: int = rec["j1"]
+    _fine_flags(i0, j0, i1, j1)
+    # The fine mesh and collider stay until the coarse chunk has been rebuilt
+    # and the coarse collider raised back, both of which happen on the
+    # regular terrain pass: so there is never a frame with no ground drawn
+    # or none to stand on, and letting go costs nothing in this tick.
+    _fine_retiring.append({"slot": slot, "node": rec["node"], "body": rec["body"]})
+    _collision_dirty = true
+    _chunk_dirty[slot] = 1
+    terrain_dirty = true
+    _fine_mark_edges(rec)
+    for j in range(j0, j1 + 1):
+        for i in range(i0, i1 + 1):
+            _fine_relax.erase(_idx(i, j))
+
+# The cells along a chunk's edges, marked for whichever fine neighbours draw
+# them, because whether those edges may carry offsets just changed.
+func _fine_mark_edges(rec: Dictionary) -> void:
+    var i0: int = rec["i0"]
+    var j0: int = rec["j0"]
+    var i1: int = rec["i1"]
+    var j1: int = rec["j1"]
+    for i in range(i0, i1 + 1):
+        _fine_mark(_idx(i, j0))
+        _fine_mark(_idx(i, j1))
+    for j in range(j0, j1 + 1):
+        _fine_mark(_idx(i0, j))
+        _fine_mark(_idx(i1, j))
+
+# Brings one fine chunk's heights up to date and hands them to the GPU and
+# the physics. Only the points the dirty cells can have moved are redone.
+# Brings a chunk's heights, collider and bounds up to date with the ground;
+# with draw false the height texture is left for the next drawn frame.
+func _fine_refresh(rec: Dictionary, draw := true) -> void:
+    var w: int = rec["w"]
+    var d: int = rec["d"]
+    var k0 := 3 * int(rec["i0"])
+    var l0 := 3 * int(rec["j0"])
+    var cells: Dictionary = rec["dirty"]
+    # Taken out of the record while they are written, so each write goes
+    # straight into the one array instead of copying it.
+    var heights: PackedFloat32Array = rec["heights"]
+    var map: PackedFloat32Array = rec["map"]
+    rec["heights"] = PackedFloat32Array()
+    rec["map"] = PackedFloat32Array()
+    var lo: float = rec["lo"]
+    var hi: float = rec["hi"]
+    if bool(rec["full"]) or cells.size() > 120:
+        lo = INF
+        hi = -INF
+        # The whole chunk, with the coarse triangle worked out inline: this
+        # is the cost of bringing a chunk in, and calls are what it was.
+        for ll in range(-1, d + 1):
+            var l := clampi(l0 + ll, 0, FINE_N - 1)
+            var j := mini(l / 3, N - 2)
+            var fz := float(l - j * 3) / 3.0
+            var l_edge := l % FINE_SPAN == 0
+            var out := (ll + 1) * (w + 2)
+            for kk in range(-1, w + 1):
+                var k := clampi(k0 + kk, 0, FINE_N - 1)
+                var i := mini(k / 3, N - 2)
+                var fx := float(k - i * 3) / 3.0
+                var a := j * N + i
+                var h: float
+                if fx + fz <= 1.0:
+                    var ha: float = height_values[a]
+                    h = ha + (height_values[a + 1] - ha) * fx + (height_values[a + N] - ha) * fz
+                else:
+                    var hd: float = height_values[a + N + 1]
+                    h = hd + (height_values[a + N] - hd) * (1.0 - fx) \
+                        + (height_values[a + 1] - hd) * (1.0 - fz)
+                var detail: float = fine_detail[l * FINE_N + k]
+                if detail != 0.0 and (l_edge or k % FINE_SPAN == 0) and not _fine_open(k, l):
+                    detail = 0.0
+                h += detail
+                heights[out + kk + 1] = h
+                if kk >= 0 and ll >= 0 and kk < w and ll < d:
+                    map[ll * w + kk] = h / FINE_CELL
+                    lo = minf(lo, h)
+                    hi = maxf(hi, h)
+        rec["full"] = false
+    else:
+        for id_value in cells:
+            var id := int(id_value)
+            var ci := id % N
+            var cj := id / N
+            for ll in range(3 * cj - 2 - l0, 3 * cj + 3 - l0):
+                if ll < -1 or ll > d:
+                    continue
+                var l := clampi(l0 + ll, 0, FINE_N - 1)
+                for kk in range(3 * ci - 2 - k0, 3 * ci + 3 - k0):
+                    if kk < -1 or kk > w:
+                        continue
+                    var h := _fine_vertex_height(clampi(k0 + kk, 0, FINE_N - 1), l)
+                    heights[(ll + 1) * (w + 2) + kk + 1] = h
+                    if kk >= 0 and ll >= 0 and kk < w and ll < d:
+                        map[ll * w + kk] = h / FINE_CELL
+                        lo = minf(lo, h)
+                        hi = maxf(hi, h)
+    rec["heights"] = heights
+    rec["map"] = map
+    rec["lo"] = lo
+    rec["hi"] = hi
+    rec["dirty"] = {}
+    (rec["shape"] as HeightMapShape3D).map_data = map
+    rec["drawn"] = false
+    if draw:
+        _fine_draw(rec)
+    (rec["node"] as MeshInstance3D).custom_aabb = AABB(Vector3(-0.2, lo - 0.5, -0.2),
+        Vector3((w - 1) * FINE_CELL + 0.4, hi - lo + 1.0, (d - 1) * FINE_CELL + 0.4))
+
+func _fine_draw(rec: Dictionary) -> void:
+    var image: Image = rec["image"]
+    image.set_data(int(rec["w"]) + 2, int(rec["d"]) + 2, false, Image.FORMAT_RF,
+        (rec["heights"] as PackedFloat32Array).to_byte_array())
+    (rec["tex"] as ImageTexture).update(image)
+    rec["drawn"] = true
+
+func _fine_colours(rec: Dictionary, colour: PackedColorArray, wide: int) -> void:
+    var image: Image = rec["colours"]
+    for j in range(image.get_height()):
+        for i in range(image.get_width()):
+            image.set_pixel(i, j, colour[j * wide + i])
+    (rec["ctex"] as ImageTexture).update(image)
+
+func _process(_delta: float) -> void:
+    if fine_chunks.is_empty():
+        return
+    PROBE.enter("fine ground upload")
+    for slot in fine_chunks:
+        var rec: Dictionary = fine_chunks[slot]
+        if bool(rec["full"]) or not (rec["dirty"] as Dictionary).is_empty():
+            _fine_refresh(rec)
+        elif not bool(rec.get("drawn", true)):
+            _fine_draw(rec)
+    var wet = terrain_mesh.material_override.get_shader_parameter("wetness")
+    for slot in fine_chunks:
+        (fine_chunks[slot]["material"] as ShaderMaterial).set_shader_parameter("wetness", wet)
+    PROBE.leave("fine ground upload")
+
+# Everything back to coarse and every offset gone: a reset or a reload.
+func _fine_clear() -> void:
+    for old in _fine_retiring:
+        (old["node"] as Node).queue_free()
+        (old["body"] as Node).queue_free()
+    _fine_retiring.clear()
+    for slot in fine_chunks.keys():
+        var rec: Dictionary = fine_chunks[slot]
+        (rec["node"] as Node).queue_free()
+        (rec["body"] as Node).queue_free()
+    fine_chunks.clear()
+    if _fine_cell.size() == N * N:
+        _fine_cell.fill(0)
+    if fine_detail.size() == FINE_N * FINE_N:
+        fine_detail.fill(0.0)
+    _fine_worked.clear()
+    _fine_relax.clear()
+
+# The worked ground's shape for the save: the offsets of every cell that
+# has any, each as a signed byte of FINE_SAVE_STEP_M.
+func fine_snapshot() -> Dictionary:
+    var cells := PackedInt32Array()
+    var steps := PackedByteArray()
+    for id_value in _fine_worked:
+        var id := int(id_value)
+        var ci := id % N
+        var cj := id / N
+        var row := PackedByteArray()
+        row.resize(9)
+        var any := false
+        for s in range(9):
+            var v: float = fine_detail[(3 * cj - 1 + s / 3) * FINE_N + 3 * ci - 1 + s % 3]
+            var q := clampi(roundi(v / FINE_SAVE_STEP_M), -127, 127)
+            any = any or q != 0
+            row[s] = q & 0xff
+        if any:
+            cells.append(id)
+            steps.append_array(row)
+    return {"cells": cells, "steps": steps}
+
+func restore_fine(snapshot: Dictionary) -> void:
+    var cells = snapshot.get("cells", null)
+    var steps = snapshot.get("steps", null)
+    if not (cells is PackedInt32Array) or not (steps is PackedByteArray) \
+            or steps.size() != cells.size() * 9:
+        return
+    for n in range(cells.size()):
+        var id: int = cells[n]
+        if id < 0 or id >= N * N:
+            continue
+        var ci := id % N
+        var cj := id / N
+        if ci < 1 or cj < 1 or ci > N - 2 or cj > N - 2:
+            continue
+        for s in range(9):
+            var q: int = steps[n * 9 + s]
+            if q > 127:
+                q -= 256
+            fine_detail[(3 * cj - 1 + s / 3) * FINE_N + 3 * ci - 1 + s % 3] = q * FINE_SAVE_STEP_M
+        _fine_worked[id] = true
+
+# The blades of one chunk, as their own instance so they can stop being
+# drawn at distance without touching the ground under them.
+func _set_grass(node: MeshInstance3D, gv: PackedVector3Array, gn: PackedVector3Array,
+        gc: PackedColorArray, gt: PackedInt32Array) -> void:
+    var grass: MeshInstance3D = node.get_node_or_null("Grass")
+    if gt.is_empty():
+        if grass != null:
+            grass.mesh = null
+        return
+    if grass == null:
+        grass = MeshInstance3D.new()
+        grass.name = "Grass"
+        grass.material_override = node.material_override
+        grass.visibility_range_end = GRASS_VISIBLE_M
+        grass.visibility_range_end_margin = 6.0
+        node.add_child(grass)
+    var arrays := []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = gv
+    arrays[Mesh.ARRAY_NORMAL] = gn
+    arrays[Mesh.ARRAY_COLOR] = gc
+    arrays[Mesh.ARRAY_INDEX] = gt
+    var blades := ArrayMesh.new()
+    blades.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    grass.mesh = blades

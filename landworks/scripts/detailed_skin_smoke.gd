@@ -73,7 +73,8 @@ func _check() -> void:
     # bound straight onto its rigid body, so the model's own pin spacing must
     # match the solver's limb lengths.
     var e: Node3D=world.digger
-    for item in [[e.boom,"Boom",e.BOOM_LENGTH],[e.stick,"Arm",e.STICK_LENGTH]]:
+    var reach := {}
+    for item in [[e.boom,"Boom",e.boom_length],[e.stick,"Arm",e.stick_length]]:
         var body: Node3D=item[0]
         var part := body.get_node_or_null(str(item[1])) as Node3D
         if part == null:
@@ -100,7 +101,23 @@ func _check() -> void:
         max_pin_error=maxf(max_pin_error,far_error)
         print("LIMB_REACH ",item[1]," pin_spacing_m=",length,
             " far_pin_error_m=",far_error," near_overhang_m=",hi_z)
-        if points.is_empty() or far_error>0.16 or hi_z<-0.05:
+        reach[item[1]] = {"short": lo_z+length, "far_error": far_error,
+            "overhang": hi_z, "empty": points.is_empty()}
+    # Changed with the V15D model (2026-12-16), by design: its arm head is a
+    # clevis that reaches 0.34 m back over the boom nose, so the boom's own
+    # steel stops 0.36 m short of the arm pin and the ARM covers the joint.
+    # What must hold is that the two limbs between them span it - the boom
+    # falls short by no more than the arm overhangs behind its pin - and
+    # that the arm still lands on the bucket pin and covers its own pin.
+    for id in reach:
+        var r: Dictionary = reach[id]
+        var allowed := 0.16
+        if id == "Boom" and reach.has("Arm"):
+            allowed = maxf(allowed, float(reach["Arm"]["overhang"]) + 0.06)
+        var miss: float = float(r["short"]) if float(r["short"]) > 0.0 else float(r["far_error"])
+        if id != "Boom":
+            miss = float(r["far_error"])
+        if bool(r["empty"]) or miss>allowed or float(r["overhang"])<-0.05:
             problems.append("Imported arm does not reach physical hinge")
     var teeth: Array[Vector3]=[]
     var bucket_art := e.bucket.get_node_or_null("Bucket") as Node3D
@@ -114,7 +131,7 @@ func _check() -> void:
         # The steel on screen, which is the fitted bucket rather than the
         # hidden shell the rigged model ships with.
         _visible_points(e.bucket,e.bucket,teeth)
-    var lip_error := _nearest(teeth,e.BUCKET_TIP)
+    var lip_error := _nearest(teeth,e.bucket_tip)
     if lip_error>0.055:problems.append("Visible cutting tooth differs from soil sampling point")
     # The soil solver cuts a swath of BUCKET_WIDTH. That number has to be the
     # width of the steel you can actually see, not a tuned constant.
@@ -124,7 +141,7 @@ func _check() -> void:
         lo_x = minf(lo_x,p.x)
         hi_x = maxf(hi_x,p.x)
     var visible_width := hi_x-lo_x
-    print("BUCKET_STEEL visible_width_m=",visible_width," cut_width_m=",e.BUCKET_WIDTH)
+    print("BUCKET_STEEL visible_width_m=",visible_width," cut_width_m=",e.bucket_width)
     # The art layer keeps its own copy of the bucket capacity, because
     # importing the soil model to get it dropped parked blocks through the
     # ground. A copy only stays right if something checks it.
@@ -133,7 +150,7 @@ func _check() -> void:
     print("BUCKET_CAPACITY art_m3=",art_capacity," soil_m3=",soil_capacity)
     if absf(art_capacity - soil_capacity) > 0.001:
         problems.append("The bucket fill visual is scaled to %.2f m3 but the bucket holds %.2f m3" % [art_capacity, soil_capacity])
-    if teeth.is_empty() or absf(visible_width-float(e.BUCKET_WIDTH))>0.12:
+    if teeth.is_empty() or absf(visible_width-float(e.bucket_width))>0.12:
         problems.append("Soil cut width does not match the visible bucket steel")
     print("DETAILED_SKIN_CHECK max_pin_surface_distance_m=",max_pin_error," lip_surface_distance_m=",lip_error)
     for p in problems:push_error(p)

@@ -32,6 +32,7 @@
 # a single tick.
 extends Node3D
 
+const PROBE = preload("res://landworks/scripts/frame_probe.gd")
 const KIT = preload("res://landworks/scripts/block_kit.gd")
 
 # --- How forgiving placement is ---
@@ -152,22 +153,56 @@ var _settle: Dictionary = {}
 var _held: RigidBody3D = null
 var _tick := 0
 var _buckets: Dictionary = {}
+# Which bucket each block was filed under, by instance id, so a tick only
+# has to re-file the blocks that are awake.
+var _filed: Dictionary = {}
+var _filed_count := -1
+# Blocks that have had a placement check while asleep. Asleep, nothing about
+# them or what they sit on can change - a support moving under a block wakes
+# it through the contact - so the same search would get the same answer.
+var _checked_asleep: Dictionary = {}
 
 func _bucket_of(at: Vector3) -> Vector2i:
 	return Vector2i(int(floor(at.x / BUCKET_M)), int(floor(at.z / BUCKET_M)))
 
-# Rebuilt whole each tick rather than maintained as blocks move. 120 inserts
-# is far less work than the fourteen thousand lattice tests the unindexed
-# search would do, and an index that is rebuilt cannot go stale.
+# Rebuilt whole when the set of blocks changes, and every INDEX_REFRESH
+# ticks regardless, so it cannot go stale for long. Between those, only
+# blocks that are awake are re-filed: a sleeping block has not moved. It was
+# rebuilt whole every tick, which with a hundred blocks asleep in the stock
+# pile was a third of a millisecond each tick spent re-filing nothing.
+const INDEX_REFRESH := 60
 func _rebuild_index() -> void:
-	_buckets.clear()
+	if blocks.size() != _filed_count or _tick % INDEX_REFRESH == 0:
+		_buckets.clear()
+		_filed.clear()
+		for block in blocks:
+			if not is_instance_valid(block):
+				continue
+			if not block.sleeping:
+				_checked_asleep.erase(block.get_instance_id())
+			_file(block, _bucket_of(block.global_position))
+		_filed_count = blocks.size()
+		return
 	for block in blocks:
-		if not is_instance_valid(block):
+		if block.sleeping or not is_instance_valid(block):
 			continue
+		var id := block.get_instance_id()
+		# Awake means it may have moved, so its last placement check no
+		# longer stands.
+		_checked_asleep.erase(id)
 		var key := _bucket_of(block.global_position)
-		if not _buckets.has(key):
-			_buckets[key] = []
-		_buckets[key].append(block)
+		var old: Variant = _filed.get(id)
+		if old == key:
+			continue
+		if old != null and _buckets.has(old):
+			(_buckets[old] as Array).erase(block)
+		_file(block, key)
+
+func _file(block: RigidBody3D, key: Vector2i) -> void:
+	if not _buckets.has(key):
+		_buckets[key] = []
+	_buckets[key].append(block)
+	_filed[block.get_instance_id()] = key
 
 # Everything in the nine buckets around a point. A block can only stack on
 # one it is touching, so this is all the reach placement needs.
@@ -319,6 +354,9 @@ func clear_all() -> void:
 			block.queue_free()
 	blocks.clear()
 	_buckets.clear()
+	_filed.clear()
+	_filed_count = -1
+	_checked_asleep.clear()
 
 func release_all() -> int:
 	var gone := locks.size()
@@ -546,15 +584,30 @@ func step(_delta: float, held: RigidBody3D = null) -> void:
 		release(_held, false)
 
 	_tick += 1
+	PROBE.enter("    yard index")
 	_prune()
 	_rebuild_index()
+	PROBE.leave("    yard index")
+	PROBE.enter("    yard breaks")
 	_check_breaks()
+	PROBE.leave("    yard breaks")
 	# Staggered by the block's own id, so the work spreads across ticks
 	# instead of every block being searched on the same one.
+	PROBE.enter("    yard place")
 	for block in blocks:
 		if is_instance_valid(block) \
 				and (_tick + int(block.get_instance_id())) % PLACE_EVERY == 0:
+			var id := block.get_instance_id()
+			if block.sleeping and _checked_asleep.has(id):
+				continue
 			_try_place(block)
+			# Only a check that could have succeeded counts: one turned away
+			# by the settle count or the strap has to be made again.
+			if block.sleeping and block != _held and _settle.get(id, 0) <= 0:
+				_checked_asleep[id] = true
+			else:
+				_checked_asleep.erase(id)
+	PROBE.leave("    yard place")
 	for block in blocks:
 		if is_instance_valid(block):
 			var id := block.get_instance_id()
@@ -593,6 +646,11 @@ func _check_breaks() -> void:
 	var doomed: Array[RigidBody3D] = []
 	var overloaded: Array[RigidBody3D] = []
 	for block in blocks:
+		# A sleeping block has had no contacts since it was last read, so
+		# it has no new load and has not leaned. Its peak is still collected
+		# the tick it wakes.
+		if block.sleeping:
+			continue
 		var id := block.get_instance_id()
 		var holding := locks_on(block)
 		if _settle.get(id, 0) > 0 or holding == 0:

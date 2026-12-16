@@ -93,7 +93,9 @@ func _run() -> void:
 	# Supplied models (assets/nature) stand in for drawn fence parts, so
 	# the fences are measured by length; the far timbered ranges went back
 	# to the painted panorama, so the trees are those of the near country.
-	check(int(stats["trees"]) >= 600, "Too few trees: %d" % stats["trees"])
+	# Halved by request (2026-12-15) for speed on integrated graphics, with
+	# each tree's canopy kept dense: 750 became about 375.
+	check(int(stats["trees"]) >= 300, "Too few trees: %d" % stats["trees"])
 	check(float(stats["fence_m"]) >= 3000.0, "Too little fence: %d m" % int(stats["fence_m"]))
 	# The drawn granite outcrops were removed with the other drawn props.
 	check(int(stats["rocks"]) == 0, "Drawn boulders are back: %d" % stats["rocks"])

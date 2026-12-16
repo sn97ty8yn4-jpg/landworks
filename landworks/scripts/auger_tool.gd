@@ -134,7 +134,7 @@ func mount(on: bool) -> void:
 		_drop_all()
 
 func pin() -> Vector3:
-	return digger.stick.to_global(Vector3(0, 0, -float(digger.STICK_LENGTH)))
+	return digger.stick.to_global(Vector3(0, 0, -float(digger.stick_length)))
 
 func tip() -> Vector3:
 	if not is_nan(tip_override.x):
@@ -215,7 +215,14 @@ func _work(delta: float) -> void:
 			var stick: RigidBody3D = digger.stick
 			var v := stick.linear_velocity.y
 			var force := push_n - clampf(v, -2.0, 2.0) * 9000.0
-			stick.apply_force(Vector3.UP * maxf(force, 0.0), pin() - stick.global_position)
+			# Only when the tip is where the stick actually holds it. With
+			# tip_override (a test seam) the tool is pinned somewhere else,
+			# so the machine rising never relieves the push: the full 48 kN
+			# stayed on the stick pin and rolled the excavator onto its back
+			# (auger_smoke, phase 3, 88 degrees). The ground's answer is
+			# still measured in push_n either way.
+			if is_nan(tip_override.x):
+				stick.apply_force(Vector3.UP * maxf(force, 0.0), pin() - stick.global_position)
 	else:
 		_refresh_carried()
 		if carried_m3 > 0.0 and absf(rpm) > 20.0 and at.y > _collar_y + 0.05:

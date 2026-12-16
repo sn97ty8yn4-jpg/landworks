@@ -17,11 +17,12 @@ const BODYWORK = preload("res://landworks/scripts/machine_bodywork.gd")
 # drives every limb along -Z, so the bound art carries a quarter turn.
 const MODEL_YAW := PI * 0.5
 
-# Undercarriage running gear, measured from the model: sprocket and idler
-# centres at +/-1.07 m, 0.355 m up, 0.245 m pitch radius, 39 shoes a side.
-const TRACK_RADIUS := 0.245
+# Undercarriage running gear, from the V15D/V17N models' authored shoe loop:
+# straights at +/-1.07 m, shoe centres 0.079 m and 0.591 m up, so a 0.335 m
+# centre line and a 0.256 m radius, 39 shoes a side.
+const TRACK_RADIUS := 0.256
 const TRACK_HALF_STRAIGHT := 1.07
-const TRACK_CENTRE_HEIGHT := 0.355
+const TRACK_CENTRE_HEIGHT := 0.335
 const TRACK_GAUGE_HALF := 0.875
 const TRACK_LOOP := 2.0 * (2.0 * TRACK_HALF_STRAIGHT) + TAU * TRACK_RADIUS
 const SHOES_PER_SIDE := 39
@@ -42,6 +43,7 @@ var linkage_inner_material: StandardMaterial3D
 # Parts whose origin must sit on a pin that belongs to another body.
 var followers: Array[Dictionary] = []
 var track_shoes: Array[Array] = []
+var track_belts: Array[MultiMesh] = []
 var track_phase := [0.0, 0.0]
 var shoe_basis := Basis.IDENTITY
 var track_updates := 0
@@ -131,11 +133,21 @@ func _hide_primitive_art(body: Node) -> void:
 # modelled extending +X from the pin, rods extending -X, so aiming both the
 # same way leaves the rods projecting out of the back of their cylinders.
 # Read it from the mesh instead of assuming: the geometry is the authority.
+# Which local axis a cylinder mesh runs along: 0 for X, 2 for Z. Every ram
+# in V15D ran along X; V17N's swing ram is modelled along Z (it lies across
+# the boom foot), and aiming its X at the pin turned it 90 degrees off.
+static func _running_axis(node: Node3D) -> int:
+	if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null:
+		return 0
+	var size: Vector3 = (node as MeshInstance3D).mesh.get_aabb().size
+	return 2 if size.z > size.x else 0
+
 static func _axis_sign(node: Node3D) -> float:
 	if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null:
 		return 1.0
 	var box: AABB = (node as MeshInstance3D).mesh.get_aabb()
-	return 1.0 if absf(box.end.x) >= absf(box.position.x) else -1.0
+	var axis := _running_axis(node)
+	return 1.0 if absf(box.end[axis]) >= absf(box.position[axis]) else -1.0
 
 func _register_cylinder(barrel: Node3D, barrel_pin: Node3D,
 		rod: Node3D, rod_pin: Node3D) -> void:
@@ -143,7 +155,8 @@ func _register_cylinder(barrel: Node3D, barrel_pin: Node3D,
 		return
 	cylinders.append({"barrel": barrel, "barrel_pin": barrel_pin,
 		"rod": rod, "rod_pin": rod_pin,
-		"barrel_sign": _axis_sign(barrel), "rod_sign": _axis_sign(rod)})
+		"barrel_sign": _axis_sign(barrel), "rod_sign": _axis_sign(rod),
+		"barrel_axis": _running_axis(barrel), "rod_axis": _running_axis(rod)})
 
 func _pin_hardware_materials() -> void:
 	pin_cap_material = StandardMaterial3D.new()
@@ -303,13 +316,19 @@ func _add_pin_caps(pin: Node3D, radius: float) -> int:
 	return 4
 
 # Points the part's own running axis at a world target, keeping it upright.
-static func _aim(node: Node3D, target: Vector3, sign: float = 1.0) -> void:
+static func _aim(node: Node3D, target: Vector3, sign: float = 1.0,
+		axis: int = 0) -> void:
 	var origin := node.global_position
 	var direction := target - origin
 	if direction.length_squared() < 1e-8:
 		return
-	var x := direction.normalized() * sign
-	var reference := Vector3.UP if absf(x.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+	var run := direction.normalized() * sign
+	var reference := Vector3.UP if absf(run.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+	if axis == 2:
+		var zx := reference.cross(run).normalized()
+		node.global_transform = Transform3D(Basis(zx, run.cross(zx).normalized(), run), origin)
+		return
+	var x := run
 	var z := x.cross(reference).normalized()
 	var y := z.cross(x).normalized()
 	node.global_transform = Transform3D(Basis(x, y, z), origin)
@@ -399,8 +418,10 @@ func _aim_cylinders() -> void:
 			continue
 		var rod_pin: Node3D = cylinder["rod_pin"]
 		var barrel_pin: Node3D = cylinder["barrel_pin"]
-		_aim(barrel, rod_pin.global_position, float(cylinder["barrel_sign"]))
-		_aim(rod, barrel_pin.global_position, float(cylinder["rod_sign"]))
+		_aim(barrel, rod_pin.global_position, float(cylinder["barrel_sign"]),
+			int(cylinder["barrel_axis"]))
+		_aim(rod, barrel_pin.global_position, float(cylinder["rod_sign"]),
+			int(cylinder["rod_axis"]))
 
 func _build_tracks(source: Node3D, body: Node3D) -> void:
 	var shoe := _find(source, "Track_L_Shoe_00")
@@ -449,9 +470,25 @@ func _build_tracks(source: Node3D, body: Node3D) -> void:
 			var plate := MeshInstance3D.new()
 			plate.name = "Shoe_%02d" % n
 			plate.mesh = mesh
+			# Kept as the shoe's transform, not drawn: 78 separate meshes,
+			# each surface in every pass, were 1,645 draw calls a frame.
+			plate.visible = false
 			belt.add_child(plate)
 			row.append(plate)
 		track_shoes.append(row)
+		# Drawn as one MultiMesh per side, copied from those transforms. The
+		# format is set BEFORE the count - set after, the buffer is laid out
+		# for the default and transform writes do not stick, which is what
+		# defeated the earlier MultiMesh attempt.
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = SHOES_PER_SIDE
+		var drawn := MultiMeshInstance3D.new()
+		drawn.name = "TrackShoeBelt"
+		drawn.multimesh = mm
+		belt.add_child(drawn)
+		track_belts.append(mm)
 	_update_track_transforms()
 
 func _track_sample(distance: float, side: float) -> Transform3D:
@@ -490,6 +527,8 @@ func _update_track_transforms() -> void:
 		for n in range(row.size()):
 			row[n].transform = _track_sample(
 				float(n) * TRACK_LOOP / float(SHOES_PER_SIDE) + track_phase[index], side)
+			if index < track_belts.size():
+				track_belts[index].set_instance_transform(n, row[n].transform)
 
 func attach_excavator(machine: Node3D) -> void:
 	excavator = machine
@@ -540,26 +579,31 @@ func attach_excavator(machine: Node3D) -> void:
 	_bind(boom, excavator.boom)
 	_bind(arm, excavator.stick)
 	_bind(bucket, excavator.bucket)
-	# The modelled bucket is a plain shell: no teeth, no side cutters, no wear
-	# plates. Its MESHES are hidden and a properly modelled GP bucket fitted in
-	# their place. The nodes stay, because Bucket_Tip and Bucket_HLink carry the
-	# geometry the bucket ram and its guide links are aimed at.
+	# The V15D/V17N model brings its own 0.57 m bucket, but the machine keeps the
+	# larger 1.05 m GP bucket (by choice, 2026-12-16). The model's bucket
+	# MESHES are hidden and the fitted one drawn in their place; the nodes
+	# stay, because Bucket_Tip and Bucket_HLink carry the geometry the bucket
+	# ram and its guide links are aimed at.
 	_hide_all_meshes(bucket)
-	BUCKET_FIT.fit(BUCKET_PACK, excavator.bucket, excavator.BUCKET_TIP,
-		excavator.BUCKET_WIDTH)
+	BUCKET_FIT.fit(BUCKET_PACK, excavator.bucket, excavator.bucket_tip,
+		excavator.bucket_width)
 	# Hose runs up the boom and arm. Added BEFORE the finish pass so the
 	# rubber weathers with everything else rather than staying showroom
 	# black on a machine that is otherwise filthy.
 	# The counterweight shoulder the concept art has and the model lacks.
 	# There is no added engine vent: see machine_bodywork for why.
-	var panels := BODYWORK.counterweight(excavator.upper)
-	print("MACHINE_BODYWORK parts=", panels)
-	var hoses := PLUMBING.fit(excavator.boom, 1.0)
-	hoses += PLUMBING.fit(excavator.stick, 1.0)
-	print("MACHINE_PLUMBING hoses=", hoses)
+	# Not fitted to the V15D/V17N model: it carries its own counterweight casting
+	# and boom-root hoses, and these sampled add-ons doubled them (the
+	# shoulder drew as a black band across the new counterweight).
+	# machine_bodywork.gd and machine_plumbing.gd stay for a model without.
+	print("MACHINE_BODYWORK parts=0 (model has its own)")
+	print("MACHINE_PLUMBING hoses=0 (model has its own)")
 	_pin_hardware_materials()
-	var cab_fittings := _add_cab_fittings(upper_swing)
-	print("MACHINE_CAB_FITTINGS pieces=", cab_fittings)
+	# Not fitted to the V17N model either: its cab carries its own beacon,
+	# wiper, mirrors, grab handle and work lights, and these were placed for
+	# the old cab, which sat 0.2 m further back. _add_cab_fittings stays for
+	# a model without.
+	print("MACHINE_CAB_FITTINGS pieces=0 (model has its own)")
 	var pin_details := 0
 	for pin_name in pins:
 		var pin: Node3D = pins[pin_name]
@@ -638,7 +682,11 @@ func attach_excavator(machine: Node3D) -> void:
 	# separate lever nodes, so the camera works and the levers stay static.
 	cab = preload("res://landworks/scripts/detailed_cab.gd").new()
 	cab.name = "DetailedOperatorStation"
-	cab.EYE_OVERRIDE = Vector3(-0.58, 1.90, -0.05)
+	# The V17N cab, measured: x -1.13 to -0.21, z -0.97 to +0.47 (forward
+	# -Z), floor 1.04 m, roof 2.40 m. The seated eye is 0.86 m over the
+	# floor as before, centred across the cab and a little behind its middle,
+	# where the seat is - the cab moved 0.2 m forward from V15D.
+	cab.EYE_OVERRIDE = Vector3(-0.67, 1.90, -0.18)
 	excavator.upper.add_child(cab)
 	cab.attach(upper_swing)
 	bucket_fill = MeshInstance3D.new()

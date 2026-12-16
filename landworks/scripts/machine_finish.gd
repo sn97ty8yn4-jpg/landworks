@@ -287,7 +287,7 @@ static func apply(part: Node3D, dirt: float, cache: Dictionary,
 					if source == null or not (source is StandardMaterial3D):
 						continue
 					var original := source as StandardMaterial3D
-					if original.resource_name in KEEP_CLEAN:
+					if _keeps_clean(original):
 						continue
 					var key: String = "%s|%.2f|%s|%.2f|%s" % [
 						original.resource_name, dirt, tint.to_html(false), strength, toon_style]
@@ -298,6 +298,19 @@ static func apply(part: Node3D, dirt: float, cache: Dictionary,
 		for child in node.get_children():
 			stack.append(child)
 	return touched
+
+# The names above are the old models'. The V17N model names its glazing per
+# pane ("L Cab_C2_Front_2_Glass / C2 glass"), so an exact match let every
+# window take the opaque mud pass and outline, and the cab read as a dark
+# spattered box. Anything see-through, or named as glass, a lens or
+# glazing, is left as the model made it.
+static func _keeps_clean(material: StandardMaterial3D) -> bool:
+	if material.resource_name in KEEP_CLEAN:
+		return true
+	if material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return true
+	var lower := material.resource_name.to_lower()
+	return "glass" in lower or "glazing" in lower or "lens" in lower
 
 static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 		strength: float, toon_style: bool) -> StandardMaterial3D:
@@ -312,12 +325,16 @@ static func _finished(original: StandardMaterial3D, dirt: float, tint: Color,
 	if polished:
 		base = base.lerp(WORN_STEEL, POLISH_LIFT)
 	var worked: float = dirt * (POLISH_DIRT if polished else 1.0)
-	# Mapped triplanar because these meshes are CAD output with no UVs.
-	made.uv1_triplanar = true
-	made.uv1_scale = Vector3.ONE * MOTTLE_SCALE
-	made.normal_enabled = true
-	made.normal_texture = _normal_map
-	made.normal_scale = NORMAL_DEPTH
+	# Mapped triplanar because these meshes are CAD output with no UVs. A
+	# material that brings its own UV-mapped maps (the V15D excavator's
+	# painted atlases) keeps them: forcing triplanar on it scrambles them.
+	var own_maps: bool = original.albedo_texture != null
+	if not own_maps:
+		made.uv1_triplanar = true
+		made.uv1_scale = Vector3.ONE * MOTTLE_SCALE
+		made.normal_enabled = true
+		made.normal_texture = _normal_map
+		made.normal_scale = NORMAL_DEPTH
 	# The mottle MULTIPLIES the albedo and averages below 1, so lift the
 	# colour to keep the part reading at its authored brightness instead of
 	# quietly darkening the whole machine. Only on materials that brought no

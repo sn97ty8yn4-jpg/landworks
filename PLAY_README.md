@@ -113,9 +113,15 @@ and validation. Original Blender scenes are in the earlier detailed model pack.
 
 ## The dig site
 
-The whole 140 m playable yard is diggable, up to 10 metres deep. The 45 cm
-terrain grid is coarser than the old 54 m pad, but it lets you work across
-the meadow instead of stopping at a small excavation area. Grass grows from
+The whole 140 m playable yard is diggable, up to 10 metres deep. Within
+about 12 m of a machine working the ground, the ground is drawn, cut and
+driven on at 15 cm. That covers the excavator always, and the tractor while
+its blade is cutting or a trailer is tipping. Trench walls, the lip of a
+cut, track ruts and blade lines keep their edges there. Further out the
+ground is the 45 cm grid. About ten seconds after a machine leaves, its
+ground goes back to the 45 cm grid; the worked shape is kept and comes back
+when a machine returns, and it is saved with the site. Older site saves are
+not loaded: the site starts fresh once. Grass grows from
 intact topsoil and is removed when the ground is cut; the bare yard and access
 route blend naturally into the surrounding meadow.
 

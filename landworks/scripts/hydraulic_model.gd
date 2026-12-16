@@ -17,14 +17,17 @@ const NOMINAL_RADS := {"boom": 0.80, "stick": 1.05, "bucket": 1.05}
 # geometry-dependent real cylinder moment arms are not implemented yet.
 const CYLINDER_MOMENT_M3 := {"boom": 0.0036, "stick": 0.0020, "bucket": 0.00095}
 
+# `moments` overrides CYLINDER_MOMENT_M3 per service for a machine whose ram
+# geometry is measured; the lab rigs pass none and keep the assumed values
+# their field trials were calibrated with.
 static func allocate(speeds: Dictionary, torques: Dictionary, load_torque: Dictionary,
-        engine_factor: float = 1.0) -> Dictionary:
+        engine_factor: float = 1.0, moments: Dictionary = {}) -> Dictionary:
     var pressure_mpa := 2.0
     var requested_lpm := 0.0
     var torque_caps := {}
     for id in ["boom", "stick", "bucket"]:
         var peak_nm := float(torques.get(id, 0.0))
-        var effective_moment := float(CYLINDER_MOMENT_M3[id])
+        var effective_moment := float(moments.get(id, CYLINDER_MOMENT_M3[id]))
         # The motor may never exceed either the test-machine torque cap or
         # the hydraulic relief pressure times assumed cylinder moment arm.
         var cap_nm: float = minf(peak_nm, MAIN_RELIEF_MPA * 1000000.0 * effective_moment)

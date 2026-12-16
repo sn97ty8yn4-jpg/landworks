@@ -24,6 +24,7 @@ const BUILD = preload("res://landworks/scripts/build_info.gd")
 const GRADING = preload("res://landworks/scripts/grading_jobs.gd")
 const DUST = preload("res://landworks/scripts/dust_fx.gd")
 const VOICE = preload("res://landworks/scripts/machine_audio.gd")
+const SOUND = preload("res://landworks/scripts/machine_sound_pack.gd")
 const REAR_BLADE = preload("res://landworks/scripts/rear_blade.gd")
 const THREE_POINT_ART = preload("res://landworks/scripts/three_point_art.gd")
 const COUNTRYSIDE = preload("res://landworks/scripts/countryside.gd")
@@ -71,6 +72,9 @@ const BUCKET_ARC_LENGTH_M := 0.36
 # How deep a shell still displaces the soil it is pressing into. Past
 # this it is buried rather than pressing, and the cut solver owns it.
 const SHELL_PRESS_LIMIT_M := 0.60
+# Most the bucket's back, heel and mouth edge carry on the ground together
+# (see _guard_bucket_shell).
+const OUTLINE_BEARING_N := 60000.0
 # Middle row of the shell's bottom arc in bucket-local metres (the guard's
 # profile), so the floor runs from here out to the cutting edge.
 const BUCKET_FLOOR_LOCAL := Vector3(0.0, -0.37, -0.50)
@@ -97,6 +101,22 @@ var hitch: PinJoint3D:
 var digger: Node3D
 var props: Array[RigidBody3D] = []
 var prop_surfaces: Dictionary = {}
+# Loose props and blocks far from both machines are let sleep.
+#
+# Props are built never to sleep, because Jolt does not wake a sleeping body
+# when the terrain under it is cut, so a prop asleep over a fresh hole would
+# hang in the air. But the ground only changes where a bucket, blade or track
+# works it, so that only matters near a machine. Beyond FAR_SLEEP_M from both
+# a prop may sleep and is put to sleep once it is still; back inside
+# NEAR_WAKE_M it is woken and kept awake again, exactly as before. The gap
+# keeps a body near the boundary from flipping. Each sleeping body is one the
+# solver steps over and the per-tick loops below skip.
+const FAR_SLEEP_M := 30.0
+const NEAR_WAKE_M := 22.0
+const FAR_SLEEP_EVERY := 15
+const FAR_SLEEP_SPEED := 0.05
+var far_sleep_tick := 0
+var far_sleeping := 0
 var block_yard: Node3D
 # Remembering the site, and the deliberate way to forget it.
 #
@@ -125,7 +145,13 @@ var tractor_voice: Node3D
 var _fx_cut_m3 := 0.0
 var _fx_dump_m3 := 0.0
 var _digger_quiet_s := 0.0
+# Edge detectors for the sound pack's one-shots (see _update_pack_voices).
+var _snd := {}
+# What the bucket's shell is bearing on the ground this tick, from
+# _guard_bucket_shell: the sound of the bucket meeting the ground.
+var bucket_ground_force_n := 0.0
 var rear_blade: RigidBody3D
+var tractor_worked_ms := -100000
 var three_point: Node3D
 var blade_dust: GPUParticles3D
 var countryside: Node3D
@@ -191,6 +217,10 @@ var previous_bucket_lip := Vector3.ZERO
 var previous_bucket_lip_valid := false
 var previous_bucket_shell := Vector3.ZERO
 var previous_bucket_shell_valid := false
+# The rest of the bucket's outline for _guard_bucket_shell, read once from the
+# fitted bucket mesh: [Vector2 (z, y) bucket-local, Vector2 outward normal].
+var bucket_outline: Array = []
+var bucket_outline_read := false
 # No soil is cut while the arm chain is still settling after a restore.
 # Dropping the cutting-edge history for ONE tick was enough while the solver
 # did 8 position steps; with more of them it keeps pulling the chain together
@@ -229,7 +259,6 @@ var earthwork_start_m3 := 0.0
 var machine_visuals: Node3D
 var rig_visuals: Node3D
 const BLADE_WIDTH_M := 2.20
-const BLADE_EDGE_LOCAL := Vector3(0,-0.23,-0.90)
 var previous_blade_edge := Vector3.ZERO
 var previous_blade_edge_valid := false
 var blade_pushed_m3 := 0.0
@@ -337,7 +366,7 @@ func _ready() -> void:
         " grid=", earth.N, "x", earth.N, " cell_m=", earth.CELL,
         " bucket_capacity_l=", earth.MAX_BUCKET_M3 * 1000.0,
         " topsoil_hardness=", earth.CUT_HARDNESS["topsoil"],
-        " clay_hardness=", earth.CUT_HARDNESS["clay"],
+        " clay_hardness=", earth.CUT_HARDNESS["clay"], " dig_ease=", earth.DIG_EASE,
         " shell_guard=enabled")
     print("LANDWORKS_BUILD boom=", digger.joint_limits("boom"),
         " arm=", digger.joint_limits("stick"),
@@ -565,6 +594,38 @@ func _make_model_prop(name: String, kg: float, location: Vector3, yaw: float,
         c.transform = pair[1]
         body.add_child(c)
     props.append(body)
+
+func _far_sleep() -> void:
+    far_sleep_tick += 1
+    if far_sleep_tick % FAR_SLEEP_EVERY != 0:
+        return
+    var machines: Array[Vector3] = []
+    if is_instance_valid(digger):
+        machines.append(digger.undercarriage.global_position)
+    if is_instance_valid(tractor):
+        machines.append(tractor.global_position)
+    var count := 0
+    for item in props:
+        if not is_instance_valid(item) or item == digger.attached_load:
+            continue
+        if not item.has_meta("lw_can_sleep"):
+            item.set_meta("lw_can_sleep", item.can_sleep)
+        var nearest := INF
+        for at in machines:
+            nearest = minf(nearest, Vector2(item.global_position.x - at.x,
+                item.global_position.z - at.z).length())
+        if nearest > FAR_SLEEP_M:
+            item.can_sleep = true
+            if not item.sleeping and item.linear_velocity.length() < FAR_SLEEP_SPEED \
+                    and item.angular_velocity.length() < FAR_SLEEP_SPEED:
+                item.sleeping = true
+        elif nearest < NEAR_WAKE_M and not bool(item.get_meta("lw_can_sleep")) \
+                and item.can_sleep:
+            item.can_sleep = false
+            item.sleeping = false
+        if item.sleeping:
+            count += 1
+    far_sleeping = count
 
 func _make_prop(name: String, kg: float, location: Vector3,
         radius: float, cylinder: bool, tint: Color) -> void:
@@ -824,6 +885,12 @@ func _build_environment() -> void:
     sun.light_energy = 1.22
     sun.shadow_enabled = true
     sun.shadow_blur = 1.1
+    # Two splits out to 70 m instead of the default four to 100 m. Every
+    # split is another pass over everything that casts, and past 70 m a
+    # fence's or a tree's shadow is a few pixels the painting does not need;
+    # the machines and the dig are always well inside it.
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+    sun.directional_shadow_max_distance = 70.0
     add_child(sun)
     sun_light = sun
     var world := WorldEnvironment.new()
@@ -986,6 +1053,25 @@ func _build_fx() -> void:
     blade_dust = DUST.make("RearBladeDust", 0.8)
     for plume in [lip_dust, dump_dust, track_dust, wheel_dust, blade_dust]:
         add_child(plume)
+    # The Durham Park Machine Audio pack when it is there; the synthesiser
+    # (machine_audio.gd) otherwise.
+    if ResourceLoader.exists(SOUND.PACK_DIR + "excavator_engine_idle_loop.ogg"):
+        digger_voice = SOUND.new()
+        digger_voice.name = "ExcavatorVoice"
+        digger_voice.machine = "excavator"
+        digger.upper.add_child(digger_voice)
+        digger_voice.anchors = {"track_": digger.undercarriage, "bucket_": digger.bucket,
+            "auger_": digger.stick, "hydraulic_aux": digger.stick,
+            "dozer_": digger.get("dozer_blade") if digger.get("dozer_blade") != null else digger.undercarriage}
+        tractor_voice = SOUND.new()
+        tractor_voice.name = "TractorVoice"
+        tractor_voice.machine = "tractor"
+        tractor.add_child(tractor_voice)
+        var trailer_anchor: Node3D = tipper if tipper != null else trailer
+        if trailer_anchor != null:
+            tractor_voice.anchors = {"trailer_": trailer_anchor}
+        print("MACHINE_SOUND pack=Durham Park Machine Audio v1")
+        return
     digger_voice = VOICE.new()
     digger_voice.name = "ExcavatorVoice"
     digger_voice.cylinders = 4
@@ -1051,6 +1137,9 @@ func _update_fx(delta: float) -> void:
 func _update_voices(delta: float) -> void:
     if digger_voice == null:
         return
+    if digger_voice is SOUND:
+        _update_pack_voices(delta)
+        return
     # Kubota auto-idle: on any lever or track the engine goes to work speed,
     # and after a few seconds of nothing it drops back to idle.
     var busy := false
@@ -1075,6 +1164,240 @@ func _update_voices(delta: float) -> void:
     tractor_voice.rpm = lerpf(950.0, tractor_rpm, 0.35 + 0.65 * tractor_load)
     tractor_voice.load = tractor_load * 0.8
     tractor_voice.volume_db = -3.0 if active_machine == 0 else -14.0
+
+# Rising edge: true the tick a condition first holds, and remembered.
+func _snd_edge(key: String, now: bool) -> bool:
+    var was: bool = bool(_snd.get(key, false))
+    _snd[key] = now
+    return now and not was
+
+# An event sound: fires when the condition starts, and re-arms only once it
+# has been clear for REARM_S, so a rate flickering about its threshold (a
+# pour, a scrape, a bucket bouncing on its contact) is one sound, not six.
+const SND_REARM_S := 0.5
+func _snd_event(key: String, now: bool) -> bool:
+    var clock: float = float(_snd.get("clock", 0.0))
+    if now:
+        _snd[key + "_seen"] = clock
+        if bool(_snd.get(key, false)):
+            return false
+        _snd[key] = true
+        return true
+    if clock - float(_snd.get(key + "_seen", -INF)) > SND_REARM_S:
+        _snd[key] = false
+    return false
+
+func _snd_rate(key: String, total: float, delta: float) -> float:
+    var rate := maxf(0.0, total - float(_snd.get(key, total))) / maxf(delta, 1e-6)
+    _snd[key] = total
+    return rate
+
+# The ground under a point as one of the pack's three surfaces, with how
+# much of it is grass: grass where it is grassed, gravel on gravel, rock and
+# dry hardpack, mud on clay and on anything once it is wet.
+func _snd_surface(at: Vector3) -> Array:
+    var ground := _ground_dust(at)
+    var kind: String = str(ground[0])
+    var bare: float = float(ground[1])
+    var wet: float = float(earth.get("wetness")) if earth.get("wetness") != null else 0.0
+    var hard := "mud" if kind == "clay" or wet > 0.4 else "gravel"
+    return [hard, bare]
+
+# Every layer of the Durham Park Machine Audio pack, set from what each
+# machine is doing this tick (machine_sound_pack.gd smooths and plays it).
+func _update_pack_voices(delta: float) -> void:
+    var focus_db := 0.0
+    var away_db := -11.0
+    # --- excavator ---
+    var dv = digger_voice
+    dv.volume_db = focus_db if active_machine == 1 else away_db
+    var commands: Dictionary = digger.cab_commands
+    var busy := false
+    for key in ["boom", "stick", "bucket", "slew", "left_track", "right_track"]:
+        if absf(float(commands.get(key, 0.0))) > 0.05:
+            busy = true
+    _digger_quiet_s = 0.0 if busy else _digger_quiet_s + delta
+    var state: Dictionary = digger.hydraulic_state
+    var power_kw: float = float(state.get("hydraulic_power_kw", 0.0))
+    var digger_load := clampf(power_kw / 55.0, 0.0, 1.0)
+    var working := _digger_quiet_s < 3.0
+    var work_rpm := 2000.0 if working else 1150.0
+    # Engine start on the first tick: key, crank, catch - the loops come in
+    # under its tail.
+    var since: float = float(_snd.get("clock", 0.0)) + delta
+    _snd["clock"] = since
+    if _snd_edge("started", true):
+        dv.fire("key_switch", 0.8)
+        dv.fire("engine_start", 1.0)
+        tractor_voice.fire("key_switch", 0.5)
+        tractor_voice.fire("engine_start", 0.7)
+    var running := clampf((since - 2.4) / 1.0, 0.0, 1.0)
+    # Kubota auto-idle stepping the revs up and back: the throttle sound.
+    if _snd_edge("work_rpm", working) and since > 4.0:
+        dv.fire("throttle_up", 0.7)
+    if _snd_edge("idle_rpm", not working) and since > 4.0:
+        dv.fire("throttle_down", 0.7)
+    dv.set_engine((work_rpm - 220.0 * digger_load) * lerpf(0.75, 1.0, running), digger_load * running)
+    if running < 1.0:
+        for band in ["idle", "low", "mid", "high", "load"]:
+            var id: String = dv.clip("engine_%s_loop" % band)
+            if dv.targets.has(id):
+                dv.targets[id] = float(dv.targets[id]) * running
+    # Hydraulic services: each its own layer while its control is worked,
+    # as loud as the lever and the pressure behind it.
+    var pressure: float = float(state.get("pressure_mpa", 2.0))
+    var push := 0.55 + 0.45 * clampf(pressure / 29.4, 0.0, 1.0)
+    var service := {"boom": ["hydraulic_boom_raise_loop", "hydraulic_boom_lower_loop"],
+        "stick": ["hydraulic_stick_out_loop", "hydraulic_stick_in_loop"],
+        "bucket": ["hydraulic_bucket_curl_loop", "hydraulic_bucket_dump_loop"]}
+    for key in service:
+        var command: float = float(commands.get(key, 0.0))
+        dv.set_layer(service[key][0], maxf(command, 0.0) * push)
+        dv.set_layer(service[key][1], maxf(-command, 0.0) * push)
+    dv.set_layer("hydraulic_slew_loop", absf(float(commands.get("slew", 0.0))) * push)
+    for pair in [["blade", "hydraulic_dozer_blade_loop"], ["offset", "hydraulic_boom_swing_loop"]]:
+        var angle: float = float(digger.target_angles.get(pair[0], 0.0))
+        var moving: float = absf(angle - float(_snd.get("t_" + pair[0], angle))) / maxf(delta, 1e-6)
+        _snd["t_" + pair[0]] = angle
+        dv.set_layer(pair[1], clampf(moving / 0.25, 0.0, 1.0) * push)
+    # Relief: only while a worked service is held at the stop. Its end is
+    # the valve letting go.
+    var relieving := busy and pressure > 0.93 * 29.4
+    dv.set_layer("hydraulic_relief_loop", 1.0 if relieving else 0.0)
+    if _snd_edge("relief_end", not relieving) and _snd.has("relieved"):
+        dv.fire("hydraulic_release", 0.6)
+    if relieving:
+        _snd["relieved"] = true
+    # Tracks: the running gear, a pivot's scrub, and one ground surface.
+    var under: RigidBody3D = digger.undercarriage
+    var ground_speed: float = Vector2(under.linear_velocity.x, under.linear_velocity.z).length()
+    var forward_speed: float = under.linear_velocity.dot(-under.global_basis.z)
+    var travel := clampf(ground_speed / 1.4, 0.0, 1.0)
+    var left: float = float(commands.get("left_track", 0.0))
+    var right: float = float(commands.get("right_track", 0.0))
+    var turning := clampf(absf(left - right) * 0.5, 0.0, 1.0)
+    dv.set_layer("track_travel_loop", travel, 0.85 + 0.3 * travel)
+    dv.set_layer("track_turn_loop", turning * clampf(travel * 2.0 + absf(float(under.angular_velocity.y)), 0.0, 1.0))
+    var surface := _snd_surface(under.global_position)
+    var moving_ground := clampf(travel * 1.5, 0.0, 1.0)
+    dv.set_layer("track_grass_loop", moving_ground * (1.0 - float(surface[1])))
+    dv.set_layer("track_%s_loop" % surface[0], moving_ground * float(surface[1]))
+    if _snd_event("tracking", ground_speed > 0.12 and (absf(left) + absf(right)) > 0.05):
+        dv.fire("track_clunk", 0.7)
+    dv.set_layer("common_reverse_beep_loop", 1.0 if forward_speed < -0.12 and (left + right) < -0.1 else 0.0)
+    # The bucket: teeth in the ground, the bucket meeting it, the load going.
+    var lip: Vector3 = digger.bucket.to_global(_cutting_edge_local())
+    var lip_kind: String = str(_ground_dust(lip)[0])
+    var cut_rate := _snd_rate("cut", maximum_excavated_m3, delta)
+    var scraping := clampf(cut_rate / 0.03, 0.0, 1.0)
+    var rock := lip_kind == "rock" or float(earth.get("last_cut_force_n")) > 60000.0
+    dv.set_layer("bucket_scrape_rock_loop", scraping if rock else 0.0)
+    dv.set_layer("bucket_scrape_soil_loop", 0.0 if rock else scraping)
+    var bearing := bucket_ground_force_n
+    if _snd_event("bucket_down", bearing > 2500.0) and since > 1.0:
+        dv.fire("bucket_rock_hit" if rock else "bucket_ground_contact",
+            clampf(0.4 + bearing / 40000.0, 0.4, 1.2), lip)
+    var dump_rate := _snd_rate("dumped", maximum_dumped_m3, delta)
+    if _snd_event("dumping", dump_rate > 0.02):
+        var dump_kind := "bucket_gravel_dump" if soil_bucket_material == "gravel" else (
+            "bucket_mud_release" if soil_bucket_material == "clay" else "bucket_soil_dump")
+        dv.fire(dump_kind, clampf(0.5 + soil_bucket_m3, 0.5, 1.3), lip)
+    var at_dump_stop: bool = float(commands.get("bucket", 0.0)) < -0.5 and \
+        float(digger._joint_angle("bucket")) > 0.66 and soil_bucket_m3 < 0.01
+    if _snd_event("empty_shake", at_dump_stop):
+        dv.fire("bucket_empty_dump", 0.8, lip)
+    # The auger: its motor while it turns, the boring while it is in soil,
+    # the spoil coming off, and the hitch locking it on or off.
+    if auger != null:
+        var spin: float = absf(float(auger.rpm)) / float(auger.MAX_RPM)
+        var boring := _snd_rate("bored", float(auger.bored_m3), delta) > 0.0005 or float(auger.push_n) > 0.0
+        dv.set_layer("hydraulic_aux_auger_loop", clampf(spin, 0.0, 1.0) if auger.mounted else 0.0)
+        dv.set_layer("auger_boring_loop", clampf(spin, 0.3, 1.0) if auger.mounted and boring else 0.0)
+        if _snd_event("auger_spoil", _snd_rate("spoiled", float(auger.spoiled_m3), delta) > 0.002):
+            dv.fire("auger_soil_release", 0.8, auger.tip())
+        if _snd.has("auger_on") and bool(_snd["auger_on"]) != bool(auger.mounted):
+            dv.fire("quick_hitch_lock", 0.9)
+        _snd["auger_on"] = bool(auger.mounted)
+    dv.step(delta)
+
+    # --- tractor ---
+    var tv = tractor_voice
+    tv.volume_db = focus_db if active_machine == 0 else away_db
+    var tractor_rpm: float = float(tractor.engine_rpm)
+    var throttle: float = float(tractor.throttle_request)
+    var tractor_load := clampf(absf(throttle), 0.0, 1.0)
+    if rear_blade != null:
+        tractor_load = maxf(tractor_load, clampf(rear_blade.last_cut_force_n / T.DRIVE_FORCE, 0.0, 1.0))
+    tv.set_engine(lerpf(950.0, tractor_rpm, 0.35 + 0.65 * tractor_load) * lerpf(0.75, 1.0, running),
+        tractor_load * 0.8 * running)
+    if running < 1.0:
+        for band in ["idle", "low", "mid", "high", "load"]:
+            var id: String = tv.clip("engine_%s_loop" % band)
+            if tv.targets.has(id):
+                tv.targets[id] = float(tv.targets[id]) * running
+    var kmh: float = float(tractor.speed_kmh)
+    var roll := clampf(absf(kmh) / 14.5, 0.0, 1.0)
+    # HST: forward and reverse never together. The selector clunks when the
+    # pedal changes direction.
+    var direction := signf(throttle) if absf(throttle) > 0.05 else float(_snd.get("hst_dir", 1.0))
+    if absf(throttle) > 0.05 and direction != float(_snd.get("hst_dir", direction)):
+        tv.fire("gear_selector", 0.7)
+    _snd["hst_dir"] = direction
+    var drive := clampf(0.25 * absf(throttle) + roll, 0.0, 1.0) if (absf(throttle) > 0.05 or roll > 0.03) else 0.0
+    tv.set_layer("hst_forward_loop", drive if direction > 0.0 else 0.0, 0.9 + 0.2 * roll)
+    tv.set_layer("hst_reverse_loop", drive if direction < 0.0 else 0.0, 0.9 + 0.2 * roll)
+    tv.set_layer("tyre_roll_loop", roll, 0.9 + 0.2 * roll)
+    var wheels := _snd_surface(tractor.global_position)
+    var rolling := clampf(roll * 2.0, 0.0, 1.0)
+    tv.set_layer("tyre_grass_loop", rolling * (1.0 - float(wheels[1])))
+    tv.set_layer("tyre_%s_loop" % wheels[0], rolling * float(wheels[1]))
+    # Hitched gear: the trailer rattling behind (less once there is a load
+    # in it), the pin going in or out, the bin tipping and its load sliding.
+    var towing := false
+    var towed_load := 0.0
+    if hitch_coupler != null and hitch_coupler.is_coupled():
+        towing = true
+    if tipper != null and bool(tipper.hitched):
+        towing = true
+        towed_load = float(tipper.load_m3) / maxf(0.1, float(tipper.CAPACITY_M3))
+    tv.set_layer("trailer_rattle_loop", rolling * (1.0 - 0.6 * clampf(towed_load, 0.0, 1.0)) if towing else 0.0)
+    var hitch_events := 0
+    if hitch_coupler != null:
+        hitch_events += int(hitch_coupler.attach_count) + int(hitch_coupler.release_count)
+    if rear_blade != null:
+        hitch_events += int(rear_blade.attach_count) + int(rear_blade.release_count)
+    if tipper != null:
+        hitch_events += 1 if bool(tipper.hitched) else 0
+    if _snd.has("hitch_events") and hitch_events != int(_snd["hitch_events"]):
+        tv.fire("hitch_pin", 0.9)
+    _snd["hitch_events"] = hitch_events
+    if tipper != null:
+        var tip_angle: float = float(tipper.tip_angle_rad())
+        var tip_goal: float = float(tipper.tip_target)
+        var tip_motion := tip_goal - float(_snd.get("tip_goal", tip_goal))
+        _snd["tip_goal"] = tip_goal
+        tv.set_layer("hydraulic_lift_loop", 1.0 if tip_motion > 0.0 else 0.0)
+        tv.set_layer("hydraulic_lower_loop", 1.0 if tip_motion < 0.0 else 0.0)
+        if _snd_edge("tipping", tip_angle > 0.05):
+            tv.fire("trailer_tip_start", 0.9, tipper.global_position)
+        if _snd_edge("tip_home", tip_angle < 0.03) and _snd.has("tipped_once"):
+            tv.fire("trailer_tip_end", 0.9, tipper.global_position)
+        if tip_angle > 0.05:
+            _snd["tipped_once"] = true
+        if _snd_event("tipper_pour", _snd_rate("tipper_load", -float(tipper.load_m3), delta) > 0.02):
+            tv.fire("trailer_soil_dump", 1.0, tipper.global_position)
+    if rear_blade != null and rear_blade.coupled:
+        var lift_cmd: float = float(rear_blade.lift_command)
+        if absf(lift_cmd) > 0.05:
+            tv.set_layer("hydraulic_lift_loop" if lift_cmd > 0.0 else "hydraulic_lower_loop", absf(lift_cmd))
+        if absf(lift_cmd) > 0.05:
+            _snd["rear_lifted"] = true
+        elif _snd.get("rear_lifted", false):
+            tv.fire("hydraulic_release", 0.5)
+            _snd["rear_lifted"] = false
+        if _snd_event("blade_ground", float(rear_blade.last_cut_force_n) > 300.0):
+            tv.fire("implement_ground_contact", 0.9, rear_blade.global_position)
+    tv.step(delta)
 
 # Something to dig FOR. See grading_jobs.gd.
 func _build_grading() -> void:
@@ -1417,7 +1740,7 @@ func _physics_process(delta: float) -> void:
     # Machine and loose-body contact forces all run in the same Jolt world.
     if soil_settle_ticks > 0:
         soil_settle_ticks -= 1
-        var lip: Vector3 = digger.bucket.to_global(digger.BUCKET_TIP)
+        var lip: Vector3 = digger.bucket.to_global(digger.bucket_tip)
         if restore_lip_valid and lip.distance_to(restore_lip) < SOIL_RESTORE_CALM_M:
             soil_restore_calm += 1
             if soil_restore_calm >= SOIL_RESTORE_CALM_TICKS:
@@ -1468,6 +1791,10 @@ func _physics_process(delta: float) -> void:
     for item in props:
         if not is_instance_valid(item):
             continue
+        # Asleep is at rest: no drag to apply, and the ground under it has
+        # not changed since it was last given that ground's friction.
+        if item.sleeping:
+            continue
         var p: Dictionary = _current_surface(item.global_position.x)
         # A block keeps the friction it was cast with.
         #
@@ -1488,6 +1815,9 @@ func _physics_process(delta: float) -> void:
         if item != digger.test_mass or item.global_position.x > CLAY_START_X:
             SOIL.apply_ground_resistance(item, p)
     PROBE.leave("  prop ground drag")
+    PROBE.enter("  far sleep")
+    _far_sleep()
+    PROBE.leave("  far sleep")
     PROBE.enter("  cut and discharge")
     # Tell the ground where the machines are, so it can leave the far field
     # alone: distant chunk meshes wait their turn and the background
@@ -1498,6 +1828,21 @@ func _physics_process(delta: float) -> void:
     if is_instance_valid(tractor):
         watching.append(tractor.global_position)
     earth.set_focus(watching)
+    # And which of them are working ground, for the 0.15 m detail: the
+    # excavator always, the tractor while its blade is cutting or a tray it
+    # pulls is tipping - and for a few seconds after, so a pause between
+    # passes does not drop the ground back to coarse.
+    var now_ms := Time.get_ticks_msec()
+    if rear_blade != null and rear_blade.last_cut_force_n > 1.0:
+        tractor_worked_ms = now_ms
+    if now_ms - earth.last_discharge_ms < 3000:
+        tractor_worked_ms = maxi(tractor_worked_ms, earth.last_discharge_ms)
+    var working: Array[Vector3] = []
+    if is_instance_valid(digger) and is_instance_valid(digger.undercarriage):
+        working.append(digger.undercarriage.global_position)
+    if is_instance_valid(tractor) and now_ms - tractor_worked_ms < 3000:
+        working.append(tractor.global_position)
+    earth.set_fine_focus(working)
     _update_earthworks(delta)
     if auger != null and auger.mounted:
         auger.step(delta, digger.auger_cmd)
@@ -1727,8 +2072,8 @@ func _smooth_bucket_shell() -> void:
     var descent: float = maxf(0.0, -movement.y)
     if descent > 0.0 and gap > 0.0 and gap < SHELL_PRESS_LIMIT_M:
         bucket_ground_press_m3 += earth.press_surface(shell,
-            digger.BUCKET_WIDTH,
-            descent * digger.BUCKET_WIDTH * BUCKET_ARC_LENGTH_M)
+            digger.bucket_width,
+            descent * digger.bucket_width * BUCKET_ARC_LENGTH_M)
     if gap < -0.04 or gap > 0.13:
         return
     # What the shell GEOMETRICALLY sweeps, rather than a tuned fraction of
@@ -1740,9 +2085,9 @@ func _smooth_bucket_shell() -> void:
     # 60 mm playable_dig_regression allows, measured in the curl phase.
     # Using the penetration itself needs no ceiling: a shell that is
     # barely in the ground sweeps barely any volume.
-    var swept: float = movement.length() * digger.BUCKET_WIDTH \
+    var swept: float = movement.length() * digger.bucket_width \
         * clampf(gap, 0.0, BUCKET_ARC_LENGTH_M)
-    earth.displace_surface_sweep(shell_start, shell, digger.BUCKET_WIDTH, swept)
+    earth.displace_surface_sweep(shell_start, shell, digger.bucket_width, swept)
 
 # WHY THE MACHINE STOOD ITSELF UP ON ITS OWN BUCKET, and what fixed it.
 # Reported as "the excavator seems to lift too easily when pushing boom
@@ -1789,7 +2134,7 @@ func _guard_bucket_shell() -> void:
     # the centre. The tooth line itself stays free to enter and cut soil.
     var profile := [Vector2(-0.68, -0.48), Vector2(-0.50, -0.37),
         Vector2(-0.32, -0.25)] # z, y in bucket-local metres
-    var side_x: float = digger.BUCKET_WIDTH * 0.43
+    var side_x: float = digger.bucket_width * 0.43
     var contacts: Array[Dictionary] = []
     var total_force := 0.0
     for row in profile:
@@ -1809,16 +2154,165 @@ func _guard_bucket_shell() -> void:
                 continue
             contacts.append({"point": point, "force": normal_force})
             total_force += normal_force
+    # The REST of the shell: back plate, heel, the top edge of the mouth and
+    # the side plates' outline. With only the bottom arc guarded, a curled
+    # bucket pressed down on the boom went 442 mm into untouched ground at
+    # the top corner of its mouth, and dragged back on the stick 650 mm,
+    # without moving a gram of soil. These points bear only while their own
+    # face points DOWN into the ground, so the open mouth and the teeth stay
+    # free to take soil, and a face trailing up out of a cut is never held.
+    #
+    # Only the DEEPEST outline point at each of the three stations across
+    # the bucket bears, so the whole outline is as stiff as one more row of
+    # the arc. Every point in the ground pushing at once (up to 75 of them)
+    # was far stiffer than one 120 Hz step can integrate: with the bucket
+    # tucked under the machine and the front settling onto it, the burst
+    # flung the bucket at 13 m/s and threw the machine 1.7 m up.
+    #
+    # And all three together carry at most OUTLINE_BEARING_N: about the
+    # front of the machine stood on a curled bucket. Past that the ground
+    # gives instead. Uncapped, a bucket pulled under the front on the stick
+    # stop was squeezed between the dozer blade and a ground answering with
+    # 300 kN, and Jolt resolved the squeeze by throwing the machine.
+    if not bucket_outline_read:
+        _read_bucket_outline()
+    var bucket_basis: Basis = digger.bucket.global_basis
+    var outline_contacts: Array[Dictionary] = []
+    var outline_force := 0.0
+    for x in [-side_x, 0.0, side_x]:
+        var deepest := 0.004
+        var deepest_point := Vector3.ZERO
+        for entry in bucket_outline:
+            var at: Vector2 = entry[0]
+            var facing: Vector3 = bucket_basis * Vector3(0.0, entry[1].y, entry[1].x)
+            if facing.normalized().y > -0.25:
+                continue
+            var point: Vector3 = digger.bucket.to_global(Vector3(x, at.y, at.x))
+            if not earth.has_position(point):
+                continue
+            var penetration := float(earth.surface_height_mesh(point)) - point.y
+            if penetration > deepest:
+                deepest = penetration
+                deepest_point = point
+        if deepest <= 0.004:
+            continue
+        var arm: Vector3 = deepest_point - digger.bucket.global_position
+        var velocity: Vector3 = digger.bucket.linear_velocity + \
+            digger.bucket.angular_velocity.cross(arm)
+        var normal_force := clampf(deepest * 500000.0 +
+            maxf(0.0, -velocity.y) * 24000.0, 0.0, 100000.0)
+        outline_contacts.append({"point": deepest_point, "force": normal_force})
+        outline_force += normal_force
+    var outline_scale := minf(1.0, OUTLINE_BEARING_N / maxf(outline_force, 1.0))
+    for contact in outline_contacts:
+        contact["force"] = float(contact["force"]) * outline_scale
+        contacts.append(contact)
+        total_force += float(contact["force"])
     # Several distributed forces hold the shell arc level. The smaller spring
     # previously let a commanded joint drive the shell 150 mm through soil.
     # Keep a high resistance ceiling, while damping only downward impact so an
     # escaping bucket is never pulled back into the ground.
     # A flat resistance ceiling; see the note above this function.
     var scale := minf(1.0, 300000.0 / maxf(total_force, 1.0))
+    bucket_ground_force_n = total_force * scale
     for contact in contacts:
         var point: Vector3 = contact["point"]
         digger.bucket.apply_force(Vector3.UP * float(contact["force"]) * scale,
             point - digger.bucket.global_position)
+
+# The bucket's side profile, from the visible bucket mesh: the convex hull of
+# its vertices in the (z, y) plane, walked at 0.12 m spacing. Left out: the
+# teeth (within 0.18 m of the cutting edge, which must enter soil to cut),
+# the mouth (the hull edge from the teeth up to the top of the opening,
+# where soil comes in), and anything the old bottom-arc points already hold.
+func _read_bucket_outline() -> void:
+    bucket_outline_read = true
+    bucket_outline.clear()
+    if digger == null or digger.bucket == null:
+        return
+    var inverse: Transform3D = digger.bucket.global_transform.affine_inverse()
+    var cloud: Array[Vector2] = []
+    var seen := {}
+    for node in digger.bucket.find_children("*", "MeshInstance3D", true, false):
+        var visual := node as MeshInstance3D
+        if not visual.is_visible_in_tree() or visual.mesh == null:
+            continue
+        var to_bucket: Transform3D = inverse * visual.global_transform
+        for surface in visual.mesh.get_surface_count():
+            var arrays: Array = visual.mesh.surface_get_arrays(surface)
+            if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null:
+                continue
+            for vertex in arrays[Mesh.ARRAY_VERTEX]:
+                var local: Vector3 = to_bucket * vertex
+                var flat := Vector2(local.z, local.y)
+                var key := Vector2i((flat / 0.02).round())
+                if not seen.has(key):
+                    seen[key] = true
+                    cloud.append(flat)
+    if cloud.size() < 3:
+        return
+    var hull: Array[Vector2] = _hull_2d(cloud)
+    var tooth3: Vector3 = _cutting_edge_local()
+    var tooth := Vector2(tooth3.z, tooth3.y)
+    var old_arc := [Vector2(-0.68, -0.48), Vector2(-0.50, -0.37), Vector2(-0.32, -0.25)]
+    # The hull vertex at the teeth, and of its two neighbours the higher
+    # one: the edge between them spans the mouth.
+    var tooth_i := 0
+    for i in hull.size():
+        if hull[i].distance_to(tooth) < hull[tooth_i].distance_to(tooth):
+            tooth_i = i
+    var before: int = (tooth_i - 1 + hull.size()) % hull.size()
+    var after: int = (tooth_i + 1) % hull.size()
+    var mouth_a: int = tooth_i
+    var mouth_b: int = before if hull[before].y > hull[after].y else after
+    # Hull winding decides which side is outward.
+    var area := 0.0
+    for i in hull.size():
+        area += hull[i].cross(hull[(i + 1) % hull.size()])
+    for i in hull.size():
+        var j: int = (i + 1) % hull.size()
+        if (i == mouth_a and j == mouth_b) or (i == mouth_b and j == mouth_a):
+            continue
+        var a: Vector2 = hull[i]
+        var b: Vector2 = hull[j]
+        var edge: Vector2 = b - a
+        if edge.length() < 0.001:
+            continue
+        var outward := Vector2(edge.y, -edge.x).normalized()
+        if area < 0.0:
+            outward = -outward
+        var steps: int = maxi(1, int(ceil(edge.length() / 0.12)))
+        for k in steps:
+            var at: Vector2 = a.lerp(b, float(k) / float(steps))
+            if at.distance_to(tooth) < 0.18:
+                continue
+            var held := false
+            for arc_point in old_arc:
+                if at.distance_to(arc_point) < 0.13:
+                    held = true
+            if not held:
+                bucket_outline.append([at, outward])
+    print("BUCKET_GUARD outline_points=", bucket_outline.size(), " hull=", hull.size())
+
+static func _hull_2d(points: Array[Vector2]) -> Array[Vector2]:
+    var sorted := points.duplicate()
+    sorted.sort_custom(func(p: Vector2, q: Vector2) -> bool:
+        return p.x < q.x or (p.x == q.x and p.y < q.y))
+    var lower: Array[Vector2] = []
+    for p in sorted:
+        while lower.size() >= 2 and (lower[-1] - lower[-2]).cross(p - lower[-2]) <= 0.0:
+            lower.pop_back()
+        lower.append(p)
+    var upper: Array[Vector2] = []
+    for idx in range(sorted.size() - 1, -1, -1):
+        var p: Vector2 = sorted[idx]
+        while upper.size() >= 2 and (upper[-1] - upper[-2]).cross(p - upper[-2]) <= 0.0:
+            upper.pop_back()
+        upper.append(p)
+    lower.pop_back()
+    upper.pop_back()
+    lower.append_array(upper)
+    return lower
 
 func _cutting_edge_local() -> Vector3:
     # The steel that actually meets the soil. The rigged model carries a
@@ -1832,7 +2326,7 @@ func _cutting_edge_local() -> Vector3:
     if toe != null and toe.shape is BoxShape3D:
         var size: Vector3 = (toe.shape as BoxShape3D).size
         return toe.position + Vector3(0.0, -0.5*size.y, -0.5*size.z)
-    return digger.BUCKET_TIP
+    return digger.bucket_tip
 
 # The angle between the bucket floor, where it runs out to the teeth, and the
 # direction the teeth are travelling: the rake angle of soil-cutting theory.
@@ -1894,7 +2388,7 @@ func _update_material_mechanics(delta: float) -> void:
             and _bucket_cut_intent():
         var direction: Vector3 = pending_soil_contact["direction"]
         if movement.normalized().dot(direction)>0.5 and _bucket_cut_pose_valid(movement):
-            var proposal: Dictionary = earth.propose_cut(previous_bucket_lip,lip,digger.BUCKET_WIDTH,cut_room,
+            var proposal: Dictionary = earth.propose_cut(previous_bucket_lip,lip,digger.bucket_width,cut_room,
                 _tooth_rake(movement),_bucket_surcharge_pa())
             var spill: MaterialBatch = MaterialBatch.new() if overflowing else null
             var result: Dictionary = earth.commit_cut(proposal,
@@ -1911,7 +2405,7 @@ func _update_material_mechanics(delta: float) -> void:
     if _bucket_cut_intent() and velocity.length()>0.001 and earth.has_position(lip) \
             and _bucket_cut_pose_valid(velocity*delta):
         var direction := velocity.normalized()
-        var proposal: Dictionary = earth.propose_cut(lip,lip+velocity*delta,digger.BUCKET_WIDTH,cut_room,
+        var proposal: Dictionary = earth.propose_cut(lip,lip+velocity*delta,digger.bucket_width,cut_room,
             _tooth_rake(velocity),_bucket_surcharge_pa())
         var resistance := float(proposal.get("force_n",0.0))
         if resistance>0.0:
@@ -2210,7 +2704,7 @@ func _update_blade_push() -> void:
     # so a blade load the machine cannot push simply stalls.
     if not is_instance_valid(digger.dozer_blade):
         return
-    var edge: Vector3 = digger.dozer_blade.to_global(BLADE_EDGE_LOCAL)
+    var edge: Vector3 = digger.dozer_blade.to_global(digger.blade_edge_local)
     if not previous_blade_edge_valid or soil_settle_ticks > 0:
         previous_blade_edge = edge
         previous_blade_edge_valid = true

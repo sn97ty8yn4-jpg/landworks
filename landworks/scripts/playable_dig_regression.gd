@@ -15,7 +15,7 @@ var maximum_stepped_penetration := 0.0
 # 60 mm limit is unchanged. The stepped figure is still printed beside it.
 func shell_penetration() -> float:
     var peak := 0.0
-    var width: float = world.digger.BUCKET_WIDTH * 0.43
+    var width: float = world.digger.bucket_width * 0.43
     for row in [Vector2(-0.68,-0.48),Vector2(-0.50,-0.37),Vector2(-0.32,-0.25)]:
         for x in [-width,0.0,width]:
             var point: Vector3 = world.digger.bucket.to_global(Vector3(x,row.y,row.x))
@@ -36,7 +36,7 @@ func exercise(codes: Array, frames: int, label: String) -> void:
         await physics_frame
         var e = world.digger
         maximum_shell_penetration=maxf(maximum_shell_penetration,shell_penetration())
-        var gap: float = e.stick.to_global(Vector3(0,0,-e.STICK_LENGTH)).distance_to(e.bucket.global_position)
+        var gap: float = e.stick.to_global(Vector3(0,0,-e.stick_length)).distance_to(e.bucket.global_position)
         maximum_gap = maxf(maximum_gap,gap)
         maximum_speed = maxf(maximum_speed,e.bucket.linear_velocity.length())
     for code in codes: key(code,false)
@@ -46,7 +46,7 @@ func exercise(codes: Array, frames: int, label: String) -> void:
         DirAccess.make_dir_recursive_absolute("res://validation/playable-dig")
         root.get_texture().get_image().save_png("res://validation/playable-dig/"+label+".png")
     var e = world.digger
-    var lip: Vector3 = e.bucket.to_global(e.BUCKET_TIP)
+    var lip: Vector3 = e.bucket.to_global(e.bucket_tip)
     print("PLAYER_DIG ",label," lip=",lip," ground=",world.earth.surface_height(lip),
         " cut=",world.maximum_excavated_m3," carried=",world.soil_bucket_m3,
         " shell_pen_m=",maximum_shell_penetration,
@@ -62,8 +62,13 @@ func _run() -> void:
     await exercise([KEY_I],180,"raise")
     await exercise([KEY_W],840,"approach")
     await exercise([KEY_K],480,"lower")
-    await exercise([KEY_L,KEY_P],240,"curl")
-    await exercise([KEY_I],180,"lift")
+    # Changed with the V15D geometry (2026-12-16), by design: on the 2.34 m
+    # boom and 1.61 m arm a 240-tick crowd drew the bucket back onto the
+    # dozer blade (jammed there on relief), and a 180-tick lift raised the
+    # arm too little to clear the cut. An operator crowds less and lifts
+    # longer on the shorter front; the gates below are unchanged.
+    await exercise([KEY_L,KEY_P],150,"curl")
+    await exercise([KEY_I],360,"lift")
     var good: bool = world.maximum_excavated_m3 > 0.01 and maximum_gap < 0.04 \
         and maximum_shell_penetration < 0.06 \
         and world.soil_bucket_m3 > 0.15 \

@@ -148,22 +148,27 @@ static func parts(path: String) -> Dictionary:
 						if m != null:
 							(mesh as ArrayMesh).surface_set_material(s, m)
 				mesh = _graded(mesh, path)
-				result["parts"].append([mesh, xform])
+				mesh = _merged_flat(mesh)
 				# A thicker canopy: the leaf surfaces again, turned about the
 				# trunk and a little smaller, filling between the leaf cards.
+				# Baked INTO the leaf surface rather than drawn as extra
+				# parts: each extra part was another multimesh in every
+				# patch, and the far gums alone came to 3,800 draw calls.
 				var canopy: Dictionary = _slot_settings_for(path).get("canopy", {})
-				var leaves := _leaf_only(mesh) if not canopy.is_empty() else null
-				if leaves != null:
-					# The far model is thinner still, so it may take more copies.
+				if not canopy.is_empty():
 					var copies := int(canopy.get("copies", 1))
 					if path.get_file().begins_with("lod_"):
 						copies = int(canopy.get("lod_copies", copies))
+					var extras: Array[Transform3D] = []
 					for k in copies:
 						var turn := deg_to_rad(float(canopy.get("turn_deg", 47.0)) * float(k + 1))
 						var shrink := pow(float(canopy.get("scale", 0.9)), float(k + 1))
 						var lift := float(canopy.get("lift_m", 0.0)) * float(k + 1)
 						var extra := Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * shrink), Vector3(0, lift, 0))
-						result["parts"].append([leaves, extra * xform])
+						# In the part's own frame, since the part is drawn at xform.
+						extras.append(xform.affine_inverse() * extra * xform)
+					mesh = _with_canopy(mesh, extras)
+				result["parts"].append([mesh, xform])
 				var box: AABB = xform * mesh.get_aabb()
 				result["bounds"] = box if first else AABB(result["bounds"]).merge(box)
 				first = false
@@ -208,6 +213,84 @@ static func _slot_settings_for(path: String) -> Dictionary:
 		found = settings(stem)
 	return found
 
+# Surfaces that differ only in a flat colour, merged into one.
+#
+# The gums are painted in six bark and six leaf colours, each its own
+# untextured material, so every tree patch drew twelve times in every pass:
+# measured, the distant gums alone cost 10 ms a frame, and the triangles did
+# not matter - the draws did. Merged, each colour rides on the vertices and
+# a tree is two draws. Anything textured, or with settings of its own, is
+# left as it was.
+static func _merged_flat(mesh: Mesh) -> Mesh:
+	if not (mesh is ArrayMesh) or mesh.get_surface_count() < 2:
+		return mesh
+	var groups := {}
+	var order: Array = []
+	for s in range(mesh.get_surface_count()):
+		var m := mesh.surface_get_material(s) as StandardMaterial3D
+		var plain: bool = m != null and m.albedo_texture == null and m.normal_texture == null \
+			and m.roughness_texture == null and not m.vertex_color_use_as_albedo \
+			and mesh.surface_get_primitive_type(s) == Mesh.PRIMITIVE_TRIANGLES \
+			and mesh.surface_get_arrays(s)[Mesh.ARRAY_COLOR] == null
+		var key: String = "solo%d" % s
+		if plain:
+			key = "%s|%d|%d|%.3f|%d|%.3f|%.3f|%d" % ["leaf" if m.resource_name.to_lower().contains("leaf") else "other",
+				m.transparency, m.cull_mode, m.alpha_scissor_threshold, m.shading_mode,
+				m.roughness, m.metallic, m.blend_mode]
+		if not groups.has(key):
+			groups[key] = []
+			order.append(key)
+		groups[key].append(s)
+	if order.size() == mesh.get_surface_count():
+		return mesh
+	var out := ArrayMesh.new()
+	for key in order:
+		var members: Array = groups[key]
+		if members.size() == 1:
+			var only: int = members[0]
+			out.add_surface_from_arrays(mesh.surface_get_primitive_type(only), mesh.surface_get_arrays(only))
+			out.surface_set_material(out.get_surface_count() - 1, mesh.surface_get_material(only))
+			continue
+		var st := SurfaceTool.new()
+		for member in members:
+			var arrays := mesh.surface_get_arrays(member)
+			var tint := (mesh.surface_get_material(member) as StandardMaterial3D).albedo_color
+			var colours := PackedColorArray()
+			colours.resize((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+			colours.fill(tint)
+			arrays[Mesh.ARRAY_COLOR] = colours
+			var one := ArrayMesh.new()
+			one.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			st.append_from(one, 0, Transform3D.IDENTITY)
+		st.commit(out)
+		var shared := (mesh.surface_get_material(members[0]) as StandardMaterial3D).duplicate() as StandardMaterial3D
+		shared.albedo_color = Color.WHITE
+		shared.vertex_color_use_as_albedo = true
+		shared.vertex_color_is_srgb = true
+		out.surface_set_material(out.get_surface_count() - 1, shared)
+	return out
+
+# The mesh with each leaf surface (material named with "leaf") repeated at
+# every given transform, all in that one surface.
+static func _with_canopy(mesh: Mesh, extras: Array[Transform3D]) -> Mesh:
+	if not (mesh is ArrayMesh) or extras.is_empty():
+		return mesh
+	var out := ArrayMesh.new()
+	for s in range(mesh.get_surface_count()):
+		var m := mesh.surface_get_material(s)
+		var leafy: bool = m != null and m.resource_name.to_lower().contains("leaf") \
+			and mesh.surface_get_primitive_type(s) == Mesh.PRIMITIVE_TRIANGLES
+		if not leafy:
+			out.add_surface_from_arrays(mesh.surface_get_primitive_type(s), mesh.surface_get_arrays(s))
+		else:
+			var st := SurfaceTool.new()
+			st.append_from(mesh, s, Transform3D.IDENTITY)
+			for extra in extras:
+				st.append_from(mesh, s, extra)
+			st.commit(out)
+		out.surface_set_material(out.get_surface_count() - 1, m)
+	return out
+
 # Just the leaf surfaces of a mesh (material named with "leaf"), or null.
 static func _leaf_only(mesh: Mesh) -> ArrayMesh:
 	if not (mesh is ArrayMesh):
@@ -242,30 +325,89 @@ static func fitted(path: String, slot: String, target_m: float, fit := "height")
 # A model placed many times: one MultiMeshInstance per mesh in it, using
 # the model's own materials. `placements` are world transforms, each applied
 # on top of the model's fit.
+#
+# Placements are TILED: one node per mesh per MULTIMESH_TILE_M square. A
+# single multimesh over the whole world (5 km of fence was 2,000 bays in one)
+# has a world-sized bounding box, so it can never be culled by view or by
+# distance and every instance draws at full detail - measured, the fences
+# alone were 27 million of 49 million triangles a frame. Per tile, view
+# culling and visibility ranges work, and each tile picks its own level of
+# detail from the simplified versions lod_mesh() makes.
+const MULTIMESH_TILE_M := 64.0
+
 static func multimesh(parent: Node3D, label: String, path: String, fit: Transform3D,
-		placements: Array, shadows := true, visible_to_m := 0.0, visible_from_m := 0.0) -> int:
+		placements: Array, shadows := true, visible_to_m := 0.0, visible_from_m := 0.0,
+		lod_bias := 1.0) -> int:
 	var made := 0
+	var tiles := {}
+	for placement in placements:
+		var at: Vector3 = Transform3D(placement).origin
+		var key := Vector2i(floori(at.x / MULTIMESH_TILE_M), floori(at.z / MULTIMESH_TILE_M))
+		if not tiles.has(key):
+			tiles[key] = []
+		tiles[key].append(placement)
+	var index := 0
 	for part in parts(path)["parts"]:
-		var mesh: Mesh = part[0]
+		var mesh: Mesh = lod_mesh(part[0])
 		var local: Transform3D = fit * Transform3D(part[1])
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = placements.size()
-		for i in range(placements.size()):
-			mm.set_instance_transform(i, Transform3D(placements[i]) * local)
-		var node := MultiMeshInstance3D.new()
-		node.name = "%s_%d" % [label, made]
-		node.multimesh = mm
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if visible_to_m > 0.0:
-			node.visibility_range_end = visible_to_m
-		if visible_from_m > 0.0:
-			node.visibility_range_begin = visible_from_m
-		parent.add_child(node)
-		made += 1
+		for key in tiles:
+			var group: Array = tiles[key]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mesh
+			mm.instance_count = group.size()
+			for i in range(group.size()):
+				mm.set_instance_transform(i, Transform3D(group[i]) * local)
+			var node := MultiMeshInstance3D.new()
+			node.name = "%s_%d" % [label, index] if tiles.size() == 1 else "%s_%d_%d_%d" % [label, index, key.x, key.y]
+			node.multimesh = mm
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if visible_to_m > 0.0:
+				node.visibility_range_end = visible_to_m
+			if visible_from_m > 0.0:
+				node.visibility_range_begin = visible_from_m
+			node.lod_bias = lod_bias
+			parent.add_child(node)
+			made += 1
+		index += 1
 	return made
+
+# The same mesh with simplified versions for distance (meshoptimizer, via
+# ImporterMesh), made once per mesh. A runtime-loaded GLB has none of its
+# own - only the editor's importer makes them - so without this every bay of
+# wire 100 m away drew every barb.
+static var _lods := {}
+static func lod_mesh(mesh: Mesh) -> Mesh:
+	if not (mesh is ArrayMesh):
+		return mesh
+	if _lods.has(mesh):
+		return _lods[mesh]
+	var source := mesh as ArrayMesh
+	var importer := ImporterMesh.new()
+	for s in range(source.get_surface_count()):
+		if source.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+			_lods[mesh] = mesh
+			return mesh
+		importer.add_surface(Mesh.PRIMITIVE_TRIANGLES, source.surface_get_arrays(s), [], {},
+			source.surface_get_material(s), source.surface_get_name(s))
+	importer.generate_lods(25.0, 60.0, [])
+	# Leaf cards are not simplified. Each is a couple of triangles already,
+	# so the simplifier can only drop whole cards, and at distance it
+	# dropped them all - the far gums went bare. Everything else keeps its
+	# simplified versions.
+	var out := ArrayMesh.new()
+	for s in range(importer.get_surface_count()):
+		var material := importer.get_surface_material(s)
+		var lods := {}
+		var leafy: bool = material != null and material.resource_name.to_lower().contains("leaf")
+		if not leafy:
+			for l in range(importer.get_surface_lod_count(s)):
+				lods[importer.get_surface_lod_size(s, l)] = importer.get_surface_lod_indices(s, l)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, importer.get_surface_arrays(s), [], lods)
+		out.surface_set_material(s, material)
+	_lods[mesh] = out
+	return out
 
 # The animation clip in a model's player that matches a state, by the
 # manifest's map or by name.

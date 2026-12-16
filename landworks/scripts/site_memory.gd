@@ -21,7 +21,9 @@
 extends RefCounted
 
 const PATH := "user://site_memory.dat"
-const FORMAT := 2
+# 3: the 0.15 m shape of worked ground is kept with it. Older saves are not
+# loaded; the site starts fresh.
+const FORMAT := 3
 
 static func exists() -> bool:
 	return FileAccess.file_exists(PATH)
@@ -70,6 +72,7 @@ static func save_site(earth, yard) -> bool:
 		"shelf_base": earth.shelf_base,
 		"shelf_top": earth.shelf_top,
 		"blocks": blocks,
+		"fine": earth.fine_snapshot(),
 	}, true)
 	file.close()
 	return true
@@ -108,6 +111,9 @@ static func load_into(earth, yard) -> int:
 		return -1
 
 	earth.restore_ground(heights, materials, loose, base, top)
+	var fine = stored.get("fine", null)
+	if fine is Dictionary:
+		earth.restore_fine(fine)
 
 	var restored := 0
 	if yard != null:

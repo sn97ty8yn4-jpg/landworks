@@ -44,12 +44,27 @@ func _run() -> void:
 		world.digger.upper.to_global(cab.EYE_OVERRIDE))<0.001,
 		"Seat is not attached to upper carriage")
 	# The eye point must sit inside the modelled cab, not float outside it.
-	# Cab_Frame rides the upper structure, which is bound onto the slew body.
+	# The cab rides the upper structure, which is bound onto the slew body.
+	# V15D modelled it as one Cab_Frame mesh; V17N (by design) splits it into
+	# Cab_Operator_Interior and its shell, glass and roof panels, so the
+	# shell box is the union of that group, measured in its own frame.
 	var cab_frame: Node3D = world.digger.upper.find_child("Cab_Frame",true,false)
+	if cab_frame == null:
+		cab_frame = world.digger.upper.find_child("Cab_Operator_Interior",true,false)
 	check(cab_frame != null,"Rigged model has no cab shell")
 	if cab_frame != null:
 		var inside: Vector3 = cab_frame.to_local(cab.head.global_position)
-		var box: AABB = (cab_frame as MeshInstance3D).mesh.get_aabb()
+		var box := AABB()
+		var first := true
+		var parts: Array = [cab_frame]
+		parts.append_array(cab_frame.find_children("Cab_*_Shell","MeshInstance3D",true,false))
+		parts.append_array(cab_frame.find_children("*Roof*","MeshInstance3D",true,false))
+		for part in parts:
+			if not (part is MeshInstance3D) or (part as MeshInstance3D).mesh == null:
+				continue
+			var local: AABB = cab_frame.global_transform.affine_inverse() * part.global_transform * (part as MeshInstance3D).mesh.get_aabb()
+			box = local if first else box.merge(local)
+			first = false
 		print("CAB_EYE local=",inside.snapped(Vector3(0.01,0.01,0.01))," shell=",box)
 		check(box.grow(0.15).has_point(inside),"Seated eye point is outside the cab shell")
 	cab.look(1000,1000)

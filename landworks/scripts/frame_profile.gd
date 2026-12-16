@@ -24,6 +24,15 @@ var physics_ms := PackedFloat32Array()
 var draw_calls := PackedFloat32Array()
 var primitives := PackedFloat32Array()
 var active_bodies := PackedFloat32Array()
+# Real frames, wall clock to wall clock. "frame (process+phys)" above is the
+# engine's process and physics TIME and leaves out rendering, so on its own
+# it never said what the player sees; this does.
+var wall_ms := PackedFloat32Array()
+# The GPU's own time for the frame, so a slow frame can be told apart as
+# drawing (the graphics) or working (everything else).
+var gpu_ms := PackedFloat32Array()
+var render_cpu_ms := PackedFloat32Array()
+var watching := false
 
 func _initialize() -> void:
 	root.size = Vector2i(1600, 900)
@@ -59,6 +68,19 @@ func _sample() -> void:
 	active_bodies.append(float(Performance.get_monitor(
 		Performance.PHYSICS_3D_ACTIVE_OBJECTS)))
 
+func _watch_frames() -> void:
+	var view := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	var last := Time.get_ticks_usec()
+	while watching:
+		await process_frame
+		var now := Time.get_ticks_usec()
+		wall_ms.append(float(now - last) / 1000.0)
+		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(view))
+		render_cpu_ms.append(RenderingServer.viewport_get_measured_render_time_cpu(view)
+			+ RenderingServer.get_frame_setup_time_cpu())
+		last = now
+
 func _band(title: String, series: PackedFloat32Array, unit: String) -> void:
 	print("FRAME_TOTAL %-22s mean=%8.3f p95=%8.3f max=%8.3f %s" % [
 		title, _mean(series), _percentile(series, 0.95),
@@ -79,6 +101,8 @@ func _measure(sandbox: Node3D) -> void:
 	var digger = sandbox.digger
 	PROBE.reset()
 	PROBE.active = true
+	watching = true
+	_watch_frames()
 	var ticks := int(seconds * 120.0)
 	for tick in range(ticks):
 		# Work the machine. A cycle of about four seconds: drop the boom and
@@ -102,8 +126,14 @@ func _measure(sandbox: Node3D) -> void:
 		await physics_frame
 		_sample()
 	PROBE.active = false
+	watching = false
 
 	print("FRAME_PROFILE seconds=", seconds, " renderer=gl_compatibility")
+	_band("wall frame", wall_ms, "ms")
+	_band("gpu frame", gpu_ms, "ms")
+	_band("render cpu", render_cpu_ms, "ms")
+	print("FRAME_FPS mean=%.1f p5=%.1f" % [1000.0 / maxf(_mean(wall_ms), 0.001),
+		1000.0 / maxf(_percentile(wall_ms, 0.95), 0.001)])
 	_band("frame (process+phys)", frame_ms, "ms")
 	_band("physics", physics_ms, "ms")
 	_band("draw calls", draw_calls, "")

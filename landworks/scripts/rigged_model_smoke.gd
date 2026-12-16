@@ -20,12 +20,19 @@ func _run() -> void:
 	check(art.bound_parts >= 9,"Rigged art did not bind every limb")
 	check(art.missing_parts.is_empty(),"Rigged model is missing parts: "+str(art.missing_parts))
 	# The limb lengths the solver uses must be the model's own pin spacing.
-	check(absf(float(e.BOOM_LENGTH)-3.6)<0.001,"Boom length is not the modelled pin spacing")
-	check(absf(float(e.STICK_LENGTH)-1.75)<0.001,"Arm length is not the modelled pin spacing")
-	check(e.BUCKET_TIP.distance_to(Vector3(0,-0.5,-0.8))<0.001,"Bucket tip is not the modelled tooth")
+	# V15D model (2026-12-16): the geometry changed by design.
+	check(absf(float(e.boom_length)-2.336623)<0.001,"Boom length is not the modelled pin spacing")
+	check(absf(float(e.stick_length)-1.61373)<0.001,"Arm length is not the modelled pin spacing")
+	# The cutting edge is the fitted 1.05 m bucket's tooth, kept over the
+	# V15D model's own 0.574 m bucket by choice (2026-12-16).
+	check(e.bucket_tip.distance_to(Vector3(0,-0.5,-0.8))<0.001,"Bucket tip is not the fitted bucket's tooth")
 	# The soil solver must sample the same steel the model draws.
 	var tip_local: Vector3 = art.bucket_tip_local()
-	check(tip_local.distance_to(e.BUCKET_TIP)<0.02,
+	# The model's Bucket_Tip socket belongs to its own hidden bucket now, so
+	# it is not the cutting edge (detailed_skin_smoke checks the visible
+	# tooth against it). It must still be on that bucket's pin, which puts
+	# it within 0.10 m of the fitted tooth: it measures 0.092.
+	check(tip_local.distance_to(e.bucket_tip)<0.10,
 		"Model tooth socket and solver cutting edge disagree: "+str(tip_local))
 	check(is_instance_valid(e.king_post),"King post is not a real body")
 	check(is_instance_valid(e.dozer_blade),"Dozer blade is not a real body")

@@ -38,6 +38,53 @@ var arrows_look := false
 # service then spins it rather than curling the bucket.
 var auger_mode := false
 var auger_cmd := 0.0
+# The dozer blade's cutting edge in the blade body's frame.
+var blade_edge_local := Vector3(0, -0.23, -0.90)
+
+# The V17N KX080-3 (assets/engineered/kx080_3_machine.glb), measured from its
+# rig manifest and meshes, in the machine's own frame (forward -Z):
+#   king post pin (0.14, 0.946, -0.655), boom foot (0.14, 1.296, -0.925) -
+#   0.14 m and 0.18 m further forward than V15D - boom 2.337 m and stick
+#   1.614 m pin to pin, tooth (0, -0.416, -0.837) in the bucket's frame (its
+#   own 0.574 m bucket is not used), blade pin (0, 0.236, -0.62) with its
+#   edge 1.34 m ahead and 0.22 m below it, crawler rollers 0.335 m up on a
+#   0.256 m radius, upper 2.30 m wide from 0.80 m ahead of the slew to
+#   1.45 m behind it (V15D: 1.59) and 2.12 m tall over the engine.
+#
+# Masses: the shorter boom and stick weigh less (scaled by their pin
+# spacing), and the 250 kg they shed went into the counterweight, so the
+# machine still weighs what it did. The bucket stays the 1.05 m, 300 kg one.
+# The upper's centre of mass sits 0.76 m behind the slew, where a
+# conventional-tail counterweight puts it: built from one box it was 0.20 m
+# back, and with the old 3.6 m boom out front the whole machine's centre sat
+# about 0.6 m ahead of the slew - nose-heavy. V17N's boom foot is 0.18 m
+# further forward and its tail 0.14 m shorter than V15D's, which at the
+# V15D figure of 0.62 put the whole machine's centre 9 cm ahead of the
+# slew; at 0.76 it is back within a few centimetres.
+func _fit_v17n_geometry() -> void:
+    boom_length = 2.336623
+    stick_length = 1.613730
+    # The bucket stays the 1.05 m fitted GP bucket (chosen over the model's
+    # 0.574 m one, 2026-12-16), so bucket_tip, bucket_length and
+    # bucket_width keep their lab values and the bucket its 300 kg.
+    king_post_pin = Vector3(0.14, 0.945918, -0.654898)
+    blade_pin = Vector3(0.0, 0.236160, -0.62)
+    blade_reach = 1.36
+    blade_width = 2.24
+    blade_edge_local = Vector3(0.0, -0.22, -1.344)
+    # Built at the lab's 0.24 rad the shorter boom put the bucket shell
+    # 8 cm into the ground before anything moved, and 0.24 m in once it
+    # settled. At 0.30 it is built 10 cm clear of the track base.
+    boom_rest = 0.30
+    boom_mass = 430.0
+    stick_mass = 370.0
+    bucket_mass = 300.0
+    upper_mass = 4960.0
+    upper_centre_of_mass = Vector3(0.0, 1.20, 0.76)
+    upper_box = Vector3(2.30, 1.28, 2.25)
+    upper_box_centre = Vector3(0.0, 1.48, 0.325)
+    track_box = Vector3(0.48, 0.67, 2.80)
+    track_box_height = 0.335
 
 func _drive_hydraulics(delta: float) -> void:
     if hydraulics_enabled:
@@ -50,9 +97,9 @@ func _drive_hydraulics(delta: float) -> void:
         joint.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY,0.0)
 
 func _boom_base_pin() -> Vector3:
-    # Taken from the rigged KX080-3: the boom foot pin sits 1.36 m up, 1.30 m
-    # ahead of the swing centre and 100 mm right of it, on the king post.
-    return Vector3(0.10,1.36,-1.30)
+    # The V17N boom foot: 1.30 m up, 0.925 m ahead of the swing centre and
+    # 140 mm right of it, on the king post.
+    return Vector3(0.14, 1.295918, -0.924898)
 
 func _joint_angle(id: String) -> float:
     # The base measurement resolves rotation about the pitch axis only. The
@@ -131,7 +178,7 @@ func _control_aux(_delta: float) -> void:
             continue
         joint.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY,
             -clampf(2.4*error, -0.70, 0.70))
-    blade_cutting_edge_y = (dozer_blade.to_global(Vector3(0,-0.23,-0.90)).y
+    blade_cutting_edge_y = (dozer_blade.to_global(blade_edge_local).y
         if is_instance_valid(dozer_blade) else 0.0)
 
 func hook_point() -> Vector3:
@@ -146,8 +193,21 @@ func update_strap(candidates: Array) -> void:
     if strap == null:
         return
     var targets: Array = []
+    # Only loads that could be the nearest are looked at closely. A pickup
+    # point sits within a metre and a half of its body's centre, so nothing
+    # whose centre is three metres further than the nearest centre can hold
+    # the nearest point - and transforming every block's points every tick
+    # was most of this function's cost.
+    var hook := hook_point()
+    var nearest := INF
+    if not strap.is_coupled():
+        for body in candidates:
+            if is_instance_valid(body) and body != undercarriage and body != upper:
+                nearest = minf(nearest, hook.distance_to(body.global_position))
     for body in candidates:
         if not is_instance_valid(body) or body == undercarriage or body == upper:
+            continue
+        if strap.is_coupled() or hook.distance_to(body.global_position) > nearest + 3.0:
             continue
         var pickup_points: Array = body.get_meta("coupler_points", [])
         if pickup_points.is_empty():
@@ -184,6 +244,7 @@ func _ready() -> void:
     surface_profile = SOIL.profile("hardpack")
     # The playable machine carries the modelled king post and dozer blade.
     fit_blade_and_offset = true
+    _fit_v17n_geometry()
     _build_machine()
     # The playable machine has the full hydraulic supply available to its
     # single-axis controls. The lab defaults made the boom and stick take
@@ -196,16 +257,35 @@ func _ready() -> void:
     # planted, loaded bucket unable to break free. Keep the same soil forces,
     # but let the sandbox use the hydraulic relief ceiling much more fully.
     stalled_torque_fraction_override = 0.82
-    # Boom-down is the rod side of the same cylinder at the same relief
-    # pressure, about three quarters of the head side's 100 kN.m (an assumed
-    # 115 mm bore and 55 mm rod; not an OEM figure). Measured at
-    # boom_plant_smoke's planted reach, anything above 77 kN.m stands the
-    # machine up; 74 stalls there (rise 3 mm) while keeping as much down
-    # force for the dig as the head side's limit allows. 68 stalled too, but
-    # took playable_dig_regression's curl penetration from 91 mm at HEAD to
-    # 100 mm. See _drive_hydraulics.
-    torque_limit_overrides = {"boom": 100000.0, "stick": 58000.0,
-        "boom_down": 74000.0}
+    # Front torques from the V17N rams (2026-12-16), reduced from the
+    # 100 / 58 / 74 kN.m the machine had, which were set without ram
+    # geometry. Each is relief pressure (29.4 MPa) times the ram's area times
+    # its lever about its pin, the levers measured from the model's own pins
+    # at the neutral pose: boom 0.286 m, arm 0.194 m, bucket 0.158 m through
+    # its four-bar (solved by virtual work; 0.05 to 0.26 m over the curl).
+    # Bores are typical for an 8 t machine and are ASSUMPTIONS, not OEM
+    # figures: boom 115 mm with a 75 mm rod, arm 100 mm, bucket 85 mm.
+    # Levers are held at their neutral values; they are not yet varied with
+    # the ram's stroke.
+    #   boom up    0.002971 m3 -> 87.3 kN.m   (was 100)
+    #   boom down  0.001707 m3 -> 50.2 kN.m   (rod side; was 74)
+    #   arm        0.001524 m3 -> 44.8 kN.m   (was 58)
+    #   bucket     0.000897 m3 -> 26.4 kN.m   (was 27.9)
+    # The same moments go to the hydraulic model, so a stalled service still
+    # reads relief on the gauge. Earlier boom-down measurements, on V15D:
+    # above 77 kN.m stood the machine up at boom_plant_smoke's planted
+    # reach; 74 and 68 both stalled, 68 with more curl penetration in
+    # playable_dig_regression (91 -> 100 mm). See _drive_hydraulics.
+    # On V17N the boom foot is 180 mm further forward and the CoG further
+    # back, so less boom-down lifts the front: measured at boom_plant_smoke's
+    # pose, 67.4 and 59.4 kN.m both ran to the boom stop (0.53 m, 22 deg);
+    # 52 held flat. The threshold is knife-edge: 55.5 held flat in one run
+    # and 55.0 ran to the stop in the next. The 55 mm rod first assumed gave
+    # 67.4; a 75 mm rod (an ordinary ratio for a 115 mm bore) gives 50.2,
+    # which holds flat with margin (rise 0.000 m, 0.7 deg).
+    cylinder_moments = {"boom": 0.002971, "stick": 0.001524, "bucket": 0.000897}
+    torque_limit_overrides = {"boom": 87300.0, "stick": 44800.0,
+        "bucket": 26400.0, "boom_down": 50000.0}
     # Steel digging edges do not rebound off compacted ground. Keep the
     # physical bucket contact overdamped so soil reaction controls response.
     var bucket_contact := PhysicsMaterial.new()
@@ -293,18 +373,18 @@ func _ready() -> void:
             # 0.65 and holds 1.15 m3 instead of 0.50, and neither of those
             # comes from this box, which only exists so the steel can hit
             # things.
-            shell.size = Vector3(BUCKET_WIDTH,0.55,0.80)
+            shell.size = Vector3(bucket_width,0.55,0.80)
             (child as CollisionShape3D).shape = shell
-            (child as CollisionShape3D).position = BUCKET_TIP*0.5
+            (child as CollisionShape3D).position = bucket_tip*0.5
             break
     var toe := bucket.get_node_or_null("GroundHandlingToe") as CollisionShape3D
     if toe != null:
         var lip_shape := BoxShape3D.new()
-        lip_shape.size = Vector3(BUCKET_WIDTH,0.22,0.22)
+        lip_shape.size = Vector3(bucket_width,0.22,0.22)
         toe.shape = lip_shape
         # Sit the contact lip just behind the modelled tooth tip, which is
         # 500 mm below and 800 mm ahead of the bucket pin, not radial on -Z.
-        toe.position = BUCKET_TIP - BUCKET_TIP.normalized()*0.11
+        toe.position = bucket_tip - bucket_tip.normalized()*0.11
     name = "KX080_Physical_Excavator"
 
 func _physics_process(delta: float) -> void:

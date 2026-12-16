@@ -424,6 +424,11 @@ static func build(kind: String, tint_override := Color.TRANSPARENT) -> RigidBody
 	insert_material.metallic = 0.34
 	insert_material.roughness = 0.62
 	insert_visual.material_override = insert_material
+	# Eight centimetres across: a pixel or two past 35 m, and too small to
+	# throw a shadow anyone could see. Each was two draws per block, a
+	# hundred blocks over.
+	insert_visual.visibility_range_end = 35.0
+	insert_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(insert_visual)
 	var eye := TorusMesh.new()
 	eye.inner_radius = 0.043
@@ -435,5 +440,7 @@ static func build(kind: String, tint_override := Color.TRANSPARENT) -> RigidBody
 	eye_visual.mesh = eye
 	eye_visual.position = lift_point
 	eye_visual.material_override = insert_material
+	eye_visual.visibility_range_end = 35.0
+	eye_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(eye_visual)
 	return body

@@ -27,3 +27,8 @@ ci-local/
 # Written by tools/windows/STAMP_BUILD.ps1 when packaging an export; a
 # checkout reads its build straight out of .git instead.
 landworks/build_stamp.txt
+
+# Textures Godot extracts from the V17N KX080-3 GLB on import (about 600
+# files, 52 MB). The GLB embeds them, so a fresh import regenerates them.
+landworks/assets/engineered/kx080_3_machine_*.png
+landworks/assets/engineered/kx080_3_machine_*.jpg

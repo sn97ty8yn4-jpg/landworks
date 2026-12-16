@@ -172,6 +172,37 @@ const BOOM_REST := 0.24
 # seat in the first place.
 const ARM_REST := -1.180
 const BUCKET_REST := -0.24
+# The pose each limb is BUILT at. The lab rigs use the constants above,
+# which their field trials were measured at; the playable machine sets its
+# own before _build_machine, since a shorter boom at the same angle puts
+# the bucket into the ground.
+var boom_rest := BOOM_REST
+var arm_rest := ARM_REST
+var bucket_rest := BUCKET_REST
+# Effective ram area times lever per service, m3 (N.m per Pa). Empty keeps
+# the hydraulic model's assumed values, which the lab trials were run on.
+var cylinder_moments := {}
+
+# The machine as built. The lab keeps the masses and pins its trials were
+# measured with; sandbox_excavator sets the rigged model's before building.
+var king_post_pin := KING_POST_PIN
+var blade_pin := BLADE_PIN
+var lower_mass := 2200.0
+var upper_mass := 4710.0
+var boom_mass := 650.0
+var stick_mass := 400.0
+var bucket_mass := 300.0
+# Where the upper's mass actually sits, in its own frame. INF leaves it to
+# the collision shape, which is the middle of one box.
+var upper_centre_of_mass := Vector3.INF
+# Each crawler's contact box: size, and the height of its centre.
+var track_box := Vector3(0.45, 0.71, 2.85)
+var track_box_height := 0.355
+# The upper's collision box, and the dozer blade's reach from its pin.
+var upper_box := Vector3(2.00, 0.94, 2.45)
+var upper_box_centre := Vector3(0, 1.27, 0.20)
+var blade_reach := 0.90
+var blade_width := 2.20
 
 var case_name := "lift_500"
 var output_dir := ""
@@ -305,8 +336,8 @@ func _motor_impulse(max_torque_nm: float) -> float:
 
 func _make_ground_tracks() -> void:
     undercarriage = RigidBody3D.new()
-    undercarriage.name = "KX080_Lower_2200kg_Unfrozen"
-    undercarriage.mass = 2200.0
+    undercarriage.name = "KX080_Lower_%dkg_Unfrozen" % int(lower_mass)
+    undercarriage.mass = lower_mass
     undercarriage.can_sleep = false
     undercarriage.continuous_cd = true
     undercarriage.linear_damp = 0.05
@@ -326,10 +357,10 @@ func _make_ground_tracks() -> void:
     # crawler length, belt riding 355 mm about the roller centre line.
     for x in [-TRACK_GAUGE_HALF, TRACK_GAUGE_HALF]:
         var shape := BoxShape3D.new()
-        shape.size = Vector3(0.45, 0.71, 2.85)
+        shape.size = track_box
         var c := CollisionShape3D.new()
         c.shape = shape
-        c.position = Vector3(x, 0.355, 0.0)
+        c.position = Vector3(x, track_box_height, 0.0)
         undercarriage.add_child(c)
         M.block(undercarriage, shape.size, c.position, Color("#222a2c"))
     M.block(undercarriage, Vector3(1.50, 0.28, 2.09), Vector3(0, 0.60, 0.03), Color("#43484b"))
@@ -342,8 +373,11 @@ func _boom_base_pin() -> Vector3:
 func _build_machine() -> void:
     _make_ground_tracks()
     upper = RigidBody3D.new()
-    upper.name = "KX080_UpperCounterweight_4710kg"
-    upper.mass = 4710.0
+    upper.name = "KX080_UpperCounterweight_%dkg" % int(upper_mass)
+    upper.mass = upper_mass
+    if upper_centre_of_mass != Vector3.INF:
+        upper.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+        upper.center_of_mass = upper_centre_of_mass
     upper.can_sleep = false
     upper.continuous_cd = true
     upper.linear_damp = 0.07
@@ -355,9 +389,9 @@ func _build_machine() -> void:
     var shape := BoxShape3D.new()
     # Sized to the modelled upper structure and dropped onto the measured
     # 0.80 m swing bearing (the old proxy sat on a 0.97 m plane).
-    shape.size = Vector3(2.00, 0.94, 2.45)
+    shape.size = upper_box
     c.shape = shape
-    c.position = Vector3(0, 1.27, 0.20)
+    c.position = upper_box_centre
     upper.add_child(c)
     M.block(upper, shape.size, c.position, Color("#e77c17"))
     M.block(upper, Vector3(0.90, 1.20, 1.0), Vector3(-0.43, 2.05, -0.28), Color("#333d40"))
@@ -372,27 +406,27 @@ func _build_machine() -> void:
     # trials keep comparing the same mass and the same ground contact.
     var boom_parent: RigidBody3D = upper
     if fit_blade_and_offset:
-        king_post = _make_box("KingPost_180kg", 180.0, KING_POST_PIN, 0.0,
+        king_post = _make_box("KingPost_180kg", 180.0, king_post_pin, 0.0,
             0.34, 0.76, 0.52, Color("#d9700f"))
-        _make_hinge("offset", upper, king_post, KING_POST_PIN, Vector3.UP,
+        _make_hinge("offset", upper, king_post, king_post_pin, Vector3.UP,
             -1.047, 1.222, _motor_impulse(OFFSET_TORQUE_LIMIT_NM))
         boom_parent = king_post
-        dozer_blade = _make_box("DozerBlade_320kg", 320.0, BLADE_PIN, 0.0,
-            0.90, 0.46, 2.20, Color("#e77717"))
+        dozer_blade = _make_box("DozerBlade_320kg", 320.0, blade_pin, 0.0,
+            blade_reach, 0.46, blade_width, Color("#e77717"))
         dozer_blade.collision_mask = 3
-        _make_hinge("blade", undercarriage, dozer_blade, BLADE_PIN, Vector3.RIGHT,
+        _make_hinge("blade", undercarriage, dozer_blade, blade_pin, Vector3.RIGHT,
             -0.314, 0.314, _motor_impulse(BLADE_TORQUE_LIMIT_NM))
     # Each limb is built at its own rest angle, and those are cumulative: a
     # body's rotation is its parent's plus its own joint angle.
-    boom = _make_box("Boom_650kg", 650.0, boom_pin, BOOM_REST,
-        BOOM_LENGTH, 0.46, 0.46, Color("#f08820"))
-    var stick_pin: Vector3 = boom.to_global(Vector3(0, 0, -BOOM_LENGTH))
-    stick = _make_box("Stick_400kg", 400.0, stick_pin, BOOM_REST + ARM_REST,
-        STICK_LENGTH, 0.34, 0.34, Color("#e97a17"))
-    var bucket_pin: Vector3 = stick.to_global(Vector3(0, 0, -STICK_LENGTH))
-    bucket = _make_box("Bucket_300kg", 300.0, bucket_pin,
-        BOOM_REST + ARM_REST + BUCKET_REST,
-        BUCKET_LENGTH, 0.44, BUCKET_WIDTH, Color("#42494a"))
+    boom = _make_box("Boom_%dkg" % int(boom_mass), boom_mass, boom_pin, boom_rest,
+        boom_length, 0.46, 0.46, Color("#f08820"))
+    var stick_pin: Vector3 = boom.to_global(Vector3(0, 0, -boom_length))
+    stick = _make_box("Stick_%dkg" % int(stick_mass), stick_mass, stick_pin,
+        boom_rest + arm_rest, stick_length, 0.34, 0.34, Color("#e97a17"))
+    var bucket_pin: Vector3 = stick.to_global(Vector3(0, 0, -stick_length))
+    bucket = _make_box("Bucket_%dkg" % int(bucket_mass), bucket_mass, bucket_pin,
+        boom_rest + arm_rest + bucket_rest,
+        bucket_length, 0.44, bucket_width, Color("#42494a"))
     _make_hinge("boom", boom_parent, boom, boom_pin, Vector3.RIGHT,
         BOOM_BAND.x, BOOM_BAND.y, _motor_impulse(BOOM_TORQUE_LIMIT_NM))
     _make_hinge("stick", boom, stick, stick_pin, Vector3.RIGHT,
@@ -413,10 +447,10 @@ func _build_machine() -> void:
         BUCKET_BAND.x, BUCKET_BAND.y, _motor_impulse(BUCKET_TORQUE_LIMIT_NM))
     # Hold each service where it was built, so nothing moves before the
     # operator asks. The parent class's defaults describe its own lab geometry.
-    target_angles["boom"] = BOOM_REST
-    target_angles["stick"] = ARM_REST
-    target_angles["bucket"] = BUCKET_REST
-    var hook: Vector3 = bucket.to_global(BUCKET_TIP)
+    target_angles["boom"] = boom_rest
+    target_angles["stick"] = arm_rest
+    target_angles["bucket"] = bucket_rest
+    var hook: Vector3 = bucket.to_global(bucket_tip)
     var is_free_object := fit_ground_handling_toe and (
         case_name.begins_with("push_") or case_name.begins_with("roll_"))
     if is_free_object:
@@ -904,7 +938,7 @@ func _drive_hydraulics(_delta: float) -> void:
         var stalled: float = clampf(
             1.0 - moving / maxf(asked * STALL_FOLLOW_FRACTION, 0.00001), 0.0, 1.0)
         estimated[id] = maxf(float(estimated[id]), stalled * float(limit_nm[id]))
-    hydraulic_state = HYD.allocate(speed_requests, limit_nm, estimated)
+    hydraulic_state = HYD.allocate(speed_requests, limit_nm, estimated, 1.0, cylinder_moments)
     minimum_flow_scale = minf(minimum_flow_scale, float(hydraulic_state["flow_scale"]))
     peak_hydraulic_pressure_mpa = maxf(peak_hydraulic_pressure_mpa,
         float(hydraulic_state["pressure_mpa"]))

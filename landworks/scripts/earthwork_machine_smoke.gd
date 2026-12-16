@@ -41,14 +41,14 @@ func _exercise() -> void:
     await levers([], 120)
     var digger = sandbox.digger
     var earth = sandbox.earth
-    var lip_at_start: Vector3 = digger.bucket.to_global(digger.BUCKET_TIP)
+    var lip_at_start: Vector3 = digger.bucket.to_global(digger.bucket_tip)
     var initial_m3: float = earth.ground_volume_m3()
     # Boom up, arm out, boom down into the ground, then crowd and curl.
     await levers([KEY_I], 180)
     await levers([KEY_W], 840)
     await levers([KEY_K], 480)
     await levers([KEY_L, KEY_P], 240)
-    var lip_after: Vector3 = digger.bucket.to_global(digger.BUCKET_TIP)
+    var lip_after: Vector3 = digger.bucket.to_global(digger.bucket_tip)
     var cut_m3: float = sandbox.maximum_excavated_m3
     var force_n: float = earth.peak_cut_force_n
     var cut_events: int = earth.cut_events
