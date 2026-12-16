@@ -44,5 +44,6 @@ This is a working integration of the requested artwork, not a new seamless
 8K master, finished 250 m rolling map or performance qualification.
 
 To reproduce the captures, run Godot with the Compatibility renderer and
-`--script res://landworks/scripts/landscape_smoke.gd`. Images are written to
+`--script res://landworks/scripts/landscape_smoke.gd`, with a window (it renders,
+so `--headless` fails at once with "LANDSCAPE FAIL needs a window"). Images are written to
 `validation/landscape/compass`; normal machine views use `visual_snapshot.gd`.

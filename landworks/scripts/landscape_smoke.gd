@@ -14,6 +14,14 @@ func _no_collision(node: Node) -> bool:
     return true
 
 func _run() -> void:
+    # This test is its screenshots. Headless, no frame is ever drawn, so
+    # frame_post_draw never fires and it used to wait for ever with no
+    # result. Run it with a window (no --headless).
+    if DisplayServer.get_name() == "headless":
+        push_error("landscape_smoke renders screenshots: run it without --headless")
+        print("LANDSCAPE FAIL needs a window")
+        quit(4)
+        return
     var world: Node3D = SCENE.instantiate()
     root.add_child(world)
     await process_frame

@@ -8,6 +8,31 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-17 (9) — grass decals on bare ground, landscape test, dig note
+
+- **Grass decals.** The pack's `sparse_kikuyu` (a creeping runner) and
+  `dry_grass` (a strip of dry tufts) are top-down decals with alpha, not
+  tiles or cards. The earthworks ground shader (also the fine chunks) now
+  scatters them over bare, undisturbed topsoil: the yard, the access strip
+  and the clay work area. Each 3.5 m cell gets at most one decal, in 70% of
+  cells: 38% runners (1.4 × 2.8 m) and 32% tufts (3.0 × 1.0 m), randomly
+  placed and turned. They fade out between 40 and 90 m.
+  - Graded to the painted meadow: runners to its olive, tufts to straw. The
+    photographs at full strength read as pale lime specks.
+  - Where: flat ground (`level`) whose cell colour is still the topsoil tint
+    (`topsoil_tint`), not grass. Ruts (darkened), clay and gravel faces,
+    and banks get none.
+  - Known limit: the shader cannot see dig history, so a shallow fresh cut
+    in topsoil can still show one until it is rutted or the cell changes
+    colour.
+- **`landscape_smoke`** renders screenshots, so headless it waited for ever
+  for a frame (frame_post_draw never fires). It now fails at once with
+  "LANDSCAPE FAIL needs a window" (exit 4). Run with a window, it passes.
+  `docs/LANDSCAPE_INTEGRATION.md` says so.
+- **`playable_dig_regression` with fine ground**: the open note was stale
+  and is marked resolved (see below). Fine ground is on in the test (13
+  fine chunks headless), shell 52 mm against the 60 mm limit.
+
 ## Update 2026-12-17 (8) — the MIT livestock pack: a rigged cow, and chickens
 
 `Durham_Park_MIT_Livestock.zip` (Microsoft, MIT; `LICENSE-MIT-livestock.txt`
@@ -453,9 +478,9 @@ Tests changed by design, each with a comment saying why:
   bucket on the dozer blade with the shorter front) and lift 360 (was 180).
   Gates unchanged.
 
-**Open:** `playable_dig_regression` still fails its shell gate: 98 mm
-against 60 (71 mm before the swap, 49.8 mm with fine ground off). The
-bucket fills (0.47 m3) and lifts clear. Not relaxed.
+**Resolved since** (see "Resolved: `playable_dig_regression` with fine
+ground on"): at the time it failed its shell gate, 98 mm against 60. It now
+passes at 52 mm, gate unchanged.
 
 ### Far-field sleep (`sandbox_world._far_sleep`, `block_yard.gd`)
 
@@ -577,7 +602,15 @@ may also cost GPU time and has not been A/B'd.
   without fine ground (Dug 0 L). It measures a pressed bucket, not a cutting
   one.
 
-### Open: `playable_dig_regression` fails with fine ground on
+### Resolved: `playable_dig_regression` with fine ground on
+
+Checked 2026-12-17: it passes. `80e6b96` (2026-12-10) measures the shell
+against the ground as drawn (`surface_height_mesh`), not the 0.45 m column
+staircase, and the gate's recorded peaks were crossings of that staircase's
+risers. Fine ground is on in the test (13 fine chunks round the excavator,
+headless); shell 52 mm against the unchanged 60 mm limit, every run
+2026-12-16/17. The history below is kept for the attempts.
+
 
 - With fine ground on, the shell is buried 71 mm on the curl, against the
   gate's 60 mm limit. It is 49.8 mm with fine ground off, so the gate

@@ -692,6 +692,14 @@ uniform vec3 meadow_cool = vec3(0.24, 0.32, 0.13);
 uniform sampler2D grass_tile : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D soil_tile : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tiles_on = 0.0;
+// The pack's two grass decals (assets/ground), seen from above: a creeping
+// kikuyu runner and a strip of dry tufts. Scattered over bare, undisturbed
+// topsoil (the yard, the access strip, the clay work area), where grass
+// creeps in from the edges; one at most per 3.5 m cell, in 70% of them.
+uniform sampler2D runner_decal : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D tuft_decal : source_color, filter_linear_mipmap, repeat_disable;
+uniform float decals_on = 0.0;
+uniform vec3 topsoil_tint = vec3(0.353, 0.255, 0.161);
 // Rain on it (weather.gd): wet soil goes dark, wet grass a little.
 uniform float wetness = 0.0;
 varying vec3 soil_world;
@@ -752,6 +760,53 @@ void fragment() {
         meadow *= mix(1.0, clamp(kl, 0.45, 1.5), 0.55 * near * (1.0 - sway));
         soil *= mix(1.0, clamp(gl, 0.6, 1.4), 0.45 * near);
     }
+    if (decals_on > 0.5) {
+        // Only on flat ground still the colour of undisturbed topsoil: ruts
+        // are darker, clay and gravel faces another colour, banks steep, and
+        // the grass is already grass.
+        vec3 flat_n = normalize(cross(dFdx(soil_world), dFdy(soil_world)));
+        float level = smoothstep(0.95, 0.985, abs(flat_n.y));
+        float topsoil = 1.0 - smoothstep(0.035, 0.07, distance(base, topsoil_tint));
+        float room = level * topsoil * (1.0 - grassy)
+            * (1.0 - smoothstep(40.0, 90.0, length(soil_world - CAMERA_POSITION_WORLD)));
+        if (room > 0.001) {
+            vec2 g = p / 3.5 - 0.5;
+            vec2 c0 = floor(g);
+            vec2 dpx = dFdx(p);
+            vec2 dpy = dFdy(p);
+            vec4 decal = vec4(0.0);
+            float dry = 0.0;
+            for (int k = 0; k < 4; k++) {
+                vec2 c = c0 + vec2(float(k % 2), float(k / 2));
+                float pick = hash21(c + vec2(41.0, 7.0));
+                if (pick < 0.70) {
+                    float runner = step(pick, 0.38);
+                    vec2 centre = (c + 0.5 + (vec2(hash21(c + 3.1), hash21(c + 8.7)) - 0.5) * 0.3) * 3.5;
+                    float ang = hash21(c + 5.3) * 6.2832;
+                    mat2 turn_m = mat2(vec2(cos(ang), -sin(ang)), vec2(sin(ang), cos(ang)));
+                    vec2 half_size = mix(vec2(1.5, 0.5), vec2(0.7, 1.4), runner);
+                    vec2 duv = turn_m * (p - centre) / (2.0 * half_size) + 0.5;
+                    if (duv.x > 0.0 && duv.x < 1.0 && duv.y > 0.0 && duv.y < 1.0) {
+                        vec2 gx = turn_m * dpx / (2.0 * half_size);
+                        vec2 gy = turn_m * dpy / (2.0 * half_size);
+                        vec4 t = runner > 0.5 ? textureGrad(runner_decal, duv, gx, gy)
+                            : textureGrad(tuft_decal, duv, gx, gy);
+                        decal = vec4(mix(decal.rgb, t.rgb, t.a), max(decal.a, t.a));
+                        dry = mix(dry, 1.0 - runner, t.a);
+                    }
+                }
+            }
+            // Graded to the painted meadow's olive and straw, as the tiles
+            // are: the photographs are far lighter than the painted ground,
+            // and read as pale specks on it at full strength.
+            float lum = dot(decal.rgb, vec3(0.30, 0.59, 0.11));
+            vec3 green = mix(meadow_cool, meadow_sun, smoothstep(0.35, 0.75, lum));
+            vec3 straw = mix(meadow_sun * vec3(0.80, 0.74, 0.62), meadow_sun * vec3(1.05, 0.95, 0.70),
+                smoothstep(0.35, 0.80, lum));
+            vec3 painted = mix(green, straw, dry) * (0.62 + 0.40 * lum);
+            soil = mix(soil, painted, decal.a * room * 0.9);
+        }
+    }
     // The odd darker clod or stone, as single dabs of a darker brush.
     soil *= 1.0 - 0.10 * smoothstep(0.66, 0.80, fbm(p * 9.0 + 2.3));
     soil = mix(soil, soil * vec3(1.06, 0.98, 0.90), smoothstep(0.4, 0.8, wash));
@@ -787,6 +842,13 @@ void light() {
         soil_mat.set_shader_parameter("grass_tile", grass_tex)
         soil_mat.set_shader_parameter("soil_tile", soil_tex)
         soil_mat.set_shader_parameter("tiles_on", 1.0)
+    var runner_tex: Texture2D = GROUND_TEX.tile("sparse_kikuyu")
+    var tuft_tex: Texture2D = GROUND_TEX.tile("dry_grass")
+    if runner_tex != null and tuft_tex != null:
+        soil_mat.set_shader_parameter("runner_decal", runner_tex)
+        soil_mat.set_shader_parameter("tuft_decal", tuft_tex)
+        soil_mat.set_shader_parameter("decals_on", 1.0)
+        soil_mat.set_shader_parameter("topsoil_tint", SOIL_TYPES["topsoil"]["tint"])
     terrain_mesh.material_override = soil_mat
     # The surface itself is the chunks, parented to the old node so that
     # anything holding a reference to it still owns the whole surface. They
@@ -2954,7 +3016,8 @@ func _fine_activate(slot: int) -> void:
     material.set_shader_parameter("fine_cell", FINE_CELL)
     material.set_shader_parameter("coarse_size", Vector2(i1 - i0 + 1, j1 - j0 + 1))
     var coarse: ShaderMaterial = terrain_mesh.material_override
-    for key in ["grass_tile", "soil_tile", "tiles_on", "wetness"]:
+    for key in ["grass_tile", "soil_tile", "tiles_on", "wetness",
+            "runner_decal", "tuft_decal", "decals_on", "topsoil_tint"]:
         material.set_shader_parameter(key, coarse.get_shader_parameter(key))
     rec["material"] = material
     var node := MeshInstance3D.new()
