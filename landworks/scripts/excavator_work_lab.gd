@@ -48,6 +48,10 @@ const TRACK_LATERAL_SKID_N_PER_MPS := 1900.0
 # reach the full mu*N. A tractor driving into the machine then shoved it
 # 18.93 m where it had managed 7.85, and span it 140 degrees instead of 37.
 const TRACK_BRAKE_N := 20000.0
+# Stiffness of a braked patch's hold on the ground: 12 mm of give at a
+# typical patch's full grip. Damped by the brake's own dashpot (about 1.4 of
+# critical on a quarter of the undercarriage).
+const BRAKE_ANCHOR_N_PER_M := 1.0e6
 # How much of a contact patch's grip resists sideways slip. A rubber track
 # holds better along its length than across it, which is what lets the
 # machine pivot on the spot; at 1.0 it could not neutral-turn at all.
@@ -265,6 +269,14 @@ var last_track_force_world := Vector3.ZERO
 # never from the servo output — reading the servo let the machine defeat its
 # own brake, because being shoved swings the arm and the servos answer.
 var working_hydraulics := false
+# The playable machine keeps its travel brakes on while the house is being
+# slewed, whatever the arm is doing. See the braked test in _drive_tracks.
+var slew_holds_brakes := false
+# The playable machine's braked tracks hold like friction, anchored where
+# they stopped. See brake_anchor in _drive_tracks.
+var brake_anchors := false
+# Per braked patch: [world point it is held to, physics frame last used].
+var brake_anchor := {}
 var last_service_targets: Dictionary = {}
 var start_base_xz := Vector2.ZERO
 var max_base_planar_displacement_m := 0.0
@@ -719,7 +731,38 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             # overshoots every tick and rings up into a spin - the slide
             # "like on ice". Arrested over a few ticks instead.
             var rear_gain: float = 0.3 if standing_on_rear else 1.0
-            var braked: bool = absf(requested) < 0.02 and (not working_hydraulics or standing_on_rear)
+            # A slew's reaction lands on the undercarriage, and with the bucket
+            # bearing on the ground the house cannot turn in the world, so the
+            # whole 25 kN.m goes into turning the tracks. Released, their soft
+            # slip curve let it: 22 degrees of track yaw from a slew with the
+            # boom held down. Real travel brakes are not released by the slew,
+            # so the playable machine holds them while it turns. The field
+            # trials keep the calibrated release.
+            var slewing: bool = slew_holds_brakes and absf(slew_command_rads) > 0.01
+            var braked: bool = absf(requested) < 0.02 and (not working_hydraulics or standing_on_rear or slewing)
+            # A brake is not a dashpot. Asked only for the force that cancels
+            # this tick's slip, a locked track gave way at a steady crawl under
+            # any steady load: a slew's 25 kN.m, reacted by a bucket on the
+            # ground, turned it 7-10 degrees though four locked patches can
+            # hold some 40 kN.m. Standing friction holds with no slip at all
+            # until the grip is used up, so each braked patch is held to the
+            # spot where it stopped, and only slides (dragging that spot
+            # along) once the hold would need more than its grip.
+            var anchor_key := Vector2i(index, int(signf(local.z)))
+            var anchor_f := 0.0
+            var anchor_r := 0.0
+            var here: Vector3 = undercarriage.to_global(local)
+            var frame := Engine.get_physics_frames()
+            if braked and brake_anchors:
+                var held: Array = brake_anchor.get(anchor_key, [here, frame])
+                if int(held[1]) < frame - 1:
+                    held = [here, frame]
+                var off: Vector3 = here - Vector3(held[0])
+                anchor_f = -off.dot(forward) * BRAKE_ANCHOR_N_PER_M * rear_gain
+                anchor_r = -off.dot(right) * BRAKE_ANCHOR_N_PER_M * rear_gain
+                brake_anchor[anchor_key] = [held[0], frame]
+            else:
+                brake_anchor.erase(anchor_key)
             var drive_n: float
             if braked:
                 # A locked track standing alone holds to its grip, not to the
@@ -727,7 +770,7 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
                 # both sides while a slew yawed the machine at 1.7 rad/s.
                 var brake_cap: float = per_patch_mu_n if standing_on_rear else TRACK_BRAKE_N
                 drive_n = clampf(slip * patch_mass * float(
-                    Engine.physics_ticks_per_second) * rear_gain,
+                    Engine.physics_ticks_per_second) * rear_gain + anchor_f,
                     -maxf(brake_cap, TRACK_BRAKE_N), maxf(brake_cap, TRACK_BRAKE_N))
                 drive_n = clampf(drive_n, -per_patch_mu_n, per_patch_mu_n)
             else:
@@ -755,12 +798,23 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             # its grip resists sliding sideways. The reduced fraction is
             # what lets a machine on four patches neutral-turn.
             var lateral_budget := per_patch_mu_n * (1.0 if (braked and standing_on_rear) else LATERAL_GRIP_FRACTION)
-            var lateral_n := -clampf(maxf(absf(arrest_n),
-                absf(lateral_mps) * TRACK_LATERAL_SKID_N_PER_MPS),
-                0.0, lateral_budget) * signf(lateral_mps)
+            var lateral_n := clampf(-maxf(absf(arrest_n),
+                absf(lateral_mps) * TRACK_LATERAL_SKID_N_PER_MPS) * signf(lateral_mps)
+                + anchor_r, -lateral_budget, lateral_budget)
             var combined := Vector2(drive_n, lateral_n)
             if combined.length() > per_patch_mu_n:
                 combined *= per_patch_mu_n / combined.length()
+            # Past its grip the patch slides: its anchor is dragged to where
+            # the hold it can give no longer pulls it further.
+            if brake_anchor.has(anchor_key):
+                var long_cap: float = minf(maxf(per_patch_mu_n if standing_on_rear else TRACK_BRAKE_N,
+                    TRACK_BRAKE_N), per_patch_mu_n)
+                var stiff: float = BRAKE_ANCHOR_N_PER_M * rear_gain
+                var held_at: Vector3 = brake_anchor[anchor_key][0]
+                var off: Vector3 = here - held_at
+                var off_f := clampf(off.dot(forward), -long_cap / stiff, long_cap / stiff)
+                var off_r := clampf(off.dot(right), -lateral_budget / stiff, lateral_budget / stiff)
+                brake_anchor[anchor_key] = [here - forward * off_f - right * off_r, frame]
             var patch_force: Vector3 = forward * combined.x + right * combined.y
             undercarriage.apply_force(patch_force, arm)
             last_track_force_world += patch_force

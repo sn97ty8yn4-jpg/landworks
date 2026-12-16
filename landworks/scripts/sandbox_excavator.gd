@@ -9,6 +9,8 @@ const TRAM_MAX_MPS := 1.39
 const BUCKET_LIFT_EYE := Vector3(0.0, 0.22, -0.30)
 
 var operated := false
+# Whether the slew lever was held last tick; see the release in _physics_process.
+var _slew_was_held := false
 # Which international control pattern the levers follow. ISO, the default,
 # puts the arm on the left lever and the boom on the right; SAE is the other
 # way round. Real machines carry a valve to swap them, so this is a setting
@@ -160,6 +162,30 @@ func pad_value(action: String) -> float:
 const STOP_EASE_RAD := 0.12
 const STOP_EASE_FLOOR := 0.10
 
+# Whether the boom lever was held last tick; see _release_boom.
+var _boom_was_held := false
+
+# Let go, a spool closes and the cylinder stops where it is. The boom target
+# is held within LEAD_RAD of the boom while the lever moves it, but a boom
+# stalled against the ground keeps that lead, and after release the motor
+# went on pressing toward it: boom-down held with the bucket on the ground
+# left the target 0.37 rad below the boom, and once the lever was let go
+# the boom drove down to it and lifted the front, turning the machine on its
+# rear patches. Taken once, on letting go of the LEVER, so a standing target
+# is never dragged by a sagging joint (see _advance_target), and scripted
+# callers of _advance_target are untouched.
+#
+# The boom only. Stick and bucket stalled in a cut finish their stroke once
+# they work free, as they always have; that fills the bucket, and
+# playable_dig_regression's load (0.19 m3, gate 0.15) depends on it. Stopping
+# them too left 0.10 m3.
+func _release_boom(boom_cmd: float) -> void:
+    var held := absf(boom_cmd) > 0.0
+    if _boom_was_held and not held:
+        var band := joint_limits("boom")
+        target_angles["boom"] = clampf(_joint_angle("boom"), band.x, band.y)
+    _boom_was_held = held
+
 func _advance_target(id: String, step: float) -> void:
     var band := joint_limits(id)
     if absf(step) > 0.0:
@@ -264,6 +290,8 @@ func toggle_hook(candidates: Array[RigidBody3D]) -> String:
 func _ready() -> void:
     # Deliberately do NOT call the timed laboratory _ready(). It creates CSV
     # files and auto-quits; this remains a continuous player-operated machine.
+    slew_holds_brakes = true
+    brake_anchors = true
     # The free 1500 kg crate is a genuine collided, movable test object.
     case_name = "push_1500"
     initial_payload_mass = 1500.0
@@ -543,6 +571,7 @@ func _physics_process(delta: float) -> void:
     # the levers could ask for angles that did not physically exist.
     # Move the lever targets ahead quickly enough to use the playable motor
     # speed limits. The lead cap and hydraulic flow sharing remain in force.
+    _release_boom(boom_cmd)
     _advance_target("boom", boom_cmd * delta * 1.20)
     _advance_target("stick", stick_cmd * delta * 1.40)
     # Negated: curl is the NEGATIVE direction at this joint, while every
@@ -577,6 +606,23 @@ func _physics_process(delta: float) -> void:
     if absf(lead) > SLEW_MAX_LEAD:
         slew_target_rad = wrapf(
             _relative_slew_rad() + signf(lead) * SLEW_MAX_LEAD, -PI, PI)
+    # Let go, the house stops where it can, rather than chasing a target the
+    # held lever had run up to SLEW_MAX_LEAD (20 degrees) ahead of it. With
+    # the bucket planted the house cannot move, so that chase turned the
+    # tracks instead: 37 degrees of track yaw where 22 had been commanded.
+    # Set once, on letting go, to the point the slew ramp can stop at.
+    var slew_held := absf(slew_cmd) > 0.05
+    # The motor's speed command is cut to what the house is really doing,
+    # too. Stalled against a planted bucket it was still asking 0.45 rad/s,
+    # and ramping that down took over a second of full slew torque, all of it
+    # into the tracks. (The motor turns the house the opposite way to its
+    # command's sign, as in _control_slew.)
+    if _slew_was_held and not slew_held:
+        var rate: float = absf((upper.angular_velocity - undercarriage.angular_velocity).dot(Vector3.UP))
+        slew_command_rads = signf(slew_command_rads) * minf(absf(slew_command_rads), rate)
+        slew_target_rad = wrapf(_relative_slew_rad()
+            - signf(slew_command_rads) * rate * rate / (2.0 * SLEW_ACCEL_RADS2), -PI, PI)
+    _slew_was_held = slew_held
     total_slew_command_deg = rad_to_deg(slew_target_rad)
     _control_slew(slew_target_rad)
     # Tramming. Full lever was 0.70 m/s (2.5 km/h), slower than the real
