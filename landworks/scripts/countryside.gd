@@ -34,7 +34,15 @@ const SEED := 4417
 const FENCE_X := [48.0, 105.0, 153.0, 201.0]
 const FENCE_Z_SOUTH := [52.5, 96.5, 140.5, 184.5]
 const FENCE_Z_NORTH := [-72.0, -116.0, -160.0, -204.0]
-const GATE_HALF_M := 4.5
+# Half a gateway: two 3.6 m gates meeting in the middle close it.
+const GATE_HALF_M := 3.6
+# A gate a machine can reach opens as one comes this close to it, takes
+# GATE_SWING_S to swing, and shuts GATE_HOLD_S after the last has gone.
+const GATE_REACH_M := 12.0
+const GATE_SWING_S := 1.2
+const GATE_HOLD_S := 3.0
+# What a beast may not walk through is kept as lines on the ground, in cells.
+const BARRIER_CELL_M := 10.0
 const WATER = preload("res://landworks/scripts/water.gd")
 const MODELS = preload("res://landworks/scripts/model_library.gd")
 const GROUND_TEX = preload("res://landworks/scripts/ground_textures.gd")
@@ -67,6 +75,15 @@ var _fence_parts: Array = []
 var _posts: Array = []
 var _bays: Array = []
 var _gates: Array = []
+# Every fence and shut gate as a line on the ground [a, b], which cattle do
+# not cross (see fence_hit), indexed by BARRIER_CELL_M cell.
+var barriers: Array = []
+var _barrier_cells := {}
+# The gates that swing (one entry a leaf; see _swing_gates), the machines
+# that open them, and where the cattle are, so no gate shuts on one.
+var swinging: Array = []
+var machines: Array = []
+var crowd: Array = []
 # Wire fence pieces [from, to] at the ground, and the strainer posts that end
 # each unbroken stretch of them [base, direction the brace leans].
 var _spans: Array = []
@@ -76,7 +93,8 @@ var _trees := {"gum": [], "gum_far": [], "shrub": [], "jacaranda": [], "reeds": 
 var _rocks: Array = []
 var _painted: Shader
 var stats := {"buildings": 0, "fence_m": 0.0, "solid_fence_m": 0.0,
-	"fence_parts": 0, "trees": 0, "solid_trees": 0, "rocks": 0, "colliders": 0}
+	"fence_parts": 0, "trees": 0, "solid_trees": 0, "rocks": 0, "colliders": 0,
+	"gateways": 0, "gates": 0, "swinging_gates": 0}
 
 # Where the earthworks node sits. Its grid and its landform are in its own
 # frame; everything here is in the world's. Read from the node when built.
@@ -943,26 +961,126 @@ func set_flood(flood: float) -> void:
 
 # ------------------------------------------------------------------- fences
 
-# Every paddock boundary, as fence runs between gateways. A run inside the
-# world is post-and-rail and solid; out in the ring it is post-and-wire on
-# star pickets, drawn only, to FENCE_REACH_M.
+# Every paddock boundary. Each fence line runs between the lines that cross
+# it, and each stretch between two crossings has a gateway in its middle -
+# a gap of 2 * GATE_HALF_M closed by a pair of gates - so every paddock has a
+# way in. Where a lane crosses a line the line stops at the lane's own
+# fences, which carry on across. Inside the world it is post-and-rail and
+# solid; out in the ring post-and-wire on star pickets, drawn only, to
+# FENCE_REACH_M.
+#
+# The yard's side fences (x = +/-48) stop at the paddock line at z = 52.5:
+# the strip between the yard and the world's south edge is one paddock.
+const YARD_GATE_Z := 15.0
+
 func _fences() -> void:
-	var runs: Array = []
 	var far := FENCE_REACH_M
-	for side in [-1.0, 1.0]:
-		for k in range(FENCE_X.size()):
-			var x: float = side * FENCE_X[k]
-			runs.append([Vector2(x, -far), Vector2(x, 15.0 - GATE_HALF_M)])
-			runs.append([Vector2(x, 15.0 + GATE_HALF_M), Vector2(x, far + 20.0)])
-	for z in FENCE_Z_SOUTH + FENCE_Z_NORTH:
-		runs.append([Vector2(-far, z), Vector2(-GATE_HALF_M - 1.5, z)])
-		runs.append([Vector2(GATE_HALF_M + 1.5, z), Vector2(far, z)])
-	for run in runs:
-		_fence_run(run[0], run[1])
-	# Steel gates, swung open into the paddocks.
-	for side in [-1.0, 1.0]:
-		_gate(Vector2(side * (GATE_HALF_M + 1.5), FENCE_Z_SOUTH[0]), Vector2(0, 1))
-		_gate(Vector2(side * FENCE_X[0], 15.0 - GATE_HALF_M), Vector2(side, 0))
+	var lo := grid_min() + Vector2(EDGE_INSET_M, EDGE_INSET_M)
+	var hi := grid_max() - Vector2(EDGE_INSET_M, EDGE_INSET_M)
+	var z_lines := _z_lines()
+	var x_lines := _x_lines()
+	for x: float in x_lines:
+		if absf(x) < hi.x:
+			# The yard's side: north of the world, along the yard (one
+			# gateway, on the yard's gate line), and south of the world.
+			_paddock_line(true, x, 20.0 - far, lo.y, z_lines)
+			_paddock_line(true, x, lo.y, FENCE_Z_SOUTH[0], [], [YARD_GATE_Z])
+			_paddock_line(true, x, hi.y, 20.0 + far, z_lines)
+		else:
+			_paddock_line(true, x, 20.0 - far, 20.0 + far, z_lines)
+	for z: float in z_lines:
+		var cross: Array = x_lines.duplicate()
+		if z > lo.y and z < hi.y:
+			# Meets the world's own edge fence.
+			cross.append_array([lo.x, hi.x])
+		_paddock_line(false, z, -far, far, cross)
+
+static func _x_lines() -> Array:
+	var out: Array = []
+	for x: float in FENCE_X:
+		if x < FENCE_REACH_M:
+			out.append_array([-x, x])
+	out.sort()
+	return out
+
+static func _z_lines() -> Array:
+	var out: Array = []
+	for z: float in FENCE_Z_NORTH + FENCE_Z_SOUTH:
+		if absf(z - 20.0) < FENCE_REACH_M:
+			out.append(z)
+	out.sort()
+	return out
+
+# One fence line: x = `at` from z = c0 to c1 if `vertical`, else z = `at`
+# from x = c0 to c1. `crossings` are where other lines meet it; `gate_at`,
+# if given, are its gateways instead of one in each stretch.
+func _paddock_line(vertical: bool, at: float, c0: float, c1: float, crossings: Array, gate_at: Array = []) -> void:
+	var along := Vector2(0, 1) if vertical else Vector2(1, 0)
+	var base := Vector2(at, 0.0) if vertical else Vector2(0.0, at)
+	# Where lanes cross it.
+	var cuts: Array = []
+	for lane in lanes:
+		var start: Vector2 = lane[0]
+		var dir: Vector2 = lane[1]
+		if absf(dir.dot(along)) > 0.5:
+			continue
+		var c := start.dot(along)
+		var s := (base + along * c - start).dot(dir)
+		if s > -EDGE_INSET_M and s < float(lane[2]) - EDGE_INSET_M and c > c0 and c < c1:
+			cuts.append([c - LANE_HALF_M, c + LANE_HALF_M])
+	# Its gateways.
+	var breaks: Array = [c0, c1]
+	for c: float in crossings:
+		if c > c0 + 0.5 and c < c1 - 0.5:
+			breaks.append(c)
+	breaks.sort()
+	var wanted: Array = gate_at.duplicate()
+	if wanted.is_empty():
+		for k in breaks.size() - 1:
+			if float(breaks[k + 1]) - float(breaks[k]) > GATE_HALF_M * 2.0 + 4.0:
+				wanted.append((float(breaks[k]) + float(breaks[k + 1])) * 0.5)
+	var gateways: Array = []
+	for c: float in wanted:
+		# One asked for is where it is asked for (the yard's gates).
+		var fits := not gate_at.is_empty() or _gate_fits(base + along * c)
+		for cut in cuts:
+			if c + GATE_HALF_M + 1.0 > float(cut[0]) and c - GATE_HALF_M - 1.0 < float(cut[1]):
+				fits = false
+		if fits:
+			gateways.append(c)
+			cuts.append([c - GATE_HALF_M, c + GATE_HALF_M])
+	# The fence: the line less the lanes and the gateways.
+	cuts.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	var from := c0
+	for cut in cuts:
+		if float(cut[0]) > from + 0.05:
+			_fence_run(base + along * from, base + along * float(cut[0]))
+		from = maxf(from, float(cut[1]))
+	if c1 > from + 0.05:
+		_fence_run(base + along * from, base + along * c1)
+	# The gates open away from the yard.
+	var into := Vector2(signf(at), 0.0) if vertical else Vector2(0.0, signf(at))
+	for c: float in gateways:
+		var centre := base + along * c
+		var inside := in_grid(centre.x, centre.y)
+		_gateway(centre, along, GATE_HALF_M, into, inside, inside)
+
+# Somewhere a gateway can go: on fenced ground, not in a building, the creek,
+# the river or the working yard.
+func _gate_fits(at: Vector2) -> bool:
+	if maxf(absf(at.x), absf(at.y - 20.0)) > FENCE_REACH_M - GATE_HALF_M:
+		return false
+	if in_grid(at.x, at.y) and rise(at.x, at.y) <= 0.0:
+		return false
+	if river_distance(at.x, at.y) < 14.0 + GATE_HALF_M or creek_clearance(at.x, at.y) < GATE_HALF_M + 2.0:
+		return false
+	return _clear_of_buildings(at, GATE_HALF_M + 1.0)
+
+func _clear_of_buildings(at: Vector2, margin: float) -> bool:
+	for spot in keep_clear:
+		if spot.size() == 2 and at.distance_to(spot[0]) < float(spot[1]) + margin:
+			return false
+	return true
 
 func _fence_run(a: Vector2, b: Vector2) -> void:
 	var dir := (b - a).normalized()
@@ -973,22 +1091,29 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 	# An unbroken stretch of wire fence starts and ends on a strainer.
 	var open := false
 	var last_end := Vector2.ZERO
-	while t < length:
+	while t < length - 0.01:
 		var t1 := minf(t + piece, length)
 		var p0 := a + dir * t
 		var p1 := a + dir * t1
 		var mid := (p0 + p1) * 0.5
 		t = t1
 		count += 1
-		# Not across the world's working yard, nor through a building, nor
-		# into the river, nor past the reach of the fenced country.
-		var skip := (in_grid(mid.x, mid.y) and rise(mid.x, mid.y) <= 0.0) \
-			or not _cleared(mid.x, mid.y, 1.0) or river_distance(mid.x, mid.y) < 14.0 \
-			or maxf(absf(mid.x), absf(mid.y - 20.0)) > FENCE_REACH_M
+		# Not past the reach of the fenced country. Where it meets a
+		# building, the creek or the river nothing is drawn, but cattle still
+		# may not pass. (No paddock line crosses the working yard; the flat
+		# apron along the world's edge is fenced like the rest.)
+		var beyond := maxf(absf(mid.x), absf(mid.y - 20.0)) > FENCE_REACH_M
+		var creek := creek_clearance(mid.x, mid.y) < 2.0
+		var skip := beyond or creek or not _clear_of_buildings(mid, 1.0) \
+			or river_distance(mid.x, mid.y) < 14.0
+		if not beyond:
+			_add_barrier(p0, p1)
 		var inside := in_grid(p0.x, p0.y) and in_grid(p1.x, p1.y)
 		if open and (skip or inside):
 			_strainers.append([Vector3(last_end.x, ground(last_end.x, last_end.y), last_end.y), -dir])
 			open = false
+		if creek and not beyond:
+			_floodgate(p0, p1)
 		if skip:
 			continue
 		if inside:
@@ -1005,6 +1130,62 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 	if open:
 		_strainers.append([Vector3(last_end.x, ground(last_end.x, last_end.y), last_end.y), -dir])
 
+# Where a fence crosses the creek: two wires slung across from bank to bank,
+# high enough for the water to run under. Drawn only: a machine fording the
+# creek drives through, but it holds cattle.
+func _floodgate(p0: Vector2, p1: Vector2) -> void:
+	var top := maxf(ground(p0.x, p0.y), ground(p1.x, p1.y))
+	for y in [0.7, 1.05]:
+		_part(Vector3(p0.x, top + y, p0.y), Vector3(p1.x, top + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"), "flood")
+
+# --- what cattle cannot cross ---
+
+func _add_barrier(a: Vector2, b: Vector2) -> void:
+	var index := barriers.size()
+	barriers.append([a, b])
+	var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE
+	var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE
+	for cx in range(floori(lo.x / BARRIER_CELL_M), floori(hi.x / BARRIER_CELL_M) + 1):
+		for cz in range(floori(lo.y / BARRIER_CELL_M), floori(hi.y / BARRIER_CELL_M) + 1):
+			var key := Vector2i(cx, cz)
+			if not _barrier_cells.has(key):
+				_barrier_cells[key] = PackedInt32Array()
+			_barrier_cells[key].append(index)
+
+# Whether a beast `radius` wide stepping from `from` to `to` walks into a
+# fence or a gate (as it stands now): the way along whatever it met, or
+# Vector2.ZERO if the way is clear. It may always step further from a fence
+# it is already too close to, so nothing is ever caught in one.
+func fence_hit(from: Vector2, to: Vector2, radius: float) -> Vector2:
+	var reach := Vector2.ONE * (radius + 0.1)
+	var lo := Vector2(minf(from.x, to.x), minf(from.y, to.y)) - reach
+	var hi := Vector2(maxf(from.x, to.x), maxf(from.y, to.y)) + reach
+	for cx in range(floori(lo.x / BARRIER_CELL_M), floori(hi.x / BARRIER_CELL_M) + 1):
+		for cz in range(floori(lo.y / BARRIER_CELL_M), floori(hi.y / BARRIER_CELL_M) + 1):
+			var cell: PackedInt32Array = _barrier_cells.get(Vector2i(cx, cz), PackedInt32Array())
+			for index in cell:
+				var line: Array = barriers[index]
+				if _crosses(from, to, line[0], line[1], radius):
+					return (Vector2(line[1]) - Vector2(line[0])).normalized()
+	for leaf in swinging:
+		var hinge: Vector2 = leaf["hinge"]
+		if hinge.distance_to(to) > float(leaf["length"]) + radius + 1.5:
+			continue
+		var tip := hinge + _leaf_dir(leaf) * float(leaf["length"])
+		if _crosses(from, to, hinge, tip, radius):
+			return (tip - hinge).normalized()
+	return Vector2.ZERO
+
+static func _crosses(from: Vector2, to: Vector2, a: Vector2, b: Vector2, radius: float) -> bool:
+	var end_gap := _to_line(to, a, b)
+	if end_gap < radius and end_gap < _to_line(from, a, b) - 0.0001:
+		return true
+	return Geometry2D.segment_intersects_segment(from, to, a, b) != null
+
+static func _to_line(p: Vector2, a: Vector2, b: Vector2) -> float:
+	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+
+# --- the parts ---
 
 # One part of a fence: a box between two points, or standing at one.
 func _part(from: Vector3, to: Vector3, section: Vector2, colour: Color, tag := "rail") -> void:
@@ -1059,27 +1240,169 @@ func _wire_piece(p0: Vector2, p1: Vector2, strainer: bool) -> void:
 			_part(Vector3(p0.x, g0 + y, p0.y), Vector3(p1.x, g1 + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"), "wire")
 	stats["fence_m"] += p0.distance_to(p1)
 
-# A five-bar galvanised gate, hung on a post at `hinge` and swung open along
-# `toward`.
-func _gate(hinge: Vector2, toward: Vector2, anywhere := false) -> void:
+# --- gates ---
+
+# A gateway: a gap 2 * `half` wide centred on `centre` in a fence running
+# along `along`, closed by two gates hung on posts at its sides that meet in
+# the middle and open into the side `into`. One that `swings` opens as a
+# machine comes up to it and shuts behind it; the rest stay shut. `solid`
+# gives a shut gate a collider, as the rails beside it have.
+func _gateway(centre: Vector2, along: Vector2, half: float, into: Vector2, swings: bool, solid_too: bool) -> void:
+	for side: float in [-1.0, 1.0]:
+		_gate(centre + along * side * half, -along * side, into, half, centre, swings, solid_too)
+	if swings:
+		# The pair work together: neither shuts on a beast in the other's way.
+		swinging[-1]["pair"] = swinging[-2]
+		swinging[-2]["pair"] = swinging[-1]
+	stats["gateways"] += 1
+
+# A five-bar galvanised gate `length` long, hung at `hinge`, lying along
+# `shut` when shut and along `open` when open.
+func _gate(hinge: Vector2, shut: Vector2, open: Vector2, length: float, centre: Vector2,
+		swings := false, solid_too := false) -> void:
 	var g := ground(hinge.x, hinge.y)
-	var tip := hinge + toward * 3.6
-	var gt := ground(tip.x, tip.y)
 	_post(hinge, 1.4, 0.2, _timber(), "gatepost")
-	_gates.append([Vector3(hinge.x, g, hinge.y), toward])
+	stats["gates"] += 1
+	if swings:
+		_swing_gate(hinge, g, shut, open, length, centre)
+		return
+	_gates.append([Vector3(hinge.x, g, hinge.y), shut, length])
+	_add_barrier(hinge, hinge + shut * length)
+	var tip := hinge + shut * length
+	var gt := ground(tip.x, tip.y)
 	var steel := Color("#b4babb")
 	for k in range(5):
 		var y := 0.25 + k * 0.22
 		_part(Vector3(hinge.x, g + y, hinge.y), Vector3(tip.x, gt + y, tip.y), Vector2(0.04, 0.04), steel, "gate")
-	for end in [0.05, 3.55]:
-		var p: Vector2 = hinge + toward * float(end)
+	for end in [0.05, length - 0.05]:
+		var p: Vector2 = hinge + shut * float(end)
 		var gp := ground(p.x, p.y)
 		_part(Vector3(p.x, gp + 0.2, p.y), Vector3(p.x, gp + 1.18, p.y), Vector2(0.05, 0.05), steel, "gate")
 	_part(Vector3(hinge.x, g + 0.25, hinge.y), Vector3(tip.x, gt + 1.13, tip.y), Vector2(0.035, 0.035), steel, "gate")
-	var mid := (hinge + tip) * 0.5
-	var forward := Vector3(toward.x, 0, toward.y)
-	_solid_box(Vector3(0.12, 1.3, 3.6), Transform3D(Basis.looking_at(forward, Vector3.UP),
-		Vector3(mid.x, (g + gt) * 0.5 + 0.65, mid.y)), anywhere)
+	if solid_too:
+		var mid := (hinge + tip) * 0.5
+		_solid_box(Vector3(0.12, 1.3, length), Transform3D(Basis.looking_at(Vector3(shut.x, 0, shut.y), Vector3.UP),
+			Vector3(mid.x, (g + gt) * 0.5 + 0.65, mid.y)), true)
+
+# A gate that swings: drawn as a node of its own turning on its hinge, with
+# a collider that stands where the gate is when it is shut or open and is
+# out of the way while it moves, so a swinging gate never knocks a machine.
+func _swing_gate(hinge: Vector2, g: float, shut: Vector2, open: Vector2, length: float, centre: Vector2) -> void:
+	var leaf := {"hinge": hinge, "shut": shut, "open": open, "length": length, "centre": centre,
+		"amount": 0.0, "held": 0.0}
+	var node := Node3D.new()
+	node.name = "Gate%d" % swinging.size()
+	node.position = Vector3(hinge.x, g, hinge.y)
+	add_child(node)
+	var models := MODELS.variants("gate")
+	var model: Node3D = MODELS.instance(models[0]) if not models.is_empty() else null
+	if model != null:
+		var model_m := float(MODELS.settings("gate").get("length_m", 3.6))
+		model.transform = Transform3D(Basis.from_scale(Vector3(length / model_m, 1.0, 1.0)), Vector3.ZERO)
+		node.add_child(model)
+	else:
+		var steel := _mat(Color("#b4babb"), false, 0.0)
+		for k in range(5):
+			_leaf_bar(node, Vector3(length * 0.5, 0.25 + k * 0.22, 0), Vector3(length, 0.04, 0.04), steel)
+		for end in [0.05, length - 0.05]:
+			_leaf_bar(node, Vector3(float(end), 0.69, 0), Vector3(0.05, 0.98, 0.05), steel)
+	leaf["node"] = node
+	var body := StaticBody3D.new()
+	body.name = "GateLeaf"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var box := BoxShape3D.new()
+	box.size = Vector3(length, 1.3, 0.12)
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	shape.position = Vector3(length * 0.5, 0.0, 0.0)
+	body.add_child(shape)
+	solid.add_child(body)
+	leaf["body"] = body
+	leaf["shape"] = shape
+	leaf["ground"] = g
+	stats["colliders"] += 1
+	stats["swinging_gates"] += 1
+	swinging.append(leaf)
+	_pose_leaf(leaf)
+
+func _leaf_bar(node: Node3D, at: Vector3, size: Vector3, material: Material) -> void:
+	var bar := MeshInstance3D.new()
+	bar.mesh = _unit_box
+	bar.material_override = material
+	bar.position = at
+	bar.scale = size
+	node.add_child(bar)
+
+# Which way a leaf lies now, from shut (0) to open (1), turning the short way.
+static func _leaf_dir(leaf: Dictionary) -> Vector2:
+	var shut: Vector2 = leaf["shut"]
+	return shut.rotated(shut.angle_to(leaf["open"]) * float(leaf["amount"]))
+
+func _pose_leaf(leaf: Dictionary) -> void:
+	var dir := _leaf_dir(leaf)
+	var turn := Basis(Vector3.UP, atan2(-dir.y, dir.x))
+	var hinge: Vector2 = leaf["hinge"]
+	(leaf["node"] as Node3D).basis = turn
+	var amount: float = leaf["amount"]
+	var settled := amount <= 0.0 or amount >= 1.0
+	var shape: CollisionShape3D = leaf["shape"]
+	shape.disabled = not settled
+	if settled:
+		(leaf["body"] as StaticBody3D).transform = Transform3D(turn, Vector3(hinge.x, float(leaf["ground"]) + 0.65, hinge.y))
+
+# Open for a machine coming up; shut behind it once it has gone and no beast
+# stands where the gate would swing.
+func _physics_process(delta: float) -> void:
+	if swinging.is_empty():
+		return
+	var near: Array[Vector2] = []
+	for body in machines:
+		if is_instance_valid(body) and body is Node3D:
+			var at: Vector3 = (body as Node3D).global_position
+			near.append(Vector2(at.x, at.z))
+	for leaf in swinging:
+		var centre: Vector2 = leaf["centre"]
+		var wanted := false
+		for at in near:
+			if at.distance_to(centre) < GATE_REACH_M:
+				wanted = true
+				break
+		var amount: float = leaf["amount"]
+		var was := amount
+		if wanted:
+			leaf["held"] = GATE_HOLD_S
+			amount = minf(amount + delta / GATE_SWING_S, 1.0)
+		else:
+			leaf["held"] = float(leaf["held"]) - delta
+			if float(leaf["held"]) <= 0.0 and amount > 0.0 and not _in_the_swing(leaf):
+				amount = maxf(amount - delta / (GATE_SWING_S * 1.5), 0.0)
+		if amount != was:
+			leaf["amount"] = amount
+			_pose_leaf(leaf)
+
+func _in_the_swing(leaf: Dictionary) -> bool:
+	var hinges: Array[Vector2] = [leaf["hinge"]]
+	if leaf.has("pair"):
+		hinges.append(leaf["pair"]["hinge"])
+	var reach := float(leaf["length"]) + 0.9
+	for at in crowd:
+		for hinge in hinges:
+			if hinge.distance_to(at) < reach:
+				return true
+	return false
+
+# For tests and the HUD: how far open a gateway's gates stand (0 shut, 1
+# open) nearest a point, or -1 if no swinging gate is within 8 m.
+func gate_open_near(at: Vector2) -> float:
+	var best := -1.0
+	var closest := 8.0
+	for leaf in swinging:
+		var d := at.distance_to(leaf["centre"])
+		if d < closest:
+			closest = d
+			best = float(leaf["amount"])
+	return best
 
 # ------------------------------------------------------------- the world's edge
 
@@ -1111,7 +1434,7 @@ func _plan_lanes() -> void:
 		lanes.append([start, dir, length])
 		var t := 0.0
 		while t <= length + 2.0:
-			keep_clear.append([start + dir * t, LANE_HALF_M + 1.5])
+			keep_clear.append([start + dir * t, LANE_HALF_M + 1.5, "lane"])
 			t += 4.0
 
 func on_lane(x: float, z: float, margin := 0.0) -> bool:
@@ -1152,7 +1475,14 @@ func _edge_fence() -> void:
 					t1 = gap + LANE_HALF_M
 			if not skip and t1 - t > 0.3:
 				_rail_piece(a + dir * t, a + dir * t1)
+				_add_barrier(a + dir * t, a + dir * t1)
 			t = t1
+	# Each gateway is shut by a pair of gates that swing open, into the
+	# world, as a machine comes up to go out.
+	for lane in lanes:
+		var start: Vector2 = lane[0]
+		var dir: Vector2 = lane[1]
+		_gateway(start - dir * EDGE_INSET_M, Vector2(-dir.y, dir.x), LANE_HALF_M, -dir, true, true)
 	for lane in lanes:
 		_lane(lane)
 	stats["lanes"] = lanes.size()
@@ -1205,16 +1535,45 @@ func _lane(lane: Array) -> void:
 	track.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	track.material_override = gravel_material()
 	add_child(track)
-	# Fenced both sides; gates open at the world's edge, shut at the end.
+	# Fenced both sides, from the world's edge to a shut gateway at the end.
+	# The paddock fences it crosses stop at its fences (_paddock_line); the
+	# paddocks either side open onto it through a gateway in each stretch
+	# between them. Those stay shut: past them is painted country.
+	var breaks: Array = [-EDGE_INSET_M, length - EDGE_INSET_M]
+	for crossing in _lane_crossings(lane):
+		breaks.append(crossing)
+	breaks.sort()
+	var gateways: Array = []
+	for k in breaks.size() - 1:
+		if float(breaks[k + 1]) - float(breaks[k]) > GATE_HALF_M * 2.0 + 4.0:
+			gateways.append((float(breaks[k]) + float(breaks[k + 1])) * 0.5)
 	for side: float in [-1.0, 1.0]:
-		var from := start + dir * EDGE_INSET_M * -1.0 + across * side * LANE_HALF_M
-		var d := 0.0
-		while d < length - 0.01:
-			var d1 := minf(d + 3.0, length)
-			_rail_piece(from + dir * d, from + dir * d1, true)
-			d = d1
-		_gate(start - dir * EDGE_INSET_M + across * side * (LANE_HALF_M - 0.25), dir, true)
-		_gate(start + dir * (length - EDGE_INSET_M) + across * side * LANE_HALF_M, -across * side, true)
+		var from := start + across * side * LANE_HALF_M
+		var d := -EDGE_INSET_M
+		for m: float in gateways + [INF]:
+			var stop := minf(m - GATE_HALF_M, length - EDGE_INSET_M)
+			while d < stop - 0.01:
+				var d1 := minf(d + 3.0, stop)
+				_rail_piece(from + dir * d, from + dir * d1, true)
+				_add_barrier(from + dir * d, from + dir * d1)
+				d = d1
+			if m != INF:
+				_gateway(from + dir * m, dir, GATE_HALF_M, across * side, false, true)
+				d = m + GATE_HALF_M
+	_gateway(start + dir * (length - EDGE_INSET_M), across, LANE_HALF_M, dir, false, true)
+
+# Where the paddock fence lines cross a lane, as distances along it.
+func _lane_crossings(lane: Array) -> Array:
+	var start: Vector2 = lane[0]
+	var dir: Vector2 = lane[1]
+	var length: float = lane[2]
+	var out: Array = []
+	var lines: Array = _x_lines() if absf(dir.x) > 0.5 else _z_lines()
+	for c: float in lines:
+		var s := (c - (start.x if absf(dir.x) > 0.5 else start.y)) * (dir.x if absf(dir.x) > 0.5 else dir.y)
+		if s > -EDGE_INSET_M and s < length - EDGE_INSET_M:
+			out.append(s)
+	return out
 
 # The pack's clay-gravel tile (assets/ground), repeating every 2 m on the
 # world's own coordinates with mirrored repeats so no seam shows. Faded by
@@ -1729,9 +2088,11 @@ func _commit_instances() -> void:
 		# Hinge line at the model's origin, swinging along its +X.
 		replaced.append("gate")
 		var placements: Array = []
+		var model_m := float(MODELS.settings("gate").get("length_m", 3.6))
 		for gate in _gates:
 			var dir: Vector2 = gate[1]
-			placements.append(Transform3D(Basis(Vector3.UP, atan2(-dir.y, dir.x)), gate[0]))
+			placements.append(Transform3D(Basis(Vector3.UP, atan2(-dir.y, dir.x))
+				* Basis.from_scale(Vector3(float(gate[2]) / model_m, 1.0, 1.0)), gate[0]))
 		MODELS.multimesh(self, "Gates", gate_model[0], Transform3D.IDENTITY, placements)
 	if not replaced.is_empty():
 		var kept: Array = []

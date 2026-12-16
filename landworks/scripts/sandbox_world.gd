@@ -1007,6 +1007,9 @@ func _build_animals() -> void:
         animals.watch.append(tipper)
     animals.weather = weather
     add_child(animals)
+    # The same machines open the countryside's gates as they come up.
+    if countryside != null:
+        countryside.machines = animals.watch
 
 func _build_rear_blade() -> void:
     rear_blade = REAR_BLADE.new()

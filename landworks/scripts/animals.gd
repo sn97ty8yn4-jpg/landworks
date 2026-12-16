@@ -1,9 +1,13 @@
 # Cattle and kangaroos in the paddocks.
 #
-# Cattle keep to their paddock and to each other: they graze head down,
-# drift a few metres, walk down to the creek to drink and stand in the
-# shallows, bunch up and turn their tails to the rain, and amble off - or
-# trot, if it comes on quickly - from a machine that comes too close.
+# Cattle keep to their paddock and to each other. A herd grazes a patch
+# together, head down, drifting, none far from the rest; then the lead cow
+# walks off to fresh grass and the others string out behind her, each
+# following the one ahead; they go down to the creek to drink together and
+# stand along the shallows, bunch up and turn their tails to the rain, and
+# amble off - or trot, if it comes on quickly - from a machine that comes
+# too close. They cannot walk through a fence or a shut gate
+# (countryside.fence_hit): they turn along it instead.
 # Eastern greys sit up and watch, graze on all fours, and when a machine
 # gets near they bound away, clearing the fences as they go, and stop a
 # safe way off to look back.
@@ -17,13 +21,20 @@ extends Node3D
 const COUNTRY = preload("res://landworks/scripts/countryside.gd")
 const MODELS = preload("res://landworks/scripts/model_library.gd")
 
-# Paddocks in world space, x0, z0, x1, z1; the yard fence is at |x| = 48 and
-# z = 52.5, the creek runs down the east one.
+# Paddocks in world space, x0, z0, x1, z1, each inside one fenced paddock
+# (countryside.gd): the yard fence is at |x| = 48 and z = 52.5, the world's
+# edge fence at x = +/-69.4 and z = 69.6, the lanes run out at x = 0
+# (south) and z = 15 (west).
+#   0  the strip between the yard and the south edge, the farm track through
+#      it from the yard's gate to the south gateway; the creek's foot.
+#   1  between the yard's east fence and the east edge: the creek.
+#   2  out past the south-west corner, round to x = -105 and z = 96.5.
+#   3  out west, north of the west lane, between x = -153 and -105.
 const HERDS := [
-	{"kind": "cattle", "count": 9, "paddock": [-46.5, 54.0, 46.5, 95.0], "coat": "angus"},
-	{"kind": "cattle", "count": 8, "paddock": [50.0, -70.0, 103.5, 51.0], "coat": "hereford"},
-	{"kind": "cattle", "count": 7, "paddock": [106.5, 54.0, 151.5, 95.0], "coat": "murray"},
-	{"kind": "cattle", "count": 6, "paddock": [-151.5, -70.0, -106.5, 51.0], "coat": "angus"},
+	{"kind": "cattle", "count": 9, "paddock": [-68.6, 53.3, 68.6, 68.8], "coat": "angus"},
+	{"kind": "cattle", "count": 8, "paddock": [48.8, -68.4, 68.6, 51.7], "coat": "hereford"},
+	{"kind": "cattle", "count": 7, "paddock": [-104.2, 53.3, -70.4, 95.7], "coat": "murray"},
+	{"kind": "cattle", "count": 6, "paddock": [-152.2, -71.2, -105.8, 10.8], "coat": "angus"},
 ]
 const COATS := {
 	"hereford": [Color("#7b3a20"), Color("#f1ead8")],
@@ -36,6 +47,12 @@ const ROO_FLEE_M := 20.0
 # The deepest water each will walk into.
 const CATTLE_WADE_M := 0.32
 const ROO_WADE_M := 0.12
+# How close a beast's middle comes to a fence.
+const CATTLE_BODY_M := 0.6
+# A herd grazes within about this of its middle; one further out walks back.
+const HERD_LOOSE_M := 12.0
+# How far behind the one ahead a follower walks.
+const FOLLOW_GAP_M := 2.6
 
 var earth: Node3D
 var water: Node3D
@@ -47,6 +64,8 @@ var rng := RandomNumberGenerator.new()
 var rain := 0.0
 var _mats := {}
 var _herd_centre: Dictionary = {}
+# One entry a herd: what it is doing together (see _herd_think).
+var herds: Array[Dictionary] = []
 var _frame := 0
 
 func _ready() -> void:
@@ -56,16 +75,25 @@ func _ready() -> void:
 		var bounds := Rect2(group["paddock"][0], group["paddock"][1],
 			group["paddock"][2] - group["paddock"][0], group["paddock"][3] - group["paddock"][1])
 		var centre := bounds.position + bounds.size * Vector2(rng.randf_range(0.3, 0.7), rng.randf_range(0.3, 0.7))
+		for tries in 12:
+			if _walkable(centre, group["kind"]):
+				break
+			centre = bounds.position + bounds.size * Vector2(rng.randf_range(0.2, 0.8), rng.randf_range(0.2, 0.8))
+		var mob := {"id": id, "bounds": bounds, "mode": "graze", "spot": centre,
+			"timer": rng.randf_range(20.0, 60.0), "thirst": rng.randf_range(40.0, 240.0),
+			"members": [], "leader": null}
+		herds.append(mob)
 		for n in int(group["count"]):
-			var at := centre + Vector2(rng.randf_range(-9, 9), rng.randf_range(-9, 9))
+			var at := _clamp_in(centre + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), bounds)
 			for tries in 12:
 				if _walkable(at, group["kind"]):
 					break
-				at = bounds.position + bounds.size * Vector2(rng.randf(), rng.randf())
+				at = _clamp_in(centre + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), bounds)
 			var animal := {"kind": group["kind"], "herd": id, "bounds": bounds,
 				"pos": at, "heading": rng.randf() * TAU, "speed": 0.0, "state": "graze",
 				"timer": rng.randf_range(1.0, 12.0), "phase": rng.randf() * TAU,
-				"goal": at, "scare": 0.0, "thirst": rng.randf_range(30.0, 240.0)}
+				"goal": at, "scare": 0.0, "thirst": rng.randf_range(30.0, 240.0),
+				"offset": rng.randf_range(-0.9, 0.9)}
 			if group["kind"] == "cattle":
 				if not _model_animal(animal, _cattle_slot(str(group["coat"]))):
 					_make_cow(animal, COATS[group["coat"]])
@@ -73,6 +101,8 @@ func _ready() -> void:
 				if not _model_animal(animal, "kangaroo"):
 					_make_roo(animal)
 			herd.append(animal)
+			mob["members"].append(animal)
+		mob["leader"] = mob["members"][0] if not mob["members"].is_empty() else null
 		id += 1
 	print("LANDWORKS_ANIMALS cattle=", count_of("cattle"), " kangaroos=", count_of("roo"))
 
@@ -94,8 +124,14 @@ func _water_depth(at: Vector2) -> float:
 func _walkable(at: Vector2, kind: String) -> bool:
 	if countryside != null:
 		for spot in countryside.keep_clear:
-			if at.distance_to(spot[0]) < float(spot[1]) + 1.0:
+			# The lanes are fenced; the buildings are not walked into.
+			if spot.size() == 2 and at.distance_to(spot[0]) < float(spot[1]) + 1.0:
 				return false
+		# Out past the world there is no water to measure: the river and the
+		# creek's drawn bed are kept out of instead.
+		if not COUNTRY.in_grid(at.x, at.y) and (COUNTRY.river_distance(at.x, at.y) < COUNTRY.RIVER_HALF_M + 3.0
+				or COUNTRY.creek_clearance(at.x, at.y) < 0.5):
+			return false
 	var limit := CATTLE_WADE_M if kind == "cattle" else ROO_WADE_M
 	return _water_depth(at) <= limit
 
@@ -116,6 +152,15 @@ func step(delta: float) -> void:
 		counts[key] = int(counts.get(key, 0)) + 1
 	for key in _herd_centre:
 		_herd_centre[key] /= float(counts[key])
+	for mob in herds:
+		_herd_think(mob, delta)
+	# Where the cattle stand, so a gate does not swing shut on one.
+	if countryside != null:
+		var standing: Array = []
+		for animal in herd:
+			if animal["kind"] == "cattle":
+				standing.append(animal["pos"])
+		countryside.crowd = standing
 	var threats: Array = []
 	for body in watch:
 		if is_instance_valid(body):
@@ -186,9 +231,12 @@ func _think(animal: Dictionary, delta: float, threats: Array) -> void:
 		if d < scare_at:
 			away += gap.normalized() * (scare_at - d) / scare_at
 			nearest = minf(nearest, d)
-			# Far too close: stepped out of the way at once, never run into.
+			# Far too close: stepped out of the way at once, never run into
+			# - though not through a fence.
 			if d < 2.6:
-				animal["pos"] = pos + gap.normalized() * (2.6 - d)
+				var aside := pos + gap.normalized() * (2.6 - d)
+				if not cattle or countryside == null or countryside.fence_hit(pos, aside, CATTLE_BODY_M) == Vector2.ZERO:
+					animal["pos"] = aside
 	if away != Vector2.ZERO:
 		animal["scare"] = 1.0
 		animal["state"] = "flee"
@@ -207,12 +255,176 @@ func _think(animal: Dictionary, delta: float, threats: Array) -> void:
 		_choose(animal)
 	elif state == "drink" and pos.distance_to(animal["goal"]) < 0.8:
 		animal["state"] = "drinking"
-		animal["timer"] = rng.randf_range(15.0, 35.0)
+		# The herd says when they have all had enough (_herd_think).
+		animal["timer"] = 999.0 if cattle else rng.randf_range(15.0, 35.0)
 		animal["thirst"] = rng.randf_range(120.0, 300.0)
+	elif state == "follow":
+		var mob: Dictionary = herds[animal["herd"]]
+		if mob["mode"] != "move" or pos.distance_to(mob["spot"]) < 4.0:
+			_choose(animal)
+		else:
+			animal["goal"] = _follow_point(animal, mob)
+
+# --- the herd -------------------------------------------------------------
+
+# What a herd does together. It grazes a patch for a minute or two, then
+# the lead cow sets off for fresh grass a little way off and the rest
+# follow; when it is thirsty it goes down to the water together; in the
+# rain it bunches up. Each beast then chooses what to do by what its herd
+# is doing (_choose_cattle), the lead one first and the rest in turn.
+func _herd_think(mob: Dictionary, delta: float) -> void:
+	if mob["leader"] == null:
+		return
+	var leader: Dictionary = mob["leader"]
+	var bounds: Rect2 = mob["bounds"]
+	var centre: Vector2 = _herd_centre.get(mob["id"], Vector2(leader["pos"]))
+	mob["timer"] = float(mob["timer"]) - delta
+	mob["thirst"] = float(mob["thirst"]) - delta
+	var timer: float = mob["timer"]
+	var mode: String = mob["mode"]
+	if rain > 0.3 and (mode == "graze" or mode == "move"):
+		_herd_to(mob, "huddle", centre, rng.randf_range(20.0, 40.0))
+		return
+	match mode:
+		"graze":
+			if float(mob["thirst"]) <= 0.0:
+				var edge := _waters_edge(centre, bounds)
+				if edge != Vector2.INF:
+					# Each to its own place along the bank, near the rest.
+					for animal in mob["members"]:
+						var near := edge + Vector2(0.0, rng.randf_range(-7.0, 7.0))
+						var spot := _waters_edge(near, bounds)
+						animal["drink_at"] = spot if spot != Vector2.INF else edge
+					_herd_to(mob, "drink", edge, 120.0)
+					return
+				mob["thirst"] = rng.randf_range(200.0, 300.0)
+			if timer <= 0.0:
+				_herd_to(mob, "move", _fresh_grass(mob, centre), 90.0)
+		"move":
+			if Vector2(leader["pos"]).distance_to(mob["spot"]) < 2.5 or timer <= 0.0:
+				_herd_to(mob, "graze", leader["pos"], rng.randf_range(45.0, 110.0))
+		"drink":
+			var there := 0
+			for animal in mob["members"]:
+				if animal["state"] == "drinking":
+					there += 1
+			if there * 2 >= mob["members"].size() or timer <= 0.0:
+				mob["mode"] = "drinking"
+				mob["timer"] = rng.randf_range(25.0, 45.0)
+		"drinking":
+			if timer <= 0.0:
+				mob["thirst"] = rng.randf_range(240.0, 480.0)
+				_herd_to(mob, "graze", centre, rng.randf_range(20.0, 50.0))
+		"huddle":
+			if timer <= 0.0:
+				if rain > 0.3:
+					mob["timer"] = rng.randf_range(15.0, 30.0)
+				else:
+					_herd_to(mob, "graze", centre, rng.randf_range(20.0, 50.0))
+
+# The herd takes up something new: the lead cow at once, the rest over the
+# next few seconds, as cattle do.
+func _herd_to(mob: Dictionary, mode: String, spot: Vector2, timer: float) -> void:
+	mob["mode"] = mode
+	mob["spot"] = spot
+	mob["timer"] = timer
+	for animal in mob["members"]:
+		if animal["state"] == "flee":
+			continue
+		var soon := 0.0 if is_same(animal, mob["leader"]) else rng.randf_range(0.4, 3.5)
+		animal["timer"] = minf(float(animal["timer"]), soon)
+
+# Somewhere to graze next, 12-30 m off, that the herd can walk straight to.
+func _fresh_grass(mob: Dictionary, centre: Vector2) -> Vector2:
+	var bounds: Rect2 = mob["bounds"]
+	for tries in 12:
+		var at := _clamp_in(centre + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(12.0, 30.0), bounds)
+		if at.distance_to(centre) < 8.0 or not _walkable(at, "cattle"):
+			continue
+		if countryside != null and countryside.fence_hit(centre, at, 0.0) != Vector2.ZERO:
+			continue
+		return at
+	return _clamp_in(bounds.get_center(), bounds)
+
+# Where a follower makes for: a couple of metres behind the nearest of the
+# herd that is further along the way, a little to one side.
+func _follow_point(animal: Dictionary, mob: Dictionary) -> Vector2:
+	var pos: Vector2 = animal["pos"]
+	var spot: Vector2 = mob["spot"]
+	var mine := pos.distance_to(spot)
+	var ahead: Dictionary = {}
+	var best := INF
+	for other in mob["members"]:
+		if is_same(other, animal):
+			continue
+		var theirs := Vector2(other["pos"]).distance_to(spot)
+		if theirs < mine - 1.0:
+			var d := pos.distance_to(other["pos"])
+			if d < best:
+				best = d
+				ahead = other
+	if ahead.is_empty():
+		return spot
+	var back := Vector2(sin(ahead["heading"]), cos(ahead["heading"]))
+	var side := Vector2(back.y, -back.x) * float(animal.get("offset", 0.0))
+	return Vector2(ahead["pos"]) - back * FOLLOW_GAP_M + side
+
+func _choose_cattle(animal: Dictionary) -> void:
+	var pos: Vector2 = animal["pos"]
+	var mob: Dictionary = herds[animal["herd"]]
+	var bounds: Rect2 = mob["bounds"]
+	var centre: Vector2 = _herd_centre.get(mob["id"], pos)
+	match str(mob["mode"]):
+		"huddle":
+			animal["state"] = "huddle"
+			animal["goal"] = centre + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5))
+			animal["timer"] = rng.randf_range(8.0, 20.0)
+		"drink", "drinking":
+			var at: Vector2 = animal.get("drink_at", mob["spot"])
+			if pos.distance_to(at) < 0.8:
+				animal["state"] = "drinking"
+				animal["goal"] = pos
+				animal["timer"] = 999.0
+			else:
+				animal["state"] = "drink"
+				animal["goal"] = at
+				animal["timer"] = 60.0
+		"move":
+			if is_same(animal, mob["leader"]):
+				animal["state"] = "walk"
+				animal["goal"] = mob["spot"]
+				animal["timer"] = 30.0
+			else:
+				animal["state"] = "follow"
+				animal["goal"] = _follow_point(animal, mob)
+				animal["timer"] = rng.randf_range(20.0, 40.0)
+		_:
+			# Grazing: none strays far from the rest.
+			if pos.distance_to(centre) > HERD_LOOSE_M:
+				animal["state"] = "walk"
+				animal["goal"] = _clamp_in(centre + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)), bounds)
+				animal["timer"] = 15.0
+				return
+			var roll := rng.randf()
+			if roll < 0.62:
+				animal["state"] = "graze"
+				animal["timer"] = rng.randf_range(6.0, 22.0)
+				animal["goal"] = pos
+			elif roll < 0.9:
+				animal["state"] = "walk"
+				animal["goal"] = _clamp_in(pos + (centre - pos) * 0.25 + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), bounds)
+				animal["timer"] = rng.randf_range(6.0, 12.0)
+			else:
+				animal["state"] = "watch"
+				animal["timer"] = rng.randf_range(3.0, 10.0)
+				animal["goal"] = pos
 
 func _choose(animal: Dictionary) -> void:
 	var pos: Vector2 = animal["pos"]
 	var cattle: bool = animal["kind"] == "cattle"
+	if cattle and int(animal["herd"]) < herds.size():
+		_choose_cattle(animal)
+		return
 	var bounds: Rect2 = animal["bounds"]
 	var centre: Vector2 = _herd_centre.get(animal["herd"], pos)
 	if cattle and float(animal["thirst"]) <= 0.0:
@@ -282,6 +494,9 @@ func _move(animal: Dictionary, delta: float) -> void:
 			want = (2.4 if cattle else 7.5) * (0.6 + 0.4 * float(animal["scare"]))
 		"walk", "drink", "huddle":
 			want = 0.9 if cattle else 2.6
+		"follow":
+			# Stepping out to catch up when strung out too far.
+			want = 0.9 if pos.distance_to(goal) < 5.0 else 1.25
 		"graze":
 			want = 0.12 if cattle else 0.0
 	var to_goal := goal - pos
@@ -299,7 +514,7 @@ func _move(animal: Dictionary, delta: float) -> void:
 	var next := pos + dir * speed * delta
 	# Keep apart from one another.
 	for other in herd:
-		if other == animal or other["herd"] != animal["herd"]:
+		if is_same(other, animal) or other["herd"] != animal["herd"]:
 			continue
 		var gap: Vector2 = next - Vector2(other["pos"])
 		var d := gap.length()
@@ -312,6 +527,28 @@ func _move(animal: Dictionary, delta: float) -> void:
 	elif absf(next.x) < 49.0 and next.y < 53.0:
 		next = pos
 		animal["goal"] = _clamp_in(pos + (pos - Vector2(0, 0)).normalized() * 12.0, bounds)
+	# Not through a fence or a shut gate: along it, if that way is clear.
+	if cattle and countryside != null and next.distance_squared_to(pos) > 0.0:
+		var along: Vector2 = countryside.fence_hit(pos, next, CATTLE_BODY_M)
+		if along != Vector2.ZERO:
+			var slide := pos + along * (next - pos).dot(along)
+			if slide.distance_squared_to(pos) > 0.000001 and countryside.fence_hit(pos, slide, CATTLE_BODY_M) == Vector2.ZERO:
+				next = slide
+				heading = rotate_toward(heading, atan2(slide.x - pos.x, slide.y - pos.y), delta * 1.5)
+			else:
+				next = pos
+				speed = 0.0
+			animal["stuck"] = float(animal.get("stuck", 0.0)) + delta
+			# Held up too long: think again (a lead cow gives up the herd's
+			# walk and they graze where they are).
+			if float(animal["stuck"]) > 4.0 and state != "flee":
+				animal["stuck"] = 0.0
+				var mob: Dictionary = herds[animal["herd"]]
+				if is_same(animal, mob["leader"]) and mob["mode"] == "move":
+					mob["timer"] = 0.0
+				_choose(animal)
+		else:
+			animal["stuck"] = 0.0
 	var limit := CATTLE_WADE_M if cattle else ROO_WADE_M
 	if state == "drinking":
 		limit = 0.35

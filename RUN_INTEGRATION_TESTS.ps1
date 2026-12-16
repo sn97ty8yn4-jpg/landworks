@@ -36,6 +36,7 @@ $cases = [ordered]@{
     rear_blade_smoke = 'REAR_BLADE PASS'
     countryside_smoke = 'COUNTRYSIDE PASS'
     water_smoke = 'WATER PASS'
+    cattle_smoke = 'CATTLE PASS'
     auger_smoke = 'AUGER PASS'
     tipper_smoke = 'TIPPER PASS'
     chain_limit_smoke = 'CHAIN_LIMIT PASS'

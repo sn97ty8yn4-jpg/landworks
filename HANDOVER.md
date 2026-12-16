@@ -8,6 +8,133 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-16 (6) — slew and planted-bucket slides: brakes that hold, no run-on
+
+Uncommitted, on top of `463a8b1`. Playable machine only: the field-trial lab
+keeps its calibrated track model (both new behaviours are flags that
+`sandbox_excavator._ready` turns on).
+
+- **Braked tracks hold like friction** (`brake_anchors`,
+  `BRAKE_ANCHOR_N_PER_M` 1.0e6 in `excavator_work_lab._drive_tracks`). Each
+  braked patch is held to the spot where it stopped. It slides, dragging that
+  spot along, only once the hold would need more than its grip (the same
+  longitudinal cap and lateral budget as before; `LATERAL_GRIP_FRACTION`
+  untouched). The brake had been a dashpot only, so any steady load crept it:
+  a slew's 25 kN·m, reacted by a bucket on the ground, turned the tracks 7–22°.
+- **Slewing keeps the travel brakes on** (`slew_holds_brakes`), even while
+  an arm service is worked. Boom-down held during a slew had released them.
+- **The slew stops when let go** (`sandbox_excavator`, `_slew_was_held`). On
+  release, the target is set to where the slew ramp can stop, and the
+  motor's speed command is cut to the house's real rate. The target had
+  been up to `SLEW_MAX_LEAD` (20°) ahead, and a stalled motor was still
+  asking 0.45 rad/s. Both drove the tracks round after release.
+- **The boom stops when let go** (`_release_boom`). Boom-down held with the
+  bucket on the ground left the target 0.37 rad below the boom, and after
+  release the boom drove down to it and lifted the front. Boom only, and
+  only on the lever: the stick and bucket still finish a stalled stroke,
+  which `playable_dig_regression`'s load depends on (all three: 0.10 m³
+  against the 0.15 gate). Scripted `_advance_target` callers
+  (machine_controls, track_runaway) are untouched.
+
+Probe (`slideprobe.gd`; track drift m / yaw °, during → 6 s after release):
+
+| Scenario | Before | Now |
+|---|---|---|
+| Slew, bucket pressed down | 0.12 / 7.2 → 11.3 | 0.005 / 0.3 → 0.3 |
+| Slew, boom-down held, bucket planted | 0.36 / 22.1 → 36.7 | 0.007 / 0.3 → 0.1 |
+| Slew in the air | — | 0.03 / 0.1 |
+| Curled press / ground drag | 0.053 / 0.05 | unchanged |
+| Abuse pose (stick in, boom down) | — | 0.12 / 0.0, bucket 68 mm in |
+
+- The front-lifted slide (1.1 m, 33°) needed the boom run-on to lift the
+  front; holding boom-down alone now stalls on the boom-down cap with four
+  patches down. The anchors also act on the rear patches (scaled by
+  `rear_gain`).
+- The abuse-pose sink (up to 0.4 m past 60 kN) no longer reproduces: 68 mm,
+  as a curled press. `OUTLINE_BEARING_N` is unchanged.
+- Tests: playable_dig, boom_plant, machine_feel, machine_controls,
+  unpowered_soil, slope_stability, earthwork_machine, full_bucket, coupling,
+  track_runaway, machine_sound_pack, auger, work_pad_access, below_grade,
+  pad_mapping, reset: all PASS. (The last five failures-then-fixes were rerun
+  after the boom-only change; the rest passed on the version that released
+  every service, which differs only in the stick and bucket.)
+
+## Update 2026-12-16 (5) — cattle stay in their paddocks; gates that swing; herds
+
+**Fences hold cattle** (countryside.gd, "what cattle cannot cross"). Every
+fence piece, and every shut gate, is also a line on the ground in
+`countryside.barriers`, indexed in 10 m cells. `fence_hit(from, to, radius)`
+says whether a step crosses one, or ends within `radius` of one while
+closing on it, and gives the way along it. `animals._move` turns a cow's
+step into a slide along the fence, or stops her; held up 4 s, she thinks
+again. Where nothing is drawn (the creek, the river's margin, a building),
+the line is there all the same. Where a fence crosses the creek, two
+"floodgate" wires are drawn (no collider; the tractor fords at z = 3).
+Out past the world the river and the creek's drawn bed are not walkable.
+
+**Fence layout, rebuilt** (`_fences`, `_paddock_line`). Each line runs
+between the lines that cross it, with one gateway in the middle of each
+stretch: a 7.2 m gap (`GATE_HALF_M` 3.6, was a bare 9-12 m gap) closed by
+two 3.6 m gates hung on posts at its sides. Where a lane crosses a line,
+the line stops at the lane's fences, so there are no gaps beside lanes. The
+lanes have a gateway into the paddock on each side of every stretch, and a
+pair of 3.4 m gates shut at the end. The yard's side fences (x = +/-48) now
+stop at z = 52.5, so the strip between the yard and the south edge is one
+paddock. The edge apron, where `rise` is 0, is fenced like everywhere else
+(it was skipped as "yard", which left holes at the corners). 100 gateways,
+200 gates.
+
+**Gates swing** (`_swing_gate`, `_physics_process`). The 8 gateways a
+machine can reach swing: the yard's south (farm track), east and west gates,
+the z = 52.5 gate at x = -58.7, and the 4 edge gateways onto the lanes. A
+gate opens when a machine (`countryside.machines`, the animals' `watch`
+list, set in `sandbox_world._build_animals`) is within 12 m of the gateway,
+over 1.2 s. It shuts 3 s after the last one has gone, unless a beast stands
+within reach of either leaf. Each leaf is its own node (the supplied gate
+model, stretched to the leaf). Its StaticBody3D collider stands where the
+leaf is when it is fully shut or fully open, and is disabled while it moves,
+so a gate never knocks a machine. The edge gateways' gates were always open
+before; now they open into the world as a machine comes. Gates out in the
+ring stay shut. Lane gates have colliders, so nothing drives off a lane.
+
+**Paddocks** (animals.HERDS). The old rectangles crossed the world's edge
+fence, the lanes and the river, so cattle walked through them. Now there is
+one per fenced paddock: 0 the south strip (Angus, 9), 1 the creek strip
+east of the yard (Hereford, 8), 2 outside the south-west corner (Murray
+Grey, 7), 3 out west, north of the west lane (Angus, 6). The rectangle is
+still the herd's home range and clamps where they go. With a gate open,
+that is what keeps cattle out of the yard.
+
+**Herds** (`animals._herd_think`, `_choose_cattle`, `_follow_point`). Each
+herd has a mode: graze, move, drink, drinking or huddle. Grazing, none
+strays beyond 12 m of the herd's middle. After 45-110 s the lead cow walks
+12-30 m to fresh grass. The rest follow, each 2.6 m behind the nearest one
+further along, a little to one side, and step out to catch up. When thirsty
+the herd goes down to the creek together, each to its own place along the
+bank, and leaves when they have all drunk. In rain it bunches up, tails to
+the weather. A herd change reaches the lead cow first and the rest over the
+next few seconds.
+
+**Tests.** New `cattle_smoke` (in the runner, `CATTLE PASS`), which checks
+four things:
+1. Each herd's paddock is sealed: a 0.5 m flood fill from the herd never
+   gets out.
+2. A cow walked straight at the yard's south rail, the shut farm-track gate
+   and the wire at z = 96.5, with her home range removed, stops at 53.1,
+   53.1 and 95.7.
+3. The gate opens fully for the tractor and lets a cow through. It stays
+   open while a cow stands in its swing, and shuts once she and the tractor
+   have gone.
+4. Seven minutes of herds: no fence crossed, none out of its paddock, they
+   follow, the creek herd drinks 8 of 8 together, and the mean spread is
+   4.3 m (worst 7.1). `countryside_smoke` and `water_smoke` still pass:
+   - countryside_smoke: wall stop 51.28, through the gate to 65.0;
+   - water_smoke: no cattle in the yard, the cow moves 13.3 m off.
+
+Run against HEAD's `sandbox_excavator.gd`/`excavator_work_lab.gd`: the
+working tree's in-progress excavator edits did not compile at the time
+(`_release_boom()` missing).
+
 ## Update 2026-12-16 (4) — engine cover to the concept art, machine self-contact
 
 The slide fix and the first cover shell are in `b728e58`. The cover was then reshaped to the concept art.
@@ -83,7 +210,7 @@ The slide fix and the first cover shell are in `b728e58`. The cover was then res
 | Tucked, blade down | 0.092 | 0.104 | 0.092 |
 | Slew with the bucket pressed down | 7.2° → 11.3° after | — | unchanged |
 
-- Not fixed: slewing with the bucket pressed into the ground still turns the
+- Fixed in update (6). Was: slewing with the bucket pressed into the ground still turns the
   tracks about 7°, and they carry on to about 11° after the lever is let go.
   That is the slew reaction against the tracks' small sideways grip
   (`LATERAL_GRIP_FRACTION` 0.18, which must not be raised; see its comment).
