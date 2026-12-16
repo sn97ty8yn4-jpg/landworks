@@ -35,6 +35,38 @@ clips, so `livestock_rig.gd` poses the bones by script.
   buildings, mean spread 1.1 m, pecking, scratching, following, crowing;
   scattered 6 m by a machine and back to 1.0 m after.
 
+## Update 2026-12-17 (7) — smooth engine cover, every arm service stops on release
+
+On top of `86250bd`.
+
+- **Cover banding.** The cel shading stepped between the shell's coarse
+  vertex normals, which showed as faint vertical stripes around the plan and
+  steps across the dome. `COVER_PLAN_STEPS` 48 → 96 and `COVER_DOME_STEPS`
+  10 → 20; the dome now shades smoothly from the close and high rear views.
+- **Stick and bucket stop on release, like the boom.**
+  `_release_boom` became `_release_service`, applied to boom, stick and
+  bucket (not in auger mode). A curl or crowd stalled in a cut used to finish
+  its stroke on its own once it worked free, up to 0.3 rad after the lever
+  was let go.
+  - `playable_dig_regression`: its operator let go of curl with the bucket
+    stalled half-curled and then lifted. The bucket used to finish curling
+    during the lift; now it spilled to 0.10 m³ against the 0.15 gate. The
+    lift now curls as it lifts (`[KEY_I, KEY_P]`), as a real operator does.
+    The gates are unchanged; it carries 0.18 m³.
+- **Front-lifted slew, measured.** Holding boom-down can no longer lift the
+  front (the boom-down cap stalls it), so the probe (`liftprobe.gd`) holds
+  the front 0.75 m up on a spring at the front track patches. The machine
+  then stands on its bucket and rear patches at 15°, and the house is
+  slewed for 5 s.
+
+| Front held 15° up, full slew (drift m / yaw °) | Slewed | 3 s after release |
+|---|---|---|
+| Without the brake anchors or slew brake hold | 0.225 / 11.1 | 0.222 / 12.6 |
+| Now | 0.007 / 0.7 | 0.062 / 0.4 |
+
+  A constant lifting force is the wrong probe: once the front comes up
+  nothing limits it, and 50–60 kN tipped the machine over by itself.
+
 ## Update 2026-12-16 (6) — slew and planted-bucket slides: brakes that hold, no run-on
 
 Uncommitted, on top of `463a8b1`. Playable machine only: the field-trial lab
@@ -75,7 +107,7 @@ Probe (`slideprobe.gd`; track drift m / yaw °, during → 6 s after release):
 
 - The front-lifted slide (1.1 m, 33°) needed the boom run-on to lift the
   front; holding boom-down alone now stalls on the boom-down cap with four
-  patches down. The anchors also act on the rear patches (scaled by
+  patches down. Measured with the front held up in update (7). The anchors also act on the rear patches (scaled by
   `rear_gain`).
 - The abuse-pose sink (up to 0.4 m past 60 kN) no longer reproduces: 68 mm,
   as a curled press. `OUTLINE_BEARING_N` is unchanged.

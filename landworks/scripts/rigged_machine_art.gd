@@ -245,8 +245,8 @@ const COVER_FRONT_X := -0.50
 const COVER_TAIL_X := -0.55
 const COVER_TAIL_DEPTH := 0.89
 const COVER_PLAN_N := 2.5
-const COVER_PLAN_STEPS := 48
-const COVER_DOME_STEPS := 10
+const COVER_PLAN_STEPS := 96
+const COVER_DOME_STEPS := 20
 # The dome stops short of level, so it meets the flat top on a definite
 # crease all round - the chamfer of the concept's "chamfered hemisphere".
 const COVER_DOME_TURN := deg_to_rad(68.0)

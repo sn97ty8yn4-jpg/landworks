@@ -68,7 +68,12 @@ func _run() -> void:
     # arm too little to clear the cut. An operator crowds less and lifts
     # longer on the shorter front; the gates below are unchanged.
     await exercise([KEY_L,KEY_P],150,"curl")
-    await exercise([KEY_I],360,"lift")
+    # Changed 2026-12-17, by design: letting go of a lever now stops its
+    # cylinder where it is (sandbox_excavator._release_service). The bucket,
+    # stalled half-curled in the cut when the curl is let go, used to finish
+    # its curl on its own during the lift; now the operator curls while
+    # lifting, as a real one does. The gates below are unchanged.
+    await exercise([KEY_I,KEY_P],360,"lift")
     var good: bool = world.maximum_excavated_m3 > 0.01 and maximum_gap < 0.04 \
         and maximum_shell_penetration < 0.06 \
         and world.soil_bucket_m3 > 0.15 \

@@ -162,29 +162,27 @@ func pad_value(action: String) -> float:
 const STOP_EASE_RAD := 0.12
 const STOP_EASE_FLOOR := 0.10
 
-# Whether the boom lever was held last tick; see _release_boom.
-var _boom_was_held := false
+# Which arm levers were held last tick; see _release_service.
+var _service_held := {}
 
-# Let go, a spool closes and the cylinder stops where it is. The boom target
-# is held within LEAD_RAD of the boom while the lever moves it, but a boom
-# stalled against the ground keeps that lead, and after release the motor
-# went on pressing toward it: boom-down held with the bucket on the ground
-# left the target 0.37 rad below the boom, and once the lever was let go
-# the boom drove down to it and lifted the front, turning the machine on its
-# rear patches. Taken once, on letting go of the LEVER, so a standing target
-# is never dragged by a sagging joint (see _advance_target), and scripted
-# callers of _advance_target are untouched.
-#
-# The boom only. Stick and bucket stalled in a cut finish their stroke once
-# they work free, as they always have; that fills the bucket, and
-# playable_dig_regression's load (0.19 m3, gate 0.15) depends on it. Stopping
-# them too left 0.10 m3.
-func _release_boom(boom_cmd: float) -> void:
-    var held := absf(boom_cmd) > 0.0
-    if _boom_was_held and not held:
-        var band := joint_limits("boom")
-        target_angles["boom"] = clampf(_joint_angle("boom"), band.x, band.y)
-    _boom_was_held = held
+# Let go, a spool closes and the cylinder stops where it is. A target is held
+# within LEAD_RAD of its joint while the lever moves it, but a joint stalled
+# against the ground or in a cut keeps that lead, and after release the motor
+# went on driving toward it:
+#  - boom-down held with the bucket on the ground left the target 0.37 rad
+#    below the boom, and once the lever was let go the boom drove down to it
+#    and lifted the front, turning the machine on its rear patches;
+#  - a curl or crowd stalled in a cut finished its stroke on its own once it
+#    worked free, up to 0.3 rad after the lever was let go.
+# Taken once, on letting go of the LEVER, so a standing target is never
+# dragged by a sagging joint (see _advance_target), and scripted callers of
+# _advance_target are untouched.
+func _release_service(id: String, command: float) -> void:
+    var held := absf(command) > 0.0
+    if bool(_service_held.get(id, false)) and not held:
+        var band := joint_limits(id)
+        target_angles[id] = clampf(_joint_angle(id), band.x, band.y)
+    _service_held[id] = held
 
 func _advance_target(id: String, step: float) -> void:
     var band := joint_limits(id)
@@ -571,7 +569,8 @@ func _physics_process(delta: float) -> void:
     # the levers could ask for angles that did not physically exist.
     # Move the lever targets ahead quickly enough to use the playable motor
     # speed limits. The lead cap and hydraulic flow sharing remain in force.
-    _release_boom(boom_cmd)
+    _release_service("boom", boom_cmd)
+    _release_service("stick", stick_cmd)
     _advance_target("boom", boom_cmd * delta * 1.20)
     _advance_target("stick", stick_cmd * delta * 1.40)
     # Negated: curl is the NEGATIVE direction at this joint, while every
@@ -583,6 +582,7 @@ func _physics_process(delta: float) -> void:
         bucket_cmd = 0.0
     else:
         auger_cmd = 0.0
+    _release_service("bucket", bucket_cmd)
     _advance_target("bucket", -bucket_cmd * delta * 1.00)
     _advance_target("blade", blade_cmd * delta * 0.30)
     _advance_target("offset", offset_cmd * delta * 0.35)
