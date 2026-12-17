@@ -64,6 +64,13 @@ var auger_swap_request := false
 var _pad_was := {}
 const WEATHER = preload("res://landworks/scripts/weather.gd")
 const ANIMALS = preload("res://landworks/scripts/animals.gd")
+const DEMOLITION = preload("res://landworks/scripts/demolition_shed.gd")
+# The old shed to pull down, north of the hay shed on the flattest clear
+# ground in the drivable country (6 cm across its footprint).
+const DEMOLITION_AT := Vector2(34.0, 82.0)
+# What a blow from the excavator's boom, arm or bucket carries: the push of
+# its hydraulics, not the whole machine's mass.
+const EXCAVATOR_TOOL_KG := 2500.0
 # The mowing job: long grass in the south paddock, the mid-mount deck that
 # cuts it, and the tractor's own controls moving with the driver.
 const LONG_GRASS = preload("res://landworks/scripts/long_grass.gd")
@@ -90,7 +97,7 @@ const TRACTOR_DAMAGE_ART = preload("res://landworks/scripts/tractor_damage_art.g
 const EXCAVATOR_DAMAGE_ART = preload("res://landworks/scripts/excavator_damage_art.gd")
 # The KX080 pack's suggested handling by state: D2 slower travel, D3 no
 # normal travel (kept to a crawl, so it can still be got to a shed).
-const EXCAVATOR_STATE_TRAVEL := [1.0, 1.0, 0.6, 0.25]
+const EXCAVATOR_STATE_TRAVEL := [1.0, 1.0, 0.8, 0.6]
 var excavator_damage_art: Node
 # Vehicle against vehicle: every body of each main vehicle, by damage index,
 # and each vehicle's whole mass; the pairs touching last tick; every body's
@@ -99,6 +106,25 @@ var _vehicle_of := {}
 var _vehicle_mass: Array = [0.0, 0.0, 0.0]
 var _touching := {}
 var _velocity_before := {}
+# A damaged machine still makes this share of its normal top speed: enough
+# to limp to the nearest shed, slow enough to be felt.
+const LIMP_SHARE := 0.6
+const FLOOD_RATE_PCT := 5.0
+# A fence gives way to anything faster than a walk, and the vehicle takes
+# this share of its speed as the blow.
+const FENCE_GIVES_MPS := 1.6
+const FENCE_BLOW_SHARE := 0.33
+const WORKSHOP_LOOP := "res://landworks/assets/audio/workshop/workshop_loop.wav"
+var fence_hits := 0
+var beasts_hit := 0
+var service_fx: Node3D
+var service_sparks: GPUParticles3D
+var service_light: OmniLight3D
+var service_arc: OmniLight3D
+var service_noise: AudioStreamPlayer3D
+var service_bar: ProgressBar
+var service_bar_label: Label
+var _service_clock := 0.0
 # Impact damage on each main vehicle (machine_damage.gd), by active_machine
 # index: 0 tractor, 1 excavator, 2 car. Serviced in any shed bay.
 var damages: Array = []
@@ -233,6 +259,7 @@ var countryside: Node3D
 var water: Node3D
 var weather: Node3D
 var animals: Node3D
+var demolition: Node3D
 var sun_light: DirectionalLight3D
 var world_env: Environment
 var build_label: Label
@@ -395,6 +422,7 @@ func _ready() -> void:
         add_child(auger)
         _build_auger_stand()
     _build_animals()
+    _build_demolition()
     _build_mowing()
     _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
@@ -1016,7 +1044,7 @@ func _notification(what: int) -> void:
     if what != NOTIFICATION_WM_CLOSE_REQUEST:
         return
     if not smoke and _playing() and earth != null and is_instance_valid(earth)             and is_inside_tree():
-        MEMORY.save_site(earth, block_yard)
+        MEMORY.save_site(earth, block_yard, _damage_record(), _shed_record())
 
 # A headless run never writes the player's site.
 #
@@ -1033,7 +1061,7 @@ func _update_site_memory(delta: float) -> void:
     site_saved_clock += delta
     if site_saved_clock >= 30.0:
         site_saved_clock = 0.0
-        if MEMORY.save_site(earth, block_yard):
+        if MEMORY.save_site(earth, block_yard, _damage_record(), _shed_record()):
             site_status = "Site saved"
     if Input.is_key_pressed(KEY_F10):
         site_forget_held += delta
@@ -1246,6 +1274,8 @@ func _build_animals() -> void:
         animals.watch.append(tipper)
     animals.weather = weather
     add_child(animals)
+    # A beast run into knocks the vehicle about (see _on_beast_hit).
+    animals.beast_hit.connect(_on_beast_hit)
     # The same machines open the countryside's gates as they come up.
     if countryside != null:
         countryside.machines = animals.watch
@@ -1842,20 +1872,27 @@ func _update_car_voice(delta: float, focus_db: float, away_db: float) -> void:
 
 # Impact damage on all three vehicles, and the tractor's damage art.
 func _build_damage() -> void:
+    # Softer than at first, by half: it takes real abuse to wreck one.
     var tractor_damage = DAMAGE.new()
     add_child(tractor_damage)
-    tractor_damage.setup(tractor, "Tractor", 1.6, 14.0, Vector3(0.0, 0.62, -0.55))
+    tractor_damage.setup(tractor, "Tractor", 1.6, 7.0, Vector3(0.0, 0.62, -0.55))
+    tractor_damage.roll_percent = 18.0
+    tractor_damage.intake_height = 0.7
     var digger_damage = DAMAGE.new()
     add_child(digger_damage)
     # Read from the undercarriage; the smoke comes off the engine hood at
     # the back of the house, which slews.
-    digger_damage.setup(digger.undercarriage, "Excavator", 1.0, 18.0, Vector3(0.35, 1.35, 1.05))
+    digger_damage.setup(digger.undercarriage, "Excavator", 1.0, 9.0, Vector3(0.35, 1.35, 1.05))
     digger_damage.smoke_frame = digger.upper
+    digger_damage.roll_percent = 22.0
+    digger_damage.intake_height = 1.1
     damages = [tractor_damage, digger_damage]
     if car != null:
         var car_damage = DAMAGE.new()
         add_child(car_damage)
-        car_damage.setup(car, "Car", 2.6, 9.0, Vector3(0.0, 1.0, -1.65))
+        car_damage.setup(car, "Car", 2.6, 4.5, Vector3(0.0, 1.0, -1.65))
+        car_damage.roll_percent = 15.0
+        car_damage.intake_height = 0.55
         damages.append(car_damage)
     for d in damages:
         d.knocked.connect(_on_knocked.bind(d))
@@ -1884,6 +1921,47 @@ func _build_damage() -> void:
         tractor_damage_art.name = "TractorDamageArt"
         tractor_damage_art.tractor = tractor
         add_child(tractor_damage_art)
+    _build_service_fx()
+    # The vehicles come back as battered as they were left.
+    if not smoke:
+        var saved: Array = MEMORY.load_damage()
+        for k in mini(saved.size(), damages.size()):
+            if saved[k] is Dictionary:
+                damages[k].restore(saved[k])
+
+# The old shed and its salvage bay (demolition_shed.gd): its pieces are
+# loose loads like any other once down, so the chain takes them.
+func _build_demolition() -> void:
+    if countryside == null or not ResourceLoader.exists(DEMOLITION.MODEL):
+        return
+    demolition = DEMOLITION.new()
+    demolition.name = "OldShed"
+    var low := INF
+    for dx in range(-6, 7, 2):
+        for dz in range(-4, 5, 2):
+            low = minf(low, countryside.ground(DEMOLITION_AT.x + dx, DEMOLITION_AT.y + dz))
+    add_child(demolition)
+    demolition.global_position = Vector3(DEMOLITION_AT.x, low, DEMOLITION_AT.y)
+    demolition.build(Callable(countryside, "ground"))
+    for id in demolition.bodies:
+        var body = demolition.bodies[id]
+        if body is RigidBody3D:
+            props.append(body)
+    demolition.machines = _vehicle_of.keys()
+    if not smoke:
+        var saved: Dictionary = MEMORY.load_shed()
+        if not saved.is_empty():
+            demolition.restore(saved)
+
+func _shed_record() -> Dictionary:
+    return demolition.record() if demolition != null else {}
+
+# Each vehicle's damage, for the site save.
+func _damage_record() -> Array:
+    var out: Array = []
+    for d in damages:
+        out.append(d.record())
+    return out
 
 func _on_knocked(amount: float, at: Vector3, d: Node) -> void:
     var voice: Node3D = [tractor_voice, digger_voice, car_voice][damages.find(d)] if damages.find(d) < 3 else null
@@ -1891,13 +1969,27 @@ func _on_knocked(amount: float, at: Vector3, d: Node) -> void:
         voice.fire("car_impact", clampf(0.4 + amount / 30.0, 0.4, 1.4), at)
     hook_status = "%s knocked: +%d%% damage (now %d%%)" % [d.label, roundi(amount), roundi(d.damage)]
 
-# Every tick: the damage takes effect on each machine, and a vehicle standing
-# still in a shed bay is serviced.
+# A beast run into: the vehicle takes the blow of a dead hit on its weight
+# (a 600 kg steer is no fence post). Never the excavator - it is the hammer.
+func _on_beast_hit(body: RigidBody3D, speed: float, kg: float) -> void:
+    if not _vehicle_of.has(body):
+        return
+    var k: int = _vehicle_of[body]
+    if k == 1:
+        return
+    var m: float = _vehicle_mass[k]
+    damages[k].struck(speed * kg / maxf(m + kg, 1.0), body.global_position)
+    beasts_hit += 1
+
+# Every tick: the damage takes effect on each machine, water floods engines,
+# and a vehicle standing still in the machinery shed is serviced.
 func _update_damage(delta: float) -> void:
     if damages.is_empty():
         return
     _vehicle_contacts()
     var bodies: Array = [tractor, digger.undercarriage, car]
+    var servicing: Node = null
+    var serviced_body: RigidBody3D = null
     for k in damages.size():
         var d = damages[k]
         var body: RigidBody3D = bodies[k]
@@ -1905,17 +1997,26 @@ func _update_damage(delta: float) -> void:
             if tractor_damage_art != null:
                 tractor_damage_art.set_state(int(d.stage))
             else:
-                tractor.power_factor = d.power_factor()
+                tractor.power_factor = maxf(d.power_factor(), LIMP_SHARE)
             if mower != null and bool(mower.get("pto_on")) and not bool(tractor.pto_available):
                 hook_status = mower.toggle_pto()
         elif k == 1:
-            digger.power_factor = minf(d.power_factor(), EXCAVATOR_STATE_TRAVEL[int(d.stage)])
+            digger.power_factor = maxf(minf(d.power_factor(), EXCAVATOR_STATE_TRAVEL[int(d.stage)]), LIMP_SHARE)
             if excavator_damage_art != null:
                 excavator_damage_art.set_state(int(d.stage))
         else:
             car.power_factor = d.power_factor()
             if car.has_method("set_damage_state"):
                 car.set_damage_state(int(d.stage))
+        # Water over the air intake: the engine floods, 5 % a second.
+        var wading := water_depth_at(body.global_position)
+        if wading > float(d.intake_height):
+            d.soak(FLOOD_RATE_PCT * delta, "flooding")
+        elif d.hazard == "flooding":
+            d.hazard = ""
+        var voice: Node = [tractor_voice, digger_voice, car_voice][k]
+        if voice != null and "rough" in voice:
+            voice.rough = clampf((float(d.damage) - 30.0) / 60.0, 0.0, 1.0)
         var bay := _bay_at(body.global_position)
         if bay != "" and body.linear_velocity.length() < 0.5 and d.damage > 0.0:
             if d.service_progress == 0.0:
@@ -1923,6 +2024,8 @@ func _update_damage(delta: float) -> void:
             d.repair(SERVICE_RATE_PCT * delta)
             var from: float = float(d.get_meta("service_from", 1.0))
             d.service_progress = clampf(1.0 - d.damage / maxf(from, 0.01), 0.001, 1.0)
+            servicing = d
+            serviced_body = body
             if d.damage <= 0.0:
                 d.services += 1
                 d.service_progress = 0.0
@@ -1930,6 +2033,7 @@ func _update_damage(delta: float) -> void:
                 hook_status = service_message
         else:
             d.service_progress = 0.0
+    _show_service(servicing, serviced_body, delta)
 
 # A new touch between two vehicles damages them by the change of speed a
 # dead (plastic) blow at their closing speed would give each: the closing
@@ -1939,6 +2043,12 @@ func _update_damage(delta: float) -> void:
 # The excavator is the hammer here, not the nail: its boom, arm, bucket and
 # blade are built to hit things and take nothing from it, and its house and
 # tracks only when something is driven into them faster than they moved.
+#
+# The same goes for a loose block or crate (its own mass, standing still
+# unless it was moving), and for a fence or gate: one hit at walking pace or
+# more gives way - its posts and wire or rails go down and it stops being
+# solid - and the vehicle carries on with most of its speed, taking a third
+# of it as the blow.
 func _vehicle_contacts() -> void:
     var now := {}
     for body in _vehicle_of:
@@ -1947,7 +2057,8 @@ func _vehicle_contacts() -> void:
             continue
         var mine: int = _vehicle_of[rb]
         for other in rb.get_colliding_bodies():
-            if not _vehicle_of.has(other) or int(_vehicle_of[other]) == mine:
+            var vehicle: bool = _vehicle_of.has(other)
+            if vehicle and int(_vehicle_of[other]) == mine:
                 continue
             var key := [rb.get_instance_id(), other.get_instance_id()]
             key.sort()
@@ -1956,21 +2067,64 @@ func _vehicle_contacts() -> void:
             now[key] = true
             if _touching.has(key):
                 continue
-            var theirs: int = _vehicle_of[other]
             var v_mine: Vector3 = _velocity_before.get(rb, rb.linear_velocity)
-            var v_theirs: Vector3 = _velocity_before.get(other, (other as RigidBody3D).linear_velocity)
-            var closing := (v_mine - v_theirs).length()
             var m_mine: float = _vehicle_mass[mine]
-            var m_theirs: float = _vehicle_mass[theirs]
             var at: Vector3 = (rb.global_position + (other as Node3D).global_position) * 0.5
-            if _hurts(rb, v_mine, v_theirs):
-                damages[mine].struck(closing * m_theirs / maxf(m_mine + m_theirs, 1.0), at)
-            if _hurts(other, v_theirs, v_mine):
-                damages[theirs].struck(closing * m_mine / maxf(m_mine + m_theirs, 1.0), at)
+            if vehicle:
+                var theirs: int = _vehicle_of[other]
+                var v_theirs: Vector3 = _velocity_before.get(other, (other as RigidBody3D).linear_velocity)
+                var closing := (v_mine - v_theirs).length()
+                var m_theirs: float = _vehicle_mass[theirs]
+                if _hurts(rb, v_mine, v_theirs):
+                    damages[mine].struck(closing * m_theirs / maxf(m_mine + m_theirs, 1.0), at)
+                if _hurts(other, v_theirs, v_mine):
+                    damages[theirs].struck(closing * m_mine / maxf(m_mine + m_theirs, 1.0), at)
+            elif (other as Node).has_meta("shed_owner") and demolition != null \
+                    and (not (other is RigidBody3D) or (other as RigidBody3D).freeze):
+                _shed_blow(rb, mine, other, v_mine, at)
+            elif other is RigidBody3D and props.has(other):
+                var prop := other as RigidBody3D
+                var v_prop: Vector3 = _velocity_before.get(prop, Vector3.ZERO)
+                var closing_prop := (v_mine - v_prop).length()
+                if _hurts(rb, v_mine, v_prop):
+                    damages[mine].struck(closing_prop * prop.mass / maxf(m_mine + prop.mass, 1.0), at)
+            elif other is StaticBody3D and (other as Node).has_meta("fence") and countryside != null:
+                var speed := v_mine.length()
+                if speed < FENCE_GIVES_MPS:
+                    continue
+                if countryside.break_fence(other, rb.global_position + v_mine.normalized() * 1.5, v_mine):
+                    fence_hits += 1
+                    if _hurts(rb, v_mine, Vector3.ZERO):
+                        damages[mine].struck(speed * FENCE_BLOW_SHARE, at)
+                    # It went through: most of the speed is still there.
+                    if mine != 1:
+                        rb.linear_velocity = v_mine * 0.75
     _touching = now
     for body in _vehicle_of:
         if is_instance_valid(body):
             _velocity_before[body] = (body as RigidBody3D).linear_velocity
+    for prop in props:
+        if is_instance_valid(prop) and not prop.freeze and not prop.sleeping:
+            _velocity_before[prop] = prop.linear_velocity
+
+# A machine runs into a piece of the old shed that is still frozen: a
+# standing one takes the blow (and comes down if it is enough - then a car
+# or tractor carries on through with most of its speed); one lying still is
+# just woken to move.
+func _shed_blow(rb: RigidBody3D, mine: int, piece: Node, v_mine: Vector3, at: Vector3) -> void:
+    if not demolition.down.has(str(piece.get_meta("shed_piece_id", ""))):
+        var speed := v_mine.length()
+        if speed < demolition.BLOW_FROM_MPS:
+            return
+        var kg: float = _vehicle_mass[mine]
+        if mine == 1 and rb != digger.undercarriage and rb != digger.upper:
+            kg = EXCAVATOR_TOOL_KG
+        if demolition.hit(piece, speed * kg) and mine != 1:
+            rb.linear_velocity = v_mine * 0.75
+            if _hurts(rb, v_mine, Vector3.ZERO):
+                damages[mine].struck(speed * FENCE_BLOW_SHARE, at)
+    else:
+        demolition.free_piece(piece)
 
 func _hurts(body: Node, v_self: Vector3, v_other: Vector3) -> bool:
     if int(_vehicle_of[body]) != 1:
@@ -1979,7 +2133,21 @@ func _hurts(body: Node, v_self: Vector3, v_other: Vector3) -> bool:
         return false
     return v_other.length() > v_self.length()
 
-# The shed whose bays a point is in, by label, or "".
+# How deep the water stands over the ground at a point: the dug-earth grid's
+# own water, or out in the country the river's surface over the land.
+func water_depth_at(at: Vector3) -> float:
+    if water == null:
+        return 0.0
+    var inner: float = water.depth_at(at)
+    if inner > 0.0:
+        return inner
+    var top: float = water.surface_at(at)
+    if top == -INF or countryside == null:
+        return 0.0
+    return maxf(top - float(countryside.outer_height(at.x, at.z)), 0.0)
+
+# Every shed on the site services: the one whose bays a point is in, named
+# for the player ("machinery shed", "hay shed"), or "" anywhere else.
 func _bay_at(at: Vector3) -> String:
     if countryside == null:
         return ""
@@ -1987,8 +2155,157 @@ func _bay_at(at: Vector3) -> String:
         var local: Vector3 = (bay[0] as Transform3D).affine_inverse() * at
         var half: Vector3 = bay[1]
         if absf(local.x) <= half.x and absf(local.z) <= half.z and local.y > -1.0 and local.y < 3.5:
-            return str(bay[2]).capitalize().replace("Farm Shed", "yard shed").to_lower()
+            return _shed_name(str(bay[2]))
     return ""
+
+static func _shed_name(label: String) -> String:
+    return label.capitalize().replace("Farm Shed", "yard shed").to_lower()
+
+# The nearest shed bay to a point, as [centre, name], or [] with none.
+func nearest_shed(from: Vector3) -> Array:
+    if countryside == null:
+        return []
+    var best: Array = []
+    var best_d := INF
+    for bay in countryside.service_bays:
+        var at: Vector3 = (bay[0] as Transform3D).origin
+        var d := Vector2(at.x - from.x, at.z - from.z).length()
+        if d < best_d:
+            best_d = d
+            best = [at, _shed_name(str(bay[2]))]
+    return best
+
+# --- the workshop at work: sparks, a work light, the noise, a bar ---
+
+func _build_service_fx() -> void:
+    service_fx = Node3D.new()
+    service_fx.name = "ServiceBayFx"
+    service_fx.visible = false
+    add_child(service_fx)
+    service_sparks = GPUParticles3D.new()
+    service_sparks.name = "WeldingSparks"
+    service_sparks.amount = 160
+    service_sparks.lifetime = 0.6
+    service_sparks.explosiveness = 0.15
+    service_sparks.local_coords = false
+    service_sparks.emitting = false
+    service_sparks.visibility_aabb = AABB(Vector3(-3, -2, -3), Vector3(6, 5, 6))
+    var motion := ParticleProcessMaterial.new()
+    motion.direction = Vector3.UP
+    motion.spread = 75.0
+    motion.initial_velocity_min = 1.8
+    motion.initial_velocity_max = 4.2
+    motion.gravity = Vector3(0, -9.8, 0)
+    motion.scale_min = 0.6
+    motion.scale_max = 1.2
+    var ramp := Gradient.new()
+    ramp.set_color(0, Color(1.0, 0.95, 0.7, 1.0))
+    ramp.set_color(1, Color(1.0, 0.35, 0.05, 0.0))
+    var ramp_texture := GradientTexture1D.new()
+    ramp_texture.gradient = ramp
+    motion.color_ramp = ramp_texture
+    service_sparks.process_material = motion
+    var spark := QuadMesh.new()
+    spark.size = Vector2(0.06, 0.06)
+    var hot := StandardMaterial3D.new()
+    hot.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    hot.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+    hot.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    hot.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+    hot.vertex_color_use_as_albedo = true
+    var glow := GradientTexture2D.new()
+    glow.fill = GradientTexture2D.FILL_RADIAL
+    glow.fill_from = Vector2(0.5, 0.5)
+    glow.fill_to = Vector2(0.5, 0.0)
+    glow.width = 32
+    glow.height = 32
+    var falloff := Gradient.new()
+    falloff.set_color(0, Color(1, 1, 1, 1))
+    falloff.set_color(1, Color(1, 1, 1, 0))
+    glow.gradient = falloff
+    hot.albedo_texture = glow
+    spark.material = hot
+    service_sparks.draw_pass_1 = spark
+    service_fx.add_child(service_sparks)
+    service_light = OmniLight3D.new()
+    service_light.name = "WorkLight"
+    service_light.light_color = Color(1.0, 0.93, 0.8)
+    service_light.light_energy = 2.2
+    service_light.omni_range = 9.0
+    service_fx.add_child(service_light)
+    service_arc = OmniLight3D.new()
+    service_arc.name = "WeldArc"
+    service_arc.light_color = Color(0.7, 0.85, 1.0)
+    service_arc.omni_range = 4.0
+    service_fx.add_child(service_arc)
+    service_noise = AudioStreamPlayer3D.new()
+    service_noise.name = "WorkshopNoise"
+    var clip = load(WORKSHOP_LOOP) if ResourceLoader.exists(WORKSHOP_LOOP) else null
+    if clip is AudioStreamWAV:
+        clip = clip.duplicate()
+        clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
+        clip.loop_begin = 0
+        clip.loop_end = int(clip.get_length() * float(clip.mix_rate))
+    service_noise.stream = clip
+    service_noise.unit_size = 10.0
+    service_fx.add_child(service_noise)
+    var canvas := CanvasLayer.new()
+    canvas.name = "ServiceBarLayer"
+    add_child(canvas)
+    service_bar = ProgressBar.new()
+    service_bar.name = "ServiceBar"
+    service_bar.min_value = 0.0
+    service_bar.max_value = 100.0
+    service_bar.show_percentage = false
+    service_bar.custom_minimum_size = Vector2(440, 26)
+    service_bar.anchor_left = 0.5
+    service_bar.anchor_right = 0.5
+    service_bar.anchor_top = 0.72
+    service_bar.anchor_bottom = 0.72
+    service_bar.offset_left = -220
+    service_bar.offset_right = 220
+    service_bar.visible = false
+    var fill := StyleBoxFlat.new()
+    fill.bg_color = Color(0.93, 0.55, 0.12)
+    fill.set_corner_radius_all(4)
+    var back := StyleBoxFlat.new()
+    back.bg_color = Color(0.06, 0.07, 0.08, 0.78)
+    back.set_corner_radius_all(4)
+    service_bar.add_theme_stylebox_override("fill", fill)
+    service_bar.add_theme_stylebox_override("background", back)
+    canvas.add_child(service_bar)
+    service_bar_label = Label.new()
+    service_bar_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    service_bar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    service_bar_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+    service_bar_label.add_theme_font_size_override("font_size", 15)
+    service_bar.add_child(service_bar_label)
+
+func _show_service(d: Node, body: RigidBody3D, delta: float) -> void:
+    if service_fx == null:
+        return
+    var on := d != null and body != null
+    service_fx.visible = on
+    service_sparks.emitting = on
+    if on:
+        _service_clock += delta
+        var side: Vector3 = body.global_transform.basis.x.normalized()
+        var flank := body.global_position + side * (1.1 if fmod(_service_clock, 9.0) < 4.5 else -1.1) + Vector3.UP * 0.55
+        service_sparks.global_position = flank
+        service_arc.global_position = flank
+        # The arc flickers as a welder's does.
+        service_arc.light_energy = 1.4 + 1.2 * absf(sin(_service_clock * 31.0) * sin(_service_clock * 13.0))
+        service_light.global_position = body.global_position + Vector3.UP * 3.2
+        service_noise.global_position = body.global_position + Vector3.UP * 1.0
+        if not service_noise.playing and service_noise.stream != null:
+            service_noise.play(randf() * 10.0)
+    elif service_noise.playing:
+        service_noise.stop()
+    var shown: bool = on and active_machine < damages.size() and damages[active_machine] == d
+    service_bar.visible = shown
+    if shown:
+        service_bar.value = float(d.service_progress) * 100.0
+        service_bar_label.text = "Servicing %s - %d%%" % [str(d.label).to_lower(), roundi(float(d.service_progress) * 100.0)]
 
 # The site's running score of knocks, across every vehicle.
 func damage_score() -> Dictionary:
@@ -2000,12 +2317,29 @@ func damage_score() -> Dictionary:
         out["services"] += int(d.services)
     return out
 
+func _demolition_hud() -> String:
+    if demolition == null or active_machine > 2:
+        return ""
+    var body: Node3D = [tractor, digger.undercarriage, car][active_machine]
+    if body == null or Vector2(body.global_position.x - DEMOLITION_AT.x, body.global_position.z - DEMOLITION_AT.y).length() > 60.0:
+        return ""
+    return "\n" + demolition.hud_text()
+
 func _damage_hud() -> String:
     if damages.is_empty() or active_machine >= damages.size():
         return ""
     var d = damages[[0, 1, 2][active_machine]]
     var score := damage_score()
-    return "\n%s  |  site: %d knocks, %d%% taken, %d serviced" % [d.status_text(),
+    var line: String = d.status_text()
+    var body: Node3D = [tractor, digger.undercarriage, car][active_machine]
+    var shed := nearest_shed(body.global_position)
+    if d.damage >= 1.0 and d.service_progress == 0.0 and not shed.is_empty():
+        var to: Vector3 = shed[0] - body.global_position
+        var compass := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        # -Z is north on this site.
+        var heading := fposmod(atan2(to.x, -to.z), TAU)
+        line += " - nearest the %s, %d m %s" % [shed[1], roundi(Vector2(to.x, to.z).length()), compass[int(round(heading / (TAU / 8.0))) % 8]]
+    return "\n%s  |  site: %d knocks, %d%% taken, %d serviced" % [line,
         int(score["knocks"]), roundi(float(score["taken"])), int(score["services"])]
 
 # Something to dig FOR. See grading_jobs.gd.
@@ -2395,6 +2729,11 @@ func _physics_process(delta: float) -> void:
     _update_mowing(delta)
     PROBE.enter("  strap search")
     digger.update_strap(props)
+    # The chain has a piece of the old shed: it is taken - out of the
+    # structure if it was standing, or woken where it lay.
+    var on_chain: RigidBody3D = digger.attached_load
+    if demolition != null and on_chain != null and on_chain.has_meta("shed_owner") and on_chain.freeze:
+        demolition.free_piece(on_chain)
     PROBE.leave("  strap search")
     # Placement and interlock run after the solver has stepped, so what the
     # yard reads is where the blocks actually ended up this tick. It is handed
@@ -3387,6 +3726,7 @@ func _process(delta: float) -> void:
     if auger != null and auger.mounted:
         status.text += "\n" + auger.status()
     status.text += _damage_hud()
+    status.text += _demolition_hud()
     if weather != null:
         status.text += "\nWeather %s  |  F11" % weather.describe()
         var wading: float = water.depth_at(target.global_position) if water != null else 0.0
@@ -3493,8 +3833,9 @@ func _resettable_bodies() -> Array[RigidBody3D]:
             digger.bucket, digger.dozer_blade]:
         if is_instance_valid(body):
             bodies.append(body)
+    # The old shed stays as it was left, like the machines' damage.
     for item in props:
-        if is_instance_valid(item):
+        if is_instance_valid(item) and not item.has_meta("shed_owner"):
             bodies.append(item)
     return bodies
 
@@ -3616,7 +3957,7 @@ func _save_site_now() -> void:
     if earth == null or not _playing():
         return
     site_saved_clock = 0.0
-    if MEMORY.save_site(earth, block_yard):
+    if MEMORY.save_site(earth, block_yard, _damage_record(), _shed_record()):
         site_status = "Site saved"
         print("SITE_MEMORY saved on request")
     else:

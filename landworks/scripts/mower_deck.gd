@@ -150,6 +150,12 @@ func build(machine: RigidBody3D, long_grass: Node3D, ground: Callable) -> bool:
 
 # A moving part of the model is a mesh at the model's origin; put it under a
 # node at its real pivot, named as it was, so it turns about that pivot.
+# A part whose node already stands at the pivot (the deck's blades,
+# pulleys, chute, gauge wheels and lift links: modelled about their own
+# centres and placed by the node) is hung there as it is. Taking the pivot
+# as an offset on top of that turned each one about a point twice as far
+# out - the outer blades swung round 0.5 m outside the deck. A part
+# modelled in place at the origin is hung at the pivot and drawn back by it.
 static func repivot(root: Node, part: String, pivot: Vector3) -> Node3D:
 	var node := root.find_child(part, true, false) as Node3D
 	if node == null:
@@ -168,13 +174,14 @@ static func repivot(root: Node, part: String, pivot: Vector3) -> Node3D:
 	parent.add_child(holder)
 	# Same owner as the part, so the imported scene stays consistent.
 	holder.owner = node.owner
-	holder.transform = node.transform * Transform3D(Basis(), pivot)
+	var placed := node.transform.origin.distance_to(pivot) < 0.01
+	holder.transform = node.transform if placed else node.transform * Transform3D(Basis(), pivot)
 	var owned_by := node.owner
 	node.owner = null
 	parent.remove_child(node)
 	holder.add_child(node)
 	node.owner = owned_by
-	node.transform = Transform3D(Basis(), -pivot)
+	node.transform = Transform3D.IDENTITY if placed else Transform3D(Basis(), -pivot)
 	return holder
 
 func cut_height() -> float:

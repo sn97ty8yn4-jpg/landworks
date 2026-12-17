@@ -32,6 +32,11 @@ func _run(sandbox: Node3D) -> void:
 		return
 	var car: RigidBody3D = sandbox.car
 	var cd = sandbox.damages[2]
+	# A game open alongside can autosave between forget() and the world's
+	# load: start from new whatever came off the disk.
+	for d in sandbox.damages:
+		d.restore({})
+	await _ticks(120)
 	if cd.damage > 0.0:
 		_fail(2, "car damaged %.1f%% just standing" % cd.damage)
 		return
@@ -67,28 +72,54 @@ func _run(sandbox: Node3D) -> void:
 		return
 	var crash := "car hit wall at %.0f km/h: %.1f%% damage, power %.2f" % [at_kmh, cd.damage, car.power_factor]
 	wall.queue_free()
-	# 2. Into the yard shed's bay, on its slab, and wait.
+	# 2. The yard shed's slab holds the car up and starts servicing it; the
+	# machinery shed finishes the job - with the bar, the sparks, the light
+	# and the noise.
+	sandbox._select_machine(2)
+	var yard_bay: Array = []
 	var bay: Array = []
 	for b in sandbox.countryside.service_bays:
 		if str(b[2]) == "FarmShed":
+			yard_bay = b
+		elif str(b[2]) == "MachineryShed":
 			bay = b
-	if bay.is_empty():
-		_fail(5, "the yard shed has no service bay")
+	if bay.is_empty() or yard_bay.is_empty():
+		_fail(5, "no machinery shed bay (or no yard shed) to test")
 		return
-	var frame: Transform3D = bay[0]
+	var yard_frame: Transform3D = yard_bay[0]
 	car.benchmark_brake = 0.0
-	car.global_transform = Transform3D(frame.basis, frame * Vector3(0, 0.9, 0))
+	car.global_transform = Transform3D(yard_frame.basis, yard_frame * Vector3(0, 0.9, 0))
 	car.linear_velocity = Vector3.ZERO
 	car.angular_velocity = Vector3.ZERO
 	await _ticks(120)
-	var slab_top: float = (frame * Vector3(0, 0.06, 0)).y
+	var slab_top: float = (yard_frame * Vector3(0, 0.06, 0)).y
 	if absf(car.global_position.y - slab_top) > 0.08:
 		_fail(6, "car stands at %.2f m on a slab whose top is %.2f m" % [car.global_position.y, slab_top])
 		return
+	# Every shed services: half a second in the yard shed takes damage off.
+	var unserviced: float = cd.damage
+	await _ticks(60)
+	if cd.damage > unserviced - 5.0 or not sandbox.service_bar.visible:
+		_fail(6, "half a second in the yard shed: damage %.1f -> %.1f%%, bar %s" % [unserviced, cd.damage, sandbox.service_bar.visible])
+		return
+	cd.take(unserviced - cd.damage)
+	await _ticks(10)
+	var frame: Transform3D = bay[0]
+	car.global_transform = Transform3D(frame.basis, frame * Vector3(0, 0.9, 0))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
 	var knocks_before: int = cd.knocks
+	await _ticks(150)
+	if not (sandbox.service_bar.visible and sandbox.service_sparks.emitting and sandbox.service_fx.visible):
+		_fail(7, "servicing shows no bar (%s) or sparks (%s)" % [sandbox.service_bar.visible, sandbox.service_sparks.emitting])
+		return
+	var bar_text: String = sandbox.service_bar_label.text
 	await _ticks(120 * 8)
 	if cd.damage > 0.0 or cd.services != 1 or car.power_factor < 1.0:
-		_fail(7, "after 8 s in the bay: damage %.1f%%, services %d, power %.2f" % [cd.damage, cd.services, car.power_factor])
+		_fail(7, "after 8 s in the machinery shed: damage %.1f%%, services %d, power %.2f" % [cd.damage, cd.services, car.power_factor])
+		return
+	if sandbox.service_bar.visible or sandbox.service_sparks.emitting:
+		_fail(7, "the workshop is still at it after the service")
 		return
 	if cd.knocks != knocks_before:
 		_fail(8, "settling on the shed slab scored a knock")
@@ -197,9 +228,46 @@ func _run(sandbox: Node3D) -> void:
 			_fail(15, "car at %.0f%% shows crash state %d" % [cd.damage, car.damage_state])
 			return
 		car_states.append("D%d cap %s steer %.2f" % [state, str(car.damage_speed_cap_kmh), car.damage_steer])
-	if car.damage_drive <= 0.0 or car.damage_speed_cap_kmh <= 0.0:
-		_fail(16, "a D3 car cannot limp to the shed")
+	# Limp home at 60 % of the top speed: the cap, and the power to reach it.
+	var limp_cap: float = car.damage_speed_cap_kmh
+	var limp_share: float = maxf(car.power_factor * car.damage_drive, car.LIMP_POWER)
+	if limp_cap < 0.6 * car.GOVERNOR_KMH - 0.01 or limp_share < 0.45:
+		_fail(16, "a D3 car limps at %.0f km/h cap with %.2f of its power" % [limp_cap, limp_share])
 		return
+	var tractor_limp: Dictionary = art.profile(3)
+	if float(tractor_limp["speed"]) < 0.6 or float(tractor_limp["power"]) < 0.6:
+		_fail(16, "a wrecked tractor limps at %s" % str(tractor_limp))
+		return
+	var digger_was: Dictionary = sandbox.damages[1].record()
+	sandbox.damages[1].take(100.0)
+	await _ticks(4)
+	if sandbox.digger.power_factor < 0.6:
+		_fail(16, "a wrecked excavator trams at %.2f of its speed" % sandbox.digger.power_factor)
+		return
+	sandbox.damages[1].restore(digger_was)
+	await _ticks(4)
+	# And it pulls: from rest, a D3 car passes 20 km/h in 3 s (a healthy one
+	# makes about 40; the old crawl was held to 10). Three seconds is the
+	# clear run from here, short of the excavator.
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(2.0, 0.3, 24.0))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	await _ticks(60)
+	car.benchmark_enabled = true
+	car.benchmark_brake = 0.0
+	car.benchmark_throttle = 1.0
+	var limp_kmh := 0.0
+	for _i in 120 * 3:
+		await physics_frame
+		limp_kmh = maxf(limp_kmh, car.speed_kmh)
+	car.benchmark_throttle = 0.0
+	car.benchmark_brake = 1.0
+	await _ticks(240)
+	car.benchmark_brake = 0.0
+	if limp_kmh < 20.0:
+		_fail(16, "a D3 car only made %.0f km/h in 3 s" % limp_kmh)
+		return
+	car_states.append("D3 makes %.0f km/h in 3 s (cap %.0f)" % [limp_kmh, limp_cap])
 	cd.repair(100.0)
 	await _ticks(4)
 	if car.damage_state != 0 or car_body.mesh != car_new or car.damage_speed_cap_kmh != INF:
@@ -225,7 +293,173 @@ func _run(sandbox: Node3D) -> void:
 	if xart.state != 0 or not xart._original.is_empty():
 		_fail(20, "a repaired excavator is not back to new")
 		return
+	# 7. The engine going: oil from 40 %, fire from 90 %, a rough note.
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(2.0, 0.3, 24.0))
+	car.linear_velocity = Vector3.ZERO
+	await _ticks(60)
+	cd.take(95.0)
+	await _ticks(120 * 3)
+	var rough: float = sandbox.car_voice.rough if sandbox.car_voice != null else -1.0
+	if not cd.leaking() or cd.oil_spots() < 1 or not cd.burning() or (sandbox.car_voice != null and rough <= 0.5):
+		_fail(24, "car at %.0f%%: oil %s (%d spots), fire %s, rough %.2f" % [cd.damage, cd.leaking(), cd.oil_spots(), cd.burning(), rough])
+		return
+	var engine := "at %.0f%%: %d oil spots, on fire, engine rough %.2f" % [cd.damage, cd.oil_spots(), rough]
+	cd.repair(100.0)
+	await _ticks(4)
+	if cd.burning():
+		_fail(24, "a repaired car is still burning")
+		return
+	# 8. Over on its roof.
+	var roll_knocks: int = cd.knocks
+	car.global_transform = Transform3D(Basis(Vector3.FORWARD, PI), Vector3(2.0, 2.2, 24.0))
+	car.linear_velocity = Vector3.ZERO
+	await _ticks(240)
+	if cd.knocks <= roll_knocks or cd.damage < 14.0:
+		_fail(25, "rolled on its roof: knocks %d -> %d, damage %.1f%%" % [roll_knocks, cd.knocks, cd.damage])
+		return
+	var rolled := "rolled: %.1f%%" % cd.damage
+	cd.repair(100.0)
+	# 9. Into deep water.
+	# Water a car could be driven into, over its air intake but under 2 m,
+	# sounded every 4 m within the drivable country.
+	var deep := Vector3.INF
+	var deepest := 0.0
+	if sandbox.water != null:
+		for x in range(-180, 181, 4):
+			for z in range(-180, 181, 4):
+				var at := Vector3(x, sandbox.countryside.ground(x, z), z)
+				var depth: float = sandbox.water_depth_at(at)
+				deepest = maxf(deepest, depth)
+				if depth > cd.intake_height + 0.25 and depth < 2.0 and deep == Vector3.INF:
+					deep = at
+	var flooded := "deepest water %.2f m: too shallow to flood" % deepest
+	if deep != Vector3.INF:
+		car.global_transform = Transform3D(Basis.IDENTITY, Vector3(deep.x, sandbox.countryside.ground(deep.x, deep.z) + 0.6, deep.z))
+		car.linear_velocity = Vector3.ZERO
+		car.angular_velocity = Vector3.ZERO
+		var dry: float = cd.damage
+		await _ticks(240)
+		if cd.damage < dry + 5.0 or cd.hazard != "flooding":
+			_fail(26, "a car %.1f m deep in water: damage %.1f -> %.1f%%, %s" % [sandbox.water_depth_at(car.global_position), dry, cd.damage, cd.hazard])
+			return
+		flooded = "flooded %.1f m deep at %s (car at %s): +%.1f%% in 2 s" % [sandbox.water_depth_at(car.global_position), str(deep.snappedf(1.0)), str(car.global_position.snappedf(0.1)), cd.damage - dry]
+		cd.repair(100.0)
+		car.global_transform = Transform3D(Basis.IDENTITY, Vector3(2.0, 0.3, 24.0))
+		car.linear_velocity = Vector3.ZERO
+		await _ticks(30)
+		cd.hazard = ""
+	# 10. Through a fence at 25 km/h: it goes down, the car goes on. A bay
+	# with a clear, level run-up is picked (a gum by a fence would stop it
+	# first), and the car is launched at speed the tick it is placed.
+	var fence: CollisionShape3D = null
+	var across := Vector3.ZERO
+	var space: PhysicsDirectSpaceState3D = car.get_world_3d().direct_space_state
+	var ground_at: Callable = func(q: Vector3) -> float: return sandbox.countryside.ground(q.x, q.z)
+	for body in sandbox.countryside.solid.get_children():
+		if str(body.get_meta("fence", "")) != "wire":
+			continue
+		for c in body.get_children():
+			if not (c is CollisionShape3D) or (c as CollisionShape3D).disabled:
+				continue
+			var p: Vector3 = c.global_position
+			if Vector2(p.x, p.z).length() < 40.0 or Vector2(p.x, p.z).length() > 140.0:
+				continue
+			for sgn in [1.0, -1.0]:
+				var dir: Vector3 = (c as Node3D).global_transform.basis.x * sgn
+				dir.y = 0.0
+				dir = dir.normalized()
+				var from: Vector3 = p - dir * 7.0
+				var beyond: Vector3 = p + dir * 6.0
+				if absf(float(ground_at.call(from)) - float(ground_at.call(p))) > 0.4 \
+						or absf(float(ground_at.call(beyond)) - float(ground_at.call(p))) > 0.4:
+					continue
+				var ray := PhysicsRayQueryParameters3D.create(
+					Vector3(from.x, float(ground_at.call(from)) + 0.9, from.z),
+					Vector3(beyond.x, float(ground_at.call(beyond)) + 0.9, beyond.z))
+				ray.exclude = [car.get_rid()]
+				var hit := space.intersect_ray(ray)
+				if not hit.is_empty() and hit["collider"] == body and hit.get("shape", -1) >= 0:
+					fence = c
+					across = dir
+					break
+			if fence != null:
+				break
+		if fence != null:
+			break
+	if fence == null:
+		_fail(27, "no wire fence with a clear run-up found")
+		return
+	var through := fence.global_position
+	var start := through - across * 7.0
+	start.y = sandbox.countryside.ground(start.x, start.z) + 0.45
+	var broken_before: int = sandbox.countryside.fences_broken
+	var fence_damage: float = cd.damage
+	car.global_transform = Transform3D(Basis.looking_at(across), start)
+	car.linear_velocity = across * 7.0
+	car.angular_velocity = Vector3.ZERO
+	for i in 120 * 3:
+		await physics_frame
+		if sandbox.countryside.fences_broken == broken_before and i < 150:
+			car.linear_velocity = Vector3(across.x * 7.0, car.linear_velocity.y, across.z * 7.0)
+	var past: float = (car.global_position - through).dot(across)
+	if sandbox.countryside.fences_broken <= broken_before or not fence.disabled or past < 1.0 or cd.damage <= fence_damage:
+		_fail(28, "through a fence at 25 km/h: broken %d -> %d, collider off %s, %.1f m past, car %.1f -> %.1f%%" % [
+			broken_before, sandbox.countryside.fences_broken, fence.disabled, past, fence_damage, cd.damage])
+		return
+	var fenced := "fence knocked down at 25 km/h: car +%.1f%%, %.1f m beyond" % [cd.damage - fence_damage, past]
+	cd.repair(100.0)
+	# 11. A steer hit at 40 km/h; and a block dropped on the roof.
+	var cow_before: float = cd.damage
+	sandbox.animals.beast_hit.emit(car, 11.0, 600.0)
+	await _ticks(30)
+	if cd.damage <= cow_before:
+		_fail(29, "running down a 600 kg steer at 40 km/h did no damage")
+		return
+	var cow := "steer at 40 km/h: +%.1f%%" % (cd.damage - cow_before)
+	cd.repair(100.0)
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(2.0, 0.3, 24.0))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	await _ticks(90)
+	var block: RigidBody3D = null
+	for prop in sandbox.props:
+		if is_instance_valid(prop) and prop.mass > 200.0:
+			block = prop
+			break
+	var block_text := "no heavy prop"
+	if block != null:
+		var block_was: float = cd.damage
+		block.global_transform = Transform3D(Basis.IDENTITY, car.global_position + Vector3(0, 3.0, 0))
+		block.linear_velocity = Vector3(0, -6.0, 0)
+		block.angular_velocity = Vector3.ZERO
+		block.sleeping = false
+		await _ticks(120)
+		if cd.damage <= block_was:
+			_fail(30, "a %.0f kg block dropped on the roof did no damage" % block.mass)
+			return
+		block_text = "%.0f kg block on the roof: +%.1f%%" % [block.mass, cd.damage - block_was]
+		block.global_transform = Transform3D(Basis.IDENTITY, Vector3(30, 2, 30))
+		cd.repair(100.0)
+	# 12. Damage goes in the site save and comes back out.
+	cd.take(40.0)
+	var kept: Array = sandbox._damage_record()
+	if not MEMORY.save_site(sandbox.earth, sandbox.block_yard, kept):
+		_fail(31, "the site would not save")
+		return
+	var back: Array = MEMORY.load_damage()
+	MEMORY.forget()
+	if back.size() != 3 or absf(float(back[2].get("damage", -1.0)) - cd.damage) > 0.01:
+		_fail(31, "saved damage came back as %s" % str(back))
+		return
+	var fresh = load("res://landworks/scripts/machine_damage.gd").new()
+	fresh.restore(back[2])
+	var restored_ok: bool = absf(fresh.damage - cd.damage) < 0.01 and fresh.stage == cd.stage
+	fresh.free()
+	if not restored_ok:
+		_fail(31, "restored damage does not match")
+		return
+	var hazards := "%s | %s | %s | %s | %s | %s | save round trip ok" % [engine, rolled, flooded, fenced, cow, block_text]
 	var score: Dictionary = sandbox.damage_score()
-	print("DAMAGE PASS %s | %s | %s | serviced in %s | tractor power by state %s | car %s | KX080 D%d dents %d parts, loaded in %.0f ms | site %s" % [crash, rammed, on_bucket, bay[2], powers, car_states, dented_state, swapped, xart.last_load_ms, score])
+	print("DAMAGE PASS %s | %s | %s | serviced in %s (%s) | tractor power by state %s | car %s | KX080 D%d dents %d parts, loaded in %.0f ms | %s | site %s" % [crash, rammed, on_bucket, bay[2], bar_text, powers, car_states, dented_state, swapped, xart.last_load_ms, hazards, score])
 	MEMORY.forget()
 	quit(0)

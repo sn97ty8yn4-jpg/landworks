@@ -86,6 +86,14 @@ const CONVERTER_STALL_RPM := 2300.0
 const CONVERTER_MAX_MULTIPLY := 1.75
 const SHIFT_TIME_S := 0.28
 const GOVERNOR_KMH := 180.0
+# Damaged, it still reaches this share of the governed top speed (108 km/h),
+# with at least this share of its power to get there: a limp home, not a
+# crawl. The crash states' own lower caps and torque cuts give way to it.
+const LIMP_SHARE := 0.6
+const LIMP_POWER := 0.45
+# The pack's wrecks also drag their tyres at up to 9 times the rolling
+# resistance, which no limp-home power gets past: it is held to D1's 2.
+const LIMP_ROLLING := 2.0
 # Front share of drive. The SPA AWD is front-biased until it slips.
 const FRONT_DRIVE_SHARE := 0.55
 # Brake capacity is above what any tyre can take, so the stop is always at
@@ -382,9 +390,11 @@ static func crash_available() -> bool:
 
 # The crash state the car shows and drives with, 0 (healthy) to 3. The
 # pack's D3 is immobilised outright - no drive, no steering - which would
-# leave a player no way to reach the shed for the service that repairs it;
-# here it keeps a limp-home crawl instead: 12% drive, 10 km/h, a third of
-# the steering.
+# leave a player no way to reach a shed for the service that repairs it.
+# Every state here limps home instead: never under 60% of the top speed
+# (LIMP_SHARE), 45% of the power (enough to hold 108 km/h on topsoil),
+# or over twice the rolling drag, and D3
+# keeps a third of the steering.
 func set_damage_state(level: int) -> void:
     level = clampi(level, 0, 3)
     if level == damage_state:
@@ -405,11 +415,10 @@ func set_damage_state(level: int) -> void:
     var drive := float(state.get("drive_torque_multiplier", 1.0))
     var cap = state.get("speed_cap_kmh", null)
     damage_steer = float(state.get("steering_authority", 1.0))
-    damage_rolling = float(state.get("rolling_resistance_multiplier", 1.0))
-    damage_speed_cap_kmh = INF if cap == null else float(cap)
+    damage_rolling = minf(float(state.get("rolling_resistance_multiplier", 1.0)), LIMP_ROLLING)
+    damage_speed_cap_kmh = INF if cap == null else maxf(float(cap), LIMP_SHARE * GOVERNOR_KMH)
     if level == 3:
         drive = maxf(drive, 0.12)
-        damage_speed_cap_kmh = maxf(damage_speed_cap_kmh, 10.0)
         damage_steer = maxf(damage_steer, 0.33)
     damage_drive = drive
     # The struck right front: knocked back, up and in, toed and cambered.
@@ -709,7 +718,7 @@ func _torque_at(rpm: float) -> float:
     if damage_speed_cap_kmh < INF:
         # Governed: torque fades over the last 4 km/h to the ceiling.
         t *= clampf((damage_speed_cap_kmh - absf(speed_kmh)) / 4.0, 0.0, 1.0)
-    return t * power_factor * damage_drive
+    return t * maxf(power_factor * damage_drive, LIMP_POWER)
 
 func _drivetrain(delta: float, mps: float) -> float:
     var ratio: float = (REVERSE_RATIO if gear < 0 else float(GEARS[gear - 1])) * FINAL_DRIVE

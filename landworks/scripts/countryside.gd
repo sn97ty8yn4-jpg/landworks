@@ -1397,8 +1397,10 @@ func _rail_piece(p0: Vector2, p1: Vector2, anywhere := false) -> void:
 	var dir := (p1 - p0).normalized()
 	var forward := Vector3(dir.x * length, g1 - g0, dir.y * length).normalized()
 	var mid := (p0 + p1) * 0.5
+	var before := solid.get_child_count()
 	_solid_box(Vector3(0.25, FENCE_HEIGHT_M + 0.3, length),
 		Transform3D(Basis.looking_at(forward, Vector3.UP), Vector3(mid.x, (g0 + g1) * 0.5 + (FENCE_HEIGHT_M + 0.3) * 0.5 - 0.3, mid.y)), anywhere)
+	_tag_new(before, "rail")
 	stats["fence_m"] += length
 	stats["solid_fence_m"] += length
 
@@ -1415,6 +1417,152 @@ func _wire_piece(p0: Vector2, p1: Vector2, strainer: bool) -> void:
 			_part(Vector3(p0.x, g0 + y, p0.y), Vector3(p1.x, g1 + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"), "wire")
 	stats["fence_m"] += p0.distance_to(p1)
 
+# --- fences that give way ---
+
+# Fence and gate colliders made since `before` are marked, so a vehicle that
+# runs into one knows what it hit (sandbox_world, damage).
+func _tag_new(before: int, kind: String) -> void:
+	for i in range(before, solid.get_child_count()):
+		solid.get_child(i).set_meta("fence", kind)
+
+var fences_broken := 0
+
+# A vehicle has gone through the fence or gate `body` near `near`, heading
+# `travel`: the piece it hit stops being solid, and its posts, wire, rails or
+# gate are knocked over the way it was going. Returns whether anything gave.
+func break_fence(body: Node, near: Vector3, travel: Vector3) -> bool:
+	var kind := str(body.get_meta("fence", ""))
+	if kind == "":
+		return false
+	var gone: Array[Vector3] = []
+	if kind == "wire":
+		# One body for every wire fence: only the bays by the vehicle go.
+		var best: CollisionShape3D = null
+		var best_d := INF
+		for c in body.get_children():
+			if not (c is CollisionShape3D) or (c as CollisionShape3D).disabled:
+				continue
+			var shape := c as CollisionShape3D
+			var d := _to_segment(shape, near)
+			if d < best_d:
+				best_d = d
+				best = shape
+		if best == null or best_d > 4.0:
+			return false
+		for c in body.get_children():
+			if c is CollisionShape3D and not (c as CollisionShape3D).disabled \
+					and (c == best or _to_segment(c, near) < 1.2):
+				(c as CollisionShape3D).disabled = true
+				gone.append_array(_segment_points(c))
+	elif kind == "leaf":
+		var leaf: Dictionary = swinging[int(body.get_meta("leaf"))]
+		if leaf.get("broken", false):
+			return false
+		leaf["broken"] = true
+		(leaf["shape"] as CollisionShape3D).disabled = true
+		var node := leaf["node"] as Node3D
+		node.basis = Basis(_tip_axis(travel), 1.35) * node.basis
+		node.position.y = float(leaf["ground"]) + 0.05
+		gone.append(node.global_position)
+	else:
+		for c in body.get_children():
+			if c is CollisionShape3D and not (c as CollisionShape3D).disabled:
+				(c as CollisionShape3D).disabled = true
+				gone.append_array(_segment_points(c))
+	if gone.is_empty():
+		return false
+	_knock_over(gone, travel)
+	fences_broken += 1
+	return true
+
+static func _tip_axis(travel: Vector3) -> Vector3:
+	var flat := Vector3(travel.x, 0.0, travel.z)
+	if flat.length() < 0.01:
+		flat = Vector3.FORWARD
+	return flat.normalized().cross(Vector3.UP).normalized() * -1.0
+
+# How far `at` is from the long axis of a fence box (its local Z).
+func _to_segment(shape: CollisionShape3D, at: Vector3) -> float:
+	var local := shape.global_transform.affine_inverse() * at
+	var half := (shape.shape as BoxShape3D).size.z * 0.5 if shape.shape is BoxShape3D else 1.5
+	return Vector2(local.x, maxf(absf(local.z) - half, 0.0)).length()
+
+func _segment_points(shape: CollisionShape3D) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var half := (shape.shape as BoxShape3D).size.z * 0.5 if shape.shape is BoxShape3D else 1.5
+	var steps := maxi(1, ceili(half * 2.0))
+	for k in range(steps + 1):
+		out.append(shape.global_transform * Vector3(0, 0, -half + 2.0 * half * float(k) / float(steps)))
+	return out
+
+# Every fence or gate instance standing at those points goes down, tipped
+# about its foot the way the vehicle was going.
+func _knock_over(points: Array[Vector3], travel: Vector3) -> void:
+	var axis := _tip_axis(travel)
+	var down: Array[Vector3] = []
+	var wire_holders: Array[MultiMeshInstance3D] = []
+	var pending: Array[Node] = [self]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		pending.append_array(node.get_children())
+		if not (node is MultiMeshInstance3D):
+			continue
+		var label := String(node.name)
+		if not (label.begins_with("Fence") or label.begins_with("Gates")):
+			continue
+		var holder := node as MultiMeshInstance3D
+		var mm := holder.multimesh
+		if mm == null:
+			continue
+		var to_local := holder.global_transform.affine_inverse()
+		# A wire bay runs from its post along its own x for a bay's length:
+		# it goes down if any of it is by the break.
+		var reach := float(MODELS.settings("fence_wire_span").get("span_m", 2.5)) if label.begins_with("FenceWire") else 0.0
+		for i in mm.instance_count:
+			var t := mm.get_instance_transform(i)
+			var at := holder.global_transform * t.origin
+			var tip := holder.global_transform * (t * Vector3(reach, 0.0, 0.0))
+			var close := false
+			for q in points:
+				var flat := Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.z), Vector2(at.x, at.z), Vector2(tip.x, tip.z))
+				if flat.distance_to(Vector2(q.x, q.z)) < 1.2:
+					close = true
+					break
+			if not close:
+				continue
+			var key := "%s:%d" % [holder.get_instance_id(), i]
+			if _knocked.has(key):
+				continue
+			_knocked[key] = true
+			var foot := Vector3(at.x, ground(at.x, at.z) + 0.06, at.z)
+			var world_basis := holder.global_transform.basis * t.basis
+			var fallen := Transform3D(Basis(axis, 1.3 + randf() * 0.2) * world_basis, foot)
+			mm.set_instance_transform(i, to_local * fallen)
+			if reach > 0.0:
+				down.append(at)
+		if reach > 0.0:
+			wire_holders.append(holder)
+	# The bay that ran up to a post now lying down has its wire dragged to
+	# the ground with it, rather than ending in the air where the post was.
+	var reach_m := float(MODELS.settings("fence_wire_span").get("span_m", 2.5))
+	for holder in wire_holders:
+		var mm := holder.multimesh
+		for i in mm.instance_count:
+			var key := "%s:%d" % [holder.get_instance_id(), i]
+			if _knocked.has(key):
+				continue
+			var t := mm.get_instance_transform(i)
+			var tip := holder.global_transform * (t * Vector3(reach_m, 0.0, 0.0))
+			for fell in down:
+				if Vector2(tip.x - fell.x, tip.z - fell.z).length() < 0.5:
+					_knocked[key] = true
+					var sloped := t.basis
+					sloped.x = sloped.x + Vector3(0.0, -FENCE_HEIGHT_M / reach_m, 0.0)
+					mm.set_instance_transform(i, Transform3D(sloped, t.origin))
+					break
+
+var _knocked := {}
+
 # A wire fence piece out in the drivable country stops a machine as the
 # rails do. All of them are one body, put together before it goes in the
 # world (see _drive_bounds), so it is built once.
@@ -1425,6 +1573,7 @@ func _wire_solid(p0: Vector2, p1: Vector2) -> void:
 	if _wire_body == null:
 		_wire_body = StaticBody3D.new()
 		_wire_body.name = "WireFences"
+		_wire_body.set_meta("fence", "wire")
 		_wire_body.collision_layer = 1
 		_wire_body.collision_mask = 0
 	var g0 := ground(p0.x, p0.y)
@@ -1507,8 +1656,10 @@ func _gate(hinge: Vector2, shut: Vector2, open: Vector2, length: float, centre: 
 	_part(Vector3(hinge.x, g + 0.25, hinge.y), Vector3(tip.x, gt + 1.13, tip.y), Vector2(0.035, 0.035), steel, "gate")
 	if solid_too:
 		var mid := (hinge + tip) * 0.5
+		var before := solid.get_child_count()
 		_solid_box(Vector3(0.12, 1.3, length), Transform3D(Basis.looking_at(Vector3(shut.x, 0, shut.y), Vector3.UP),
 			Vector3(mid.x, (g + gt) * 0.5 + 0.65, mid.y)), true)
+		_tag_new(before, "gate")
 
 # A gate that swings: drawn as a node of its own turning on its hinge, with
 # a collider that stands where the gate is when it is shut or open and is
@@ -1546,6 +1697,8 @@ func _swing_gate(hinge: Vector2, g: float, shut: Vector2, open: Vector2, length:
 	solid.add_child(body)
 	leaf["body"] = body
 	leaf["shape"] = shape
+	body.set_meta("fence", "leaf")
+	body.set_meta("leaf", swinging.size())
 	leaf["ground"] = g
 	stats["colliders"] += 1
 	stats["swinging_gates"] += 1
@@ -1566,6 +1719,8 @@ static func _leaf_dir(leaf: Dictionary) -> Vector2:
 	return shut.rotated(shut.angle_to(leaf["open"]) * float(leaf["amount"]))
 
 func _pose_leaf(leaf: Dictionary) -> void:
+	if leaf.get("broken", false):
+		return
 	var dir := _leaf_dir(leaf)
 	var turn := Basis(Vector3.UP, atan2(-dir.y, dir.x))
 	var hinge: Vector2 = leaf["hinge"]
@@ -1588,6 +1743,8 @@ func _physics_process(delta: float) -> void:
 			var at: Vector3 = (body as Node3D).global_position
 			near.append(Vector2(at.x, at.z))
 	for leaf in swinging:
+		if leaf.get("broken", false):
+			continue
 		var centre: Vector2 = leaf["centre"]
 		var wanted := false
 		for at in near:

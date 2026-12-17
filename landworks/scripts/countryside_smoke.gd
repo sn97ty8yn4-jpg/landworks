@@ -120,20 +120,31 @@ func _run() -> void:
 	check(beyond.is_empty(), "There is ground past the drivable country's boundary")
 
 	# --- 5. a fence stops the tractor; the tractor climbs a paddock ---
+	# Fences give way to a vehicle driven into them faster than
+	# FENCE_GIVES_MPS (damage_smoke drives through one); pushed into at a
+	# crawl, one holds. This is the crawl: the run-up is short and the
+	# throttle low, and the speed it meets the rails at is checked, so the
+	# fence is shown holding a tractor that has not broken it.
 	var tractor: RigidBody3D = world.tractor
 	world.hitch_coupler.release()
 	await frames(10)
 	# Facing south (+z) down the lane, short of the fence at z = 52.5 but off
 	# the gate, so it drives square into the rails.
 	var lane_x := 14.0
-	var start_h: float = earth.surface_height(Vector3(lane_x, 0, 44.0))
-	tractor.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(lane_x, start_h + 0.8, 44.0))
+	var start_z := 49.5
+	var start_h: float = earth.surface_height(Vector3(lane_x, 0, start_z))
+	tractor.global_transform = Transform3D(Basis(Vector3.UP, PI), Vector3(lane_x, start_h + 0.8, start_z))
 	tractor.linear_velocity = Vector3.ZERO
 	tractor.angular_velocity = Vector3.ZERO
 	await frames(90)
 	tractor.benchmark_enabled = true
-	tractor.benchmark_throttle = 0.6
-	await frames(720)
+	tractor.benchmark_throttle = 0.3
+	var fastest := 0.0
+	for _i in 720:
+		await physics_frame
+		fastest = maxf(fastest, tractor.linear_velocity.length())
+	check(fastest < world.FENCE_GIVES_MPS,
+		"The crawl into the fence ran at %.2f m/s, fast enough to break it" % fastest)
 	var stopped_at: float = tractor.global_position.z
 	check(stopped_at < 52.5 - 0.9, "The tractor went through the fence: reached z=%.2f" % stopped_at)
 	check(stopped_at > 49.0, "The tractor never reached the fence: z=%.2f" % stopped_at)

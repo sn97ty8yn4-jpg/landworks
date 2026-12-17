@@ -41,8 +41,15 @@ var _original_meshes := {}
 var _original_overrides := {}
 var _original_poses := {}
 
+# However battered, it keeps 60 % of its top speed and the power to make
+# it, so it can always limp to a shed (the pack's own wreck crawls at 16 %).
+const LIMP_SHARE := 0.6
+
 static func profile(level: int) -> Dictionary:
-	return PROFILES[clampi(level, 0, 3)].duplicate()
+	var p: Dictionary = PROFILES[clampi(level, 0, 3)].duplicate()
+	p["speed"] = maxf(float(p["speed"]), LIMP_SHARE)
+	p["power"] = maxf(float(p["power"]), LIMP_SHARE)
+	return p
 
 static func carrier_delta(level: int, side: String) -> Transform3D:
 	if level <= 0 or not CARRIERS[clampi(level, 0, 3)].has(side):

@@ -61,6 +61,12 @@ var _audible := false
 var _players := {}
 var _streams := {}
 var _rng := RandomNumberGenerator.new()
+# How badly the engine runs, 0..1 (set from its damage): it misfires - the
+# note drops out for a few hundredths of a second, more often the rougher it
+# is and the faster it turns - and the pitch hunts.
+var rough := 0.0
+var _miss_left := 0.0
+var _hunt := 0.0
 
 func _ready() -> void:
 	_rng.seed = hash(name)
@@ -121,6 +127,9 @@ func set_engine(rpm_now: float, load_now: float) -> void:
 	if above != below:
 		t = clampf((rpm - float(bands[below][1])) / (float(bands[above][1]) - float(bands[below][1])), 0.0, 1.0)
 	var quiet := 1.0 - 0.45 * engine_load
+	if _miss_left > 0.0:
+		quiet *= 0.22
+	var hunting := 1.0 + rough * 0.035 * sin(_hunt * 6.1) * sin(_hunt * 2.3)
 	var reach: Vector2 = BAND_PITCH.get(machine, Vector2(0.90, 1.12))
 	for i in bands.size():
 		var weight := 0.0
@@ -129,9 +138,9 @@ func set_engine(rpm_now: float, load_now: float) -> void:
 		elif i == above:
 			weight = sin(t * PI * 0.5)
 		set_layer("engine_%s_loop" % bands[i][0], weight * quiet,
-			clampf(rpm / float(bands[i][1]), reach.x, reach.y))
-	set_layer("engine_load_loop", engine_load,
-		clampf(rpm / float(LOAD_RPM[machine]), reach.x, reach.y))
+			clampf(rpm / float(bands[i][1]), reach.x, reach.y) * hunting)
+	set_layer("engine_load_loop", engine_load * (0.3 if _miss_left > 0.0 else 1.0),
+		clampf(rpm / float(LOAD_RPM[machine]), reach.x, reach.y) * hunting)
 
 # A one-shot. Takes a base name and picks among its numbered variants
 # ("bucket_soil_dump" -> _01 or _02), as the README asks for variety.
@@ -192,7 +201,15 @@ func _stream(id: String, looped: bool) -> AudioStream:
 # Smooth every layer toward its target and keep the players in step. Layers
 # not set since the last step fade out.
 func step(delta: float) -> void:
-	var k := 1.0 - exp(-maxf(delta, 0.0) / FADE_S)
+	_hunt += delta
+	_miss_left = maxf(_miss_left - delta, 0.0)
+	if rough > 0.05 and _miss_left <= 0.0 and rpm > 0.0:
+		# Firing strokes a second, times the share that miss.
+		var misses := rpm / 60.0 * 0.5 * 0.06 * rough * rough * 4.0
+		if _rng.randf() < misses * delta:
+			_miss_left = _rng.randf_range(0.04, 0.09)
+	var fade := FADE_S * (0.25 if rough > 0.05 else 1.0)
+	var k := 1.0 - exp(-maxf(delta, 0.0) / fade)
 	var ids := gains.keys()
 	for id in targets:
 		if not gains.has(id):

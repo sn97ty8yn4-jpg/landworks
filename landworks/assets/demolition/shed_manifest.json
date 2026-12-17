@@ -1,0 +1,7093 @@
+{
+  "version": 1,
+  "units": "metres, kg, N*s (gameplay-tuned)",
+  "axes": "Y up, X shed length, Z shed width",
+  "dimensions_m": {
+    "length": 12,
+    "width": 8,
+    "eaves": 3.45,
+    "ridge": 5.05
+  },
+  "parts": [
+    {
+      "id": "footing_0_F",
+      "kind": "footing",
+      "center_m": [
+        -6.0,
+        0.1,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_0_F",
+      "kind": "hardwood_post",
+      "center_m": [
+        -6.0,
+        1.8150000000000002,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_0_F"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_0_R",
+      "kind": "footing",
+      "center_m": [
+        -6.0,
+        0.1,
+        4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_0_R",
+      "kind": "hardwood_post",
+      "center_m": [
+        -6.0,
+        1.8150000000000002,
+        4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_0_R"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "cross_tie_0",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -6.0,
+        3.31,
+        0.0
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "post_0_F",
+        "post_0_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_0_F",
+      "kind": "rafter",
+      "center_m": [
+        -6.0,
+        4.25,
+        -2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_0",
+        "post_0_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_0_F",
+      "kind": "brace",
+      "center_m": [
+        -6.0,
+        2.955,
+        -3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_0_F",
+        "cross_tie_0"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_0_R",
+      "kind": "rafter",
+      "center_m": [
+        -6.0,
+        4.25,
+        2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_0",
+        "post_0_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_0_R",
+      "kind": "brace",
+      "center_m": [
+        -6.0,
+        2.955,
+        3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_0_R",
+        "cross_tie_0"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_1_F",
+      "kind": "footing",
+      "center_m": [
+        -3.0,
+        0.1,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_1_F",
+      "kind": "hardwood_post",
+      "center_m": [
+        -3.0,
+        1.8150000000000002,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "footing_1_F"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_1_R",
+      "kind": "footing",
+      "center_m": [
+        -3.0,
+        0.1,
+        4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_1_R",
+      "kind": "hardwood_post",
+      "center_m": [
+        -3.0,
+        1.8150000000000002,
+        4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_1_R"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "cross_tie_1",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -3.0,
+        3.31,
+        0.0
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "post_1_F",
+        "post_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_1_F",
+      "kind": "rafter",
+      "center_m": [
+        -3.0,
+        4.25,
+        -2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_1",
+        "post_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_1_R",
+      "kind": "rafter",
+      "center_m": [
+        -3.0,
+        4.25,
+        2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_1",
+        "post_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_1_R",
+      "kind": "brace",
+      "center_m": [
+        -3.0,
+        2.955,
+        3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_1_R",
+        "cross_tie_1"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_2_F",
+      "kind": "footing",
+      "center_m": [
+        0.0,
+        0.1,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_2_F",
+      "kind": "hardwood_post",
+      "center_m": [
+        0.0,
+        1.8150000000000002,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_2_F"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_2_R",
+      "kind": "footing",
+      "center_m": [
+        0.0,
+        0.1,
+        4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_2_R",
+      "kind": "hardwood_post",
+      "center_m": [
+        0.0,
+        1.8150000000000002,
+        4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_2_R"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "cross_tie_2",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.0,
+        3.31,
+        0.0
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "post_2_F",
+        "post_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_2_F",
+      "kind": "rafter",
+      "center_m": [
+        0.0,
+        4.25,
+        -2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_2",
+        "post_2_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_2_F",
+      "kind": "brace",
+      "center_m": [
+        0.0,
+        2.955,
+        -3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_2_F",
+        "cross_tie_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_2_R",
+      "kind": "rafter",
+      "center_m": [
+        0.0,
+        4.25,
+        2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_2",
+        "post_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_2_R",
+      "kind": "brace",
+      "center_m": [
+        0.0,
+        2.955,
+        3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_2_R",
+        "cross_tie_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_3_F",
+      "kind": "footing",
+      "center_m": [
+        3.0,
+        0.1,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_3_F",
+      "kind": "hardwood_post",
+      "center_m": [
+        3.0,
+        1.8150000000000002,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_3_F"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_3_R",
+      "kind": "footing",
+      "center_m": [
+        3.0,
+        0.1,
+        4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_3_R",
+      "kind": "hardwood_post",
+      "center_m": [
+        3.0,
+        1.8150000000000002,
+        4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_3_R"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "cross_tie_3",
+      "kind": "hardwood_beam",
+      "center_m": [
+        3.0,
+        3.31,
+        0.0
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "post_3_F",
+        "post_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_3_F",
+      "kind": "rafter",
+      "center_m": [
+        3.0,
+        4.25,
+        -2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_3",
+        "post_3_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_3_F",
+      "kind": "brace",
+      "center_m": [
+        3.0,
+        2.955,
+        -3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_3_F",
+        "cross_tie_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_3_R",
+      "kind": "rafter",
+      "center_m": [
+        3.0,
+        4.25,
+        2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_3",
+        "post_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_3_R",
+      "kind": "brace",
+      "center_m": [
+        3.0,
+        2.955,
+        3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_3_R",
+        "cross_tie_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_4_F",
+      "kind": "footing",
+      "center_m": [
+        6.0,
+        0.1,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_4_F",
+      "kind": "hardwood_post",
+      "center_m": [
+        6.0,
+        1.8150000000000002,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_4_F"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_4_R",
+      "kind": "footing",
+      "center_m": [
+        6.0,
+        0.1,
+        4.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "post_4_R",
+      "kind": "hardwood_post",
+      "center_m": [
+        6.0,
+        1.8150000000000002,
+        4.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "footing_4_R"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "cross_tie_4",
+      "kind": "hardwood_beam",
+      "center_m": [
+        6.0,
+        3.31,
+        0.0
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "post_4_F",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_4_F",
+      "kind": "rafter",
+      "center_m": [
+        6.0,
+        4.25,
+        -2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_4",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_4_F",
+      "kind": "brace",
+      "center_m": [
+        6.0,
+        2.955,
+        -3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_4_F",
+        "cross_tie_4"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "rafter_4_R",
+      "kind": "rafter",
+      "center_m": [
+        6.0,
+        4.25,
+        2.075
+      ],
+      "collision_box_m": [
+        0.15,
+        4.447752241301218,
+        0.24
+      ],
+      "mass_kg": 124.89,
+      "break_impulse_ns": 1250.0,
+      "supports": [
+        "cross_tie_4",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.3343256723903651,
+          0
+        ],
+        [
+          0,
+          1.3343256723903651,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "knee_4_R",
+      "kind": "brace",
+      "center_m": [
+        6.0,
+        2.955,
+        3.55
+      ],
+      "collision_box_m": [
+        0.12,
+        1.146342008302932,
+        0.13
+      ],
+      "mass_kg": 13.95,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "post_4_R",
+        "cross_tie_4"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "short_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.3439026024908796,
+          0
+        ],
+        [
+          0,
+          0.3439026024908796,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_0_F",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -4.5,
+        3.27,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_0_F",
+        "post_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_F_0",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        3.6780000000000004,
+        -3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_F",
+        "rafter_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_F_1",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        4.1259999999999994,
+        -2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_F",
+        "rafter_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_F_2",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        4.59,
+        -1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_F",
+        "rafter_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_F_3",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        5.053999999999999,
+        -0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_F",
+        "rafter_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_0_F_0",
+      "kind": "wall_rail",
+      "center_m": [
+        -4.5,
+        0.58,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0_F",
+        "post_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_0_F_1",
+      "kind": "wall_rail",
+      "center_m": [
+        -4.5,
+        1.65,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0_F",
+        "post_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_0_F_2",
+      "kind": "wall_rail",
+      "center_m": [
+        -4.5,
+        2.78,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0_F",
+        "post_1_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_F_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        -5.625,
+        1.76,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_F_0",
+        "wall_rail_0_F_1",
+        "wall_rail_0_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_F_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        -4.875,
+        1.76,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.29500000000000004
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_F_0",
+        "wall_rail_0_F_1",
+        "wall_rail_0_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_F_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        -3.375,
+        1.48,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.42,
+        0.075
+      ],
+      "mass_kg": 9.94,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_F_0",
+        "wall_rail_0_F_1",
+        "wall_rail_0_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_0_R",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -4.5,
+        3.27,
+        4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_0_R",
+        "post_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_R_0",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        3.6780000000000004,
+        3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_R",
+        "rafter_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_R_1",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        4.1259999999999994,
+        2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_R",
+        "rafter_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_R_2",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        4.59,
+        1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_R",
+        "rafter_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_0_R_3",
+      "kind": "purlin",
+      "center_m": [
+        -4.5,
+        5.053999999999999,
+        0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_0_R",
+        "rafter_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_0_R_0",
+      "kind": "wall_rail",
+      "center_m": [
+        -4.5,
+        0.58,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0_R",
+        "post_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_0_R_1",
+      "kind": "wall_rail",
+      "center_m": [
+        -4.5,
+        1.65,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0_R",
+        "post_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_0_R_2",
+      "kind": "wall_rail",
+      "center_m": [
+        -4.5,
+        2.78,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0_R",
+        "post_1_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_R_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        -5.625,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_R_0",
+        "wall_rail_0_R_1",
+        "wall_rail_0_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_R_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        -4.875,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_R_0",
+        "wall_rail_0_R_1",
+        "wall_rail_0_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_R_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        -4.125,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_R_0",
+        "wall_rail_0_R_1",
+        "wall_rail_0_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_0_R_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        -3.375,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_0_R_0",
+        "wall_rail_0_R_1",
+        "wall_rail_0_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_1_F",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -1.5,
+        3.27,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_1_F",
+        "post_2_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_F_0",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        3.6780000000000004,
+        -3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_F",
+        "rafter_2_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_F_1",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        4.1259999999999994,
+        -2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_F",
+        "rafter_2_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_F_2",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        4.59,
+        -1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_F",
+        "rafter_2_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_F_3",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        5.053999999999999,
+        -0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_F",
+        "rafter_2_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_1_R",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -1.5,
+        3.27,
+        4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_1_R",
+        "post_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_R_0",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        3.6780000000000004,
+        3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_R",
+        "rafter_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_R_1",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        4.1259999999999994,
+        2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_R",
+        "rafter_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_R_2",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        4.59,
+        1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_R",
+        "rafter_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_1_R_3",
+      "kind": "purlin",
+      "center_m": [
+        -1.5,
+        5.053999999999999,
+        0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_1_R",
+        "rafter_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_1_R_0",
+      "kind": "wall_rail",
+      "center_m": [
+        -1.5,
+        0.58,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_1_R",
+        "post_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_1_R_1",
+      "kind": "wall_rail",
+      "center_m": [
+        -1.5,
+        1.65,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_1_R",
+        "post_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_1_R_2",
+      "kind": "wall_rail",
+      "center_m": [
+        -1.5,
+        2.78,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_1_R",
+        "post_2_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_1_R_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        -2.625,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_1_R_0",
+        "wall_rail_1_R_1",
+        "wall_rail_1_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_1_R_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        -1.875,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_1_R_0",
+        "wall_rail_1_R_1",
+        "wall_rail_1_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_1_R_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        -1.125,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_1_R_0",
+        "wall_rail_1_R_1",
+        "wall_rail_1_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_1_R_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        -0.375,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_1_R_0",
+        "wall_rail_1_R_1",
+        "wall_rail_1_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_2_F",
+      "kind": "hardwood_beam",
+      "center_m": [
+        1.5,
+        3.27,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_2_F",
+        "post_3_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_F_0",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        3.6780000000000004,
+        -3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_F",
+        "rafter_3_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_F_1",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        4.1259999999999994,
+        -2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_F",
+        "rafter_3_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_F_2",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        4.59,
+        -1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_F",
+        "rafter_3_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_F_3",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        5.053999999999999,
+        -0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_F",
+        "rafter_3_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_2_R",
+      "kind": "hardwood_beam",
+      "center_m": [
+        1.5,
+        3.27,
+        4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_2_R",
+        "post_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_R_0",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        3.6780000000000004,
+        3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_R",
+        "rafter_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_R_1",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        4.1259999999999994,
+        2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_R",
+        "rafter_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_R_2",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        4.59,
+        1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_R",
+        "rafter_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_2_R_3",
+      "kind": "purlin",
+      "center_m": [
+        1.5,
+        5.053999999999999,
+        0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.12,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_2_R",
+        "rafter_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999999,
+          0
+        ],
+        [
+          0,
+          0.9359999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_2_R_0",
+      "kind": "wall_rail",
+      "center_m": [
+        1.5,
+        0.58,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_2_R",
+        "post_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_2_R_1",
+      "kind": "wall_rail",
+      "center_m": [
+        1.5,
+        1.65,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_2_R",
+        "post_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_2_R_2",
+      "kind": "wall_rail",
+      "center_m": [
+        1.5,
+        2.78,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_2_R",
+        "post_3_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_2_R_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        0.375,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_2_R_0",
+        "wall_rail_2_R_1",
+        "wall_rail_2_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_2_R_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        1.875,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.29500000000000004
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_2_R_0",
+        "wall_rail_2_R_1",
+        "wall_rail_2_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_2_R_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        2.625,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_2_R_0",
+        "wall_rail_2_R_1",
+        "wall_rail_2_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_3_F",
+      "kind": "hardwood_beam",
+      "center_m": [
+        4.5,
+        3.27,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_3_F",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_F_0",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        3.6780000000000004,
+        -3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_F",
+        "rafter_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_F_1",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        4.1259999999999994,
+        -2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_F",
+        "rafter_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_F_2",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        4.59,
+        -1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_F",
+        "rafter_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_F_3",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        5.053999999999999,
+        -0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_F",
+        "rafter_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_3_F_0",
+      "kind": "wall_rail",
+      "center_m": [
+        4.5,
+        0.58,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_3_F",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_3_F_1",
+      "kind": "wall_rail",
+      "center_m": [
+        4.5,
+        1.65,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_3_F",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_3_F_2",
+      "kind": "wall_rail",
+      "center_m": [
+        4.5,
+        2.78,
+        -4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_3_F",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_F_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        3.375,
+        1.76,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_F_0",
+        "wall_rail_3_F_1",
+        "wall_rail_3_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_F_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        4.125,
+        1.76,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_F_0",
+        "wall_rail_3_F_1",
+        "wall_rail_3_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_F_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        4.875,
+        1.76,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_F_0",
+        "wall_rail_3_F_1",
+        "wall_rail_3_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_F_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        5.625,
+        1.76,
+        -4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_F_0",
+        "wall_rail_3_F_1",
+        "wall_rail_3_F_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "eave_beam_3_R",
+      "kind": "hardwood_beam",
+      "center_m": [
+        4.5,
+        3.27,
+        4.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "post_3_R",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_R_0",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        3.6780000000000004,
+        3.8180000000000005
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_R",
+        "rafter_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_R_1",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        4.1259999999999994,
+        2.656
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_R",
+        "rafter_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_R_2",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        4.59,
+        1.4525000000000001
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_R",
+        "rafter_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "purlin_3_R_3",
+      "kind": "purlin",
+      "center_m": [
+        4.5,
+        5.053999999999999,
+        0.24900000000000025
+      ],
+      "collision_box_m": [
+        0.1,
+        3.1199999999999997,
+        0.13
+      ],
+      "mass_kg": 31.64,
+      "break_impulse_ns": 750.0,
+      "supports": [
+        "rafter_3_R",
+        "rafter_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.9359999999999998,
+          0
+        ],
+        [
+          0,
+          0.9359999999999998,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_3_R_0",
+      "kind": "wall_rail",
+      "center_m": [
+        4.5,
+        0.58,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_3_R",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_3_R_1",
+      "kind": "wall_rail",
+      "center_m": [
+        4.5,
+        1.65,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_3_R",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_rail_3_R_2",
+      "kind": "wall_rail",
+      "center_m": [
+        4.5,
+        2.78,
+        4.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_3_R",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_R_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        3.375,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_R_0",
+        "wall_rail_3_R_1",
+        "wall_rail_3_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_R_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        4.125,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_R_0",
+        "wall_rail_3_R_1",
+        "wall_rail_3_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "wall_3_R_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        4.875,
+        1.76,
+        4.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.29500000000000004
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "wall_rail_3_R_0",
+        "wall_rail_3_R_1",
+        "wall_rail_3_R_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_F_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        -5.625,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_F_0",
+        "purlin_0_F_1",
+        "purlin_0_F_2",
+        "purlin_0_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_F_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        -4.875,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_F_0",
+        "purlin_0_F_1",
+        "purlin_0_F_2",
+        "purlin_0_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_F_2",
+      "kind": "roof_sheet",
+      "center_m": [
+        -4.125,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_F_0",
+        "purlin_0_F_1",
+        "purlin_0_F_2",
+        "purlin_0_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_F_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        -3.375,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_F_0",
+        "purlin_0_F_1",
+        "purlin_0_F_2",
+        "purlin_0_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_1_F_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        -2.625,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.375
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_1_F_0",
+        "purlin_1_F_1",
+        "purlin_1_F_2",
+        "purlin_1_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_1_F_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        -0.375,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.375
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_1_F_0",
+        "purlin_1_F_1",
+        "purlin_1_F_2",
+        "purlin_1_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_F_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        1.125,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.375
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_F_0",
+        "purlin_2_F_1",
+        "purlin_2_F_2",
+        "purlin_2_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_F_2",
+      "kind": "roof_sheet",
+      "center_m": [
+        1.875,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_F_0",
+        "purlin_2_F_1",
+        "purlin_2_F_2",
+        "purlin_2_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_F_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        2.625,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_F_0",
+        "purlin_2_F_1",
+        "purlin_2_F_2",
+        "purlin_2_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_F_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        3.375,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_F_0",
+        "purlin_3_F_1",
+        "purlin_3_F_2",
+        "purlin_3_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_F_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        4.125,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_F_0",
+        "purlin_3_F_1",
+        "purlin_3_F_2",
+        "purlin_3_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_F_2",
+      "kind": "roof_sheet",
+      "center_m": [
+        4.875,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_F_0",
+        "purlin_3_F_1",
+        "purlin_3_F_2",
+        "purlin_3_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_F_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        5.625,
+        4.417950002489675,
+        -2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_F_0",
+        "purlin_3_F_1",
+        "purlin_3_F_2",
+        "purlin_3_F_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_R_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        -5.625,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_R_0",
+        "purlin_0_R_1",
+        "purlin_0_R_2",
+        "purlin_0_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_R_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        -4.875,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_R_0",
+        "purlin_0_R_1",
+        "purlin_0_R_2",
+        "purlin_0_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_R_2",
+      "kind": "roof_sheet",
+      "center_m": [
+        -4.125,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_R_0",
+        "purlin_0_R_1",
+        "purlin_0_R_2",
+        "purlin_0_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_0_R_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        -3.375,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_R_0",
+        "purlin_0_R_1",
+        "purlin_0_R_2",
+        "purlin_0_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_1_R_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        -2.625,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_1_R_0",
+        "purlin_1_R_1",
+        "purlin_1_R_2",
+        "purlin_1_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_1_R_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        -1.875,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_1_R_0",
+        "purlin_1_R_1",
+        "purlin_1_R_2",
+        "purlin_1_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_1_R_2",
+      "kind": "roof_sheet",
+      "center_m": [
+        -1.125,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_1_R_0",
+        "purlin_1_R_1",
+        "purlin_1_R_2",
+        "purlin_1_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_1_R_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        -0.375,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_1_R_0",
+        "purlin_1_R_1",
+        "purlin_1_R_2",
+        "purlin_1_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_R_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        0.375,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_R_0",
+        "purlin_2_R_1",
+        "purlin_2_R_2",
+        "purlin_2_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_R_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        1.125,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_R_0",
+        "purlin_2_R_1",
+        "purlin_2_R_2",
+        "purlin_2_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_R_2",
+      "kind": "roof_sheet",
+      "center_m": [
+        1.875,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_R_0",
+        "purlin_2_R_1",
+        "purlin_2_R_2",
+        "purlin_2_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_2_R_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        2.625,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_R_0",
+        "purlin_2_R_1",
+        "purlin_2_R_2",
+        "purlin_2_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_R_0",
+      "kind": "roof_sheet",
+      "center_m": [
+        3.375,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_R_0",
+        "purlin_3_R_1",
+        "purlin_3_R_2",
+        "purlin_3_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_R_1",
+      "kind": "roof_sheet",
+      "center_m": [
+        4.125,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.375
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_R_0",
+        "purlin_3_R_1",
+        "purlin_3_R_2",
+        "purlin_3_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "roof_3_R_3",
+      "kind": "roof_sheet",
+      "center_m": [
+        5.625,
+        4.417950002489675,
+        2.139751808188791
+      ],
+      "collision_box_m": [
+        0.8,
+        4.627752241301217,
+        0.075
+      ],
+      "mass_kg": 19.25,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_R_0",
+        "purlin_3_R_1",
+        "purlin_3_R_2",
+        "purlin_3_R_3"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "ridge_cap_0",
+      "kind": "ridge_cap",
+      "center_m": [
+        -4.5,
+        5.25,
+        0.0
+      ],
+      "collision_box_m": [
+        3.06,
+        0.36,
+        0.075
+      ],
+      "mass_kg": 5.73,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_0_F_3",
+        "purlin_0_R_3"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "ridge_cap_2",
+      "kind": "ridge_cap",
+      "center_m": [
+        1.5,
+        5.25,
+        0.0
+      ],
+      "collision_box_m": [
+        3.06,
+        0.36,
+        0.075
+      ],
+      "mass_kg": 5.73,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_2_F_3",
+        "purlin_2_R_3"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "ridge_cap_3",
+      "kind": "ridge_cap",
+      "center_m": [
+        4.5,
+        5.25,
+        0.0
+      ],
+      "collision_box_m": [
+        3.06,
+        0.36,
+        0.075
+      ],
+      "mass_kg": 5.73,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "purlin_3_F_3",
+        "purlin_3_R_3"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_gable_W",
+      "kind": "footing",
+      "center_m": [
+        -6.0,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.42,
+        0.2,
+        0.42
+      ],
+      "mass_kg": 42,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_post_W",
+      "kind": "hardwood_post",
+      "center_m": [
+        -6.0,
+        2.5549999999999997,
+        0.0
+      ],
+      "collision_box_m": [
+        0.19,
+        4.75,
+        0.2
+      ],
+      "mass_kg": 140.79,
+      "break_impulse_ns": 1700.0,
+      "supports": [
+        "footing_gable_W"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.425,
+          0
+        ],
+        [
+          0,
+          1.425,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_W_0_0",
+      "kind": "wall_rail",
+      "center_m": [
+        -6.0,
+        0.55,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_W",
+        "post_0_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_W_0_1",
+      "kind": "wall_rail",
+      "center_m": [
+        -6.0,
+        1.65,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_W",
+        "post_0_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_W_0_2",
+      "kind": "wall_rail",
+      "center_m": [
+        -6.0,
+        2.8,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_W",
+        "post_0_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_0_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.29500000000000004
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_0_0",
+        "gable_rail_W_0_1",
+        "gable_rail_W_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_0_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        -2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_0_0",
+        "gable_rail_W_0_1",
+        "gable_rail_W_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_0_4",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        -3.6
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_0_0",
+        "gable_rail_W_0_1",
+        "gable_rail_W_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_0_0",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        4.247,
+        -0.4
+      ],
+      "collision_box_m": [
+        0.83,
+        1.5939999999999996,
+        0.075
+      ],
+      "mass_kg": 6.19,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_F",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_0_1",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        4.093,
+        -1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.83,
+        1.2859999999999996,
+        0.075
+      ],
+      "mass_kg": 4.83,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_F",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_0_3",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        3.773,
+        -2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.83,
+        0.6459999999999998,
+        0.075
+      ],
+      "mass_kg": 2.07,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_F",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_0_4",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        3.613,
+        -3.6
+      ],
+      "collision_box_m": [
+        0.83,
+        0.3259999999999999,
+        0.075
+      ],
+      "mass_kg": 2,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_F",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_W_2_0",
+      "kind": "wall_rail",
+      "center_m": [
+        -6.0,
+        0.55,
+        2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_W",
+        "post_0_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_W_2_1",
+      "kind": "wall_rail",
+      "center_m": [
+        -6.0,
+        1.65,
+        2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_W",
+        "post_0_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_W_2_2",
+      "kind": "wall_rail",
+      "center_m": [
+        -6.0,
+        2.8,
+        2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_W",
+        "post_0_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_2_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        0.4
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_2_0",
+        "gable_rail_W_2_1",
+        "gable_rail_W_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_2_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_2_0",
+        "gable_rail_W_2_1",
+        "gable_rail_W_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_2_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        2.0
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_2_0",
+        "gable_rail_W_2_1",
+        "gable_rail_W_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_2_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_2_0",
+        "gable_rail_W_2_1",
+        "gable_rail_W_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_W_2_4",
+      "kind": "wall_sheet",
+      "center_m": [
+        -6.14,
+        1.77,
+        3.6
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_W_2_0",
+        "gable_rail_W_2_1",
+        "gable_rail_W_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_2_0",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        4.247,
+        0.4
+      ],
+      "collision_box_m": [
+        0.83,
+        1.5939999999999996,
+        0.075
+      ],
+      "mass_kg": 6.19,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_R",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_2_1",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        4.093,
+        1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.83,
+        1.2859999999999996,
+        0.075
+      ],
+      "mass_kg": 4.83,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_R",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_2_2",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        3.933,
+        2.0
+      ],
+      "collision_box_m": [
+        0.83,
+        0.9659999999999997,
+        0.075
+      ],
+      "mass_kg": 3.45,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_R",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_2_3",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        3.773,
+        2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.83,
+        0.6459999999999998,
+        0.075
+      ],
+      "mass_kg": 2.07,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_R",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_W_2_4",
+      "kind": "gable_sheet",
+      "center_m": [
+        -6.14,
+        3.613,
+        3.6
+      ],
+      "collision_box_m": [
+        0.83,
+        0.3259999999999999,
+        0.075
+      ],
+      "mass_kg": 2,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_0_R",
+        "cross_tie_0",
+        "gable_post_W"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "footing_gable_E",
+      "kind": "footing",
+      "center_m": [
+        6.0,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.42,
+        0.2,
+        0.42
+      ],
+      "mass_kg": 42,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_post_E",
+      "kind": "hardwood_post",
+      "center_m": [
+        6.0,
+        2.5549999999999997,
+        0.0
+      ],
+      "collision_box_m": [
+        0.19,
+        4.75,
+        0.2
+      ],
+      "mass_kg": 140.79,
+      "break_impulse_ns": 1700.0,
+      "supports": [
+        "footing_gable_E"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.425,
+          0
+        ],
+        [
+          0,
+          1.425,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_E_0_0",
+      "kind": "wall_rail",
+      "center_m": [
+        6.0,
+        0.55,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_E",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_E_0_1",
+      "kind": "wall_rail",
+      "center_m": [
+        6.0,
+        1.65,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_E",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_E_0_2",
+      "kind": "wall_rail",
+      "center_m": [
+        6.0,
+        2.8,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_E",
+        "post_4_F"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_0_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        -0.4
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_0_0",
+        "gable_rail_E_0_1",
+        "gable_rail_E_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_0_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        -1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_0_0",
+        "gable_rail_E_0_1",
+        "gable_rail_E_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_0_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_0_0",
+        "gable_rail_E_0_1",
+        "gable_rail_E_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_0_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        -2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_0_0",
+        "gable_rail_E_0_1",
+        "gable_rail_E_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_0_4",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        -3.6
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_0_0",
+        "gable_rail_E_0_1",
+        "gable_rail_E_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_0_0",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        4.247,
+        -0.4
+      ],
+      "collision_box_m": [
+        0.83,
+        1.5939999999999996,
+        0.075
+      ],
+      "mass_kg": 6.19,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_F",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_0_1",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        4.093,
+        -1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.83,
+        1.2859999999999996,
+        0.075
+      ],
+      "mass_kg": 4.83,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_F",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_0_2",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        3.933,
+        -2.0
+      ],
+      "collision_box_m": [
+        0.83,
+        0.9659999999999997,
+        0.075
+      ],
+      "mass_kg": 3.45,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_F",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_0_3",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        3.773,
+        -2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.83,
+        0.6459999999999998,
+        0.075
+      ],
+      "mass_kg": 2.07,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_F",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_0_4",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        3.613,
+        -3.6
+      ],
+      "collision_box_m": [
+        0.83,
+        0.3259999999999999,
+        0.075
+      ],
+      "mass_kg": 2,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_F",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_E_2_0",
+      "kind": "wall_rail",
+      "center_m": [
+        6.0,
+        0.55,
+        2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_E",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_E_2_1",
+      "kind": "wall_rail",
+      "center_m": [
+        6.0,
+        1.65,
+        2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_E",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_rail_E_2_2",
+      "kind": "wall_rail",
+      "center_m": [
+        6.0,
+        2.8,
+        2.0
+      ],
+      "collision_box_m": [
+        0.095,
+        4.0,
+        0.14
+      ],
+      "mass_kg": 41.5,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "gable_post_E",
+        "post_4_R"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -1.2,
+          0
+        ],
+        [
+          0,
+          1.2,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_2_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        0.4
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_2_0",
+        "gable_rail_E_2_1",
+        "gable_rail_E_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_2_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_2_0",
+        "gable_rail_E_2_1",
+        "gable_rail_E_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_2_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        2.0
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_2_0",
+        "gable_rail_E_2_1",
+        "gable_rail_E_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_wall_E_2_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        6.14,
+        1.77,
+        2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.84,
+        3.0,
+        0.075
+      ],
+      "mass_kg": 13.1,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "gable_rail_E_2_0",
+        "gable_rail_E_2_1",
+        "gable_rail_E_2_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_2_0",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        4.247,
+        0.4
+      ],
+      "collision_box_m": [
+        0.83,
+        1.5939999999999996,
+        0.075
+      ],
+      "mass_kg": 6.19,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_R",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_2_1",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        4.093,
+        1.2000000000000002
+      ],
+      "collision_box_m": [
+        0.83,
+        1.2859999999999996,
+        0.075
+      ],
+      "mass_kg": 4.83,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_R",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_2_2",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        3.933,
+        2.0
+      ],
+      "collision_box_m": [
+        0.83,
+        0.9659999999999997,
+        0.075
+      ],
+      "mass_kg": 3.45,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_R",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_2_3",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        3.773,
+        2.8000000000000003
+      ],
+      "collision_box_m": [
+        0.83,
+        0.6459999999999998,
+        0.075
+      ],
+      "mass_kg": 2.07,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_R",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "gable_top_E_2_4",
+      "kind": "gable_sheet",
+      "center_m": [
+        6.14,
+        3.613,
+        3.6
+      ],
+      "collision_box_m": [
+        0.83,
+        0.3259999999999999,
+        0.075
+      ],
+      "mass_kg": 2,
+      "break_impulse_ns": 140.0,
+      "supports": [
+        "rafter_4_R",
+        "cross_tie_4",
+        "gable_post_E"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "loose_rail_0",
+      "kind": "loose_timber",
+      "center_m": [
+        -3.45,
+        0.14,
+        -5.175
+      ],
+      "collision_box_m": [
+        0.1,
+        2.5124689052802225,
+        0.13
+      ],
+      "mass_kg": 25.48,
+      "break_impulse_ns": 600.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": false,
+      "initially_loose": true,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.7537406715840668,
+          0
+        ],
+        [
+          0,
+          0.7537406715840668,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "loose_rail_1",
+      "kind": "loose_timber",
+      "center_m": [
+        -3.1799999999999997,
+        0.14,
+        -5.175
+      ],
+      "collision_box_m": [
+        0.1,
+        2.512468905280222,
+        0.13
+      ],
+      "mass_kg": 25.48,
+      "break_impulse_ns": 600.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": false,
+      "initially_loose": true,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.7537406715840665,
+          0
+        ],
+        [
+          0,
+          0.7537406715840665,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "loose_rail_2",
+      "kind": "loose_timber",
+      "center_m": [
+        -2.91,
+        0.14,
+        -5.175
+      ],
+      "collision_box_m": [
+        0.1,
+        2.5124689052802225,
+        0.13
+      ],
+      "mass_kg": 25.48,
+      "break_impulse_ns": 600.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": false,
+      "initially_loose": true,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.7537406715840668,
+          0
+        ],
+        [
+          0,
+          0.7537406715840668,
+          0
+        ]
+      ]
+    }
+  ]
+}

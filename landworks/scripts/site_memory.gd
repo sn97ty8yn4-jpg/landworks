@@ -44,7 +44,11 @@ static func _shape(earth) -> Dictionary:
 		"landform": int(earth.LANDFORM),
 	}
 
-static func save_site(earth, yard) -> bool:
+# `damage`: each vehicle's damage record (machine_damage.record), by vehicle,
+# kept with the ground so a site comes back as battered as it was left.
+# `shed`: the old shed's pieces that have come down, where they lie
+# (demolition_shed.record).
+static func save_site(earth, yard, damage: Array = [], shed: Dictionary = {}) -> bool:
 	if earth == null:
 		return false
 	var file := FileAccess.open(PATH, FileAccess.WRITE)
@@ -73,9 +77,43 @@ static func save_site(earth, yard) -> bool:
 		"shelf_top": earth.shelf_top,
 		"blocks": blocks,
 		"fine": earth.fine_snapshot(),
+		"damage": damage,
+		"shed": shed,
 	}, true)
 	file.close()
 	return true
+
+# The old shed from the save, or {}.
+static func load_shed() -> Dictionary:
+	var stored = _stored()
+	var shed = stored.get("shed", {}) if stored is Dictionary else {}
+	return shed if shed is Dictionary else {}
+
+static func _stored():
+	if not exists():
+		return null
+	var file := FileAccess.open(PATH, FileAccess.READ)
+	if file == null:
+		return null
+	var stored = file.get_var(true)
+	file.close()
+	if not (stored is Dictionary) or int(stored.get("format", 0)) != FORMAT:
+		return null
+	return stored
+
+# The vehicles' damage from the save, or [] - none kept, or not this format.
+static func load_damage() -> Array:
+	if not exists():
+		return []
+	var file := FileAccess.open(PATH, FileAccess.READ)
+	if file == null:
+		return []
+	var stored = file.get_var(true)
+	file.close()
+	if not (stored is Dictionary) or int(stored.get("format", 0)) != FORMAT:
+		return []
+	var damage = stored.get("damage", [])
+	return damage if damage is Array else []
 
 # Returns how many blocks were restored, or -1 when there was nothing usable
 # to restore.

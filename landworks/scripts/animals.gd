@@ -89,6 +89,10 @@ var _bodies_at := -1.0
 var _footprints := {}
 # How many times a machine has bumped into the stock (for the tests).
 var bumps := 0
+# A machine has run into a beast: the body that hit it, its speed into the
+# beast at the touch (m/s) and the beast's weight. The sandbox scores it as
+# damage to the vehicle.
+signal beast_hit(body: RigidBody3D, speed: float, kg: float)
 
 func _ready() -> void:
 	rng.seed = 4407
@@ -286,6 +290,8 @@ func shove(subject: Dictionary, radius: float, heights: Array, kg: float, fenced
 				var fresh := now - float(subject.get("shoved_at", -9.0)) > 0.6
 				subject["shoved_at"] = now
 				var impulse := kg * into if fresh else kg * 9.81 * 0.6 * get_process_delta_time()
+				if fresh:
+					beast_hit.emit(body, into, kg)
 				if pinned:
 					impulse = minf(body.mass, kg * 6.0) * into
 				body.apply_impulse(-dir * impulse, arm)

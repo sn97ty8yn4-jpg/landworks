@@ -22,11 +22,13 @@ roll bar. Two import traps:
   falls back to the parent of the part's `<name>_surface*` mesh. That's
   tested with the default import settings.
 - The pack's moving parts (blades, pulleys, chute, gauge wheels, lift
-  links, steering wheel, HST rocker, PTO and lift levers) are meshes at
-  the model origin, NOT at their pivots, whatever its README says.
-  `mower_deck.gd`'s `repivot()` hangs each one under a node at the
-  manifest pivot, under its original name, so the effects pack's
-  rotor code and `b7100_controls.gd` turn them correctly.
+  links, steering wheel, HST rocker, PTO and lift levers) need turning
+  about their manifest pivots. `mower_deck.gd`'s `repivot()` hangs each
+  one under a node at its pivot, under its original name, so the effects
+  pack's rotor code and `b7100_controls.gd` turn them correctly.
+  - Corrected in update (14): the deck's parts are placed at their pivots
+    by their node matrices; they are not at the model origin. `repivot()`
+    detects a part already at its pivot and leaves it there.
 
 **The deck** (`mower_deck.gd`, model `assets/mowing/b7100_mower_60in.glb`).
 - It's not a rigid body, and it adds no mass or drag to the tractor.
@@ -127,6 +129,127 @@ still one step at 15 Hz.
 storm pond 0.35 m, yard dry, ford crosses. Its storm runs the weather by
 `step()` only, never `apply()`, so `river_stage` stays −INF there. The gate
 tests the creek's own storm, not the river's backwater.
+
+## Update 2026-12-17 (14) — every shed services, limp home at 60%, deck blades, the old shed to pull down
+
+**Every shed services.** Any shed's bay (`countryside.service_bays`) now
+repairs, not only the machinery shed's, at the same 20%/s with the same bar,
+sparks and sound. While damaged, the HUD names the nearest shed, with its
+distance and compass bearing (`sandbox_world.nearest_shed`).
+
+**Limp home at 60%** (`LIMP_SHARE` 0.6 in `car.gd`, `tractor_damage_art.gd`
+and `sandbox_world.gd`). However wrecked, a vehicle can still make 60% of its
+top speed:
+- Car: the cap is never under 108 km/h (60% of the 180 governor). Power is
+  never under 45% (`LIMP_POWER`), which is enough to hold that on topsoil.
+  The rolling drag is held to twice normal (`LIMP_ROLLING`). The XC90 pack's
+  D3 asked for 9 times, which no limp power gets past. D3 keeps a third of
+  its steering.
+- Tractor: the damage profile's speed and power never go under 0.6.
+- Excavator: travel by state is [1, 1, 0.8, 0.6], and `digger.power_factor`
+  never goes under 0.6.
+
+**Mower deck blades and spindles.** They sat outside the deck because
+`repivot()` added the pivot twice. The GLB already places each part at its
+pivot by its node matrix, so the old code spun each part about twice its
+pivot. `repivot()` now leaves a part that is already at its pivot where it
+is. The tractor's own levers, which are at the origin, are still moved.
+
+**The old shed: a demolition job** (`demolition_shed.gd`, assets in
+`assets/demolition/`, from Durham_Destructible_Shed_V1).
+- A derelict 12 x 8 m four-bay timber machinery shed at (34, 82), set at the
+  lowest ground in its footprint.
+- It is 209 pieces from the pack's manifest: posts, rafters, purlins, girts,
+  rails and iron sheets, each its own body with the manifest's mass. The 12
+  footings are fixed.
+- The pack's own `destructible_shed.gd`, scene and Python were not used or
+  run. Only the GLB and `shed_manifest.json` are read. Its textures are
+  embedded at import (`embedded_image_handling=3`, `.import` force-added).
+- How it comes down:
+  - Each piece rests on the pieces the manifest lists as its supports.
+  - A piece comes down when its accumulated blows pass its
+    `break_impulse_ns`, when the excavator's chain takes it, or when it has
+    nothing left to stand on. The last of these cascades: pull a post and
+    what it held comes too.
+  - Vehicles hit it through `_shed_blow`. The excavator's tools count as a
+    2.5 t blow and are never hurt.
+- At rest it costs nothing:
+  - A standing piece is frozen in place.
+  - A piece that has come down is frozen where it lies once it has stayed
+    within 8 cm and 7° for 1.5 s, or within 0.3 m for 6 s. The second rule
+    is for thin sheets that buzz on the spot in a pile.
+  - A moving machine within reach wakes pieces, as do the chain and a
+    moving piece nearby. Whatever lies on a woken piece wakes with it, so
+    a stack never hangs in the air.
+  - The physics' own sleep was not enough: in a tangled pile it never
+    came.
+  - With 91 pieces down and resting, the whole sandbox ran at about 11 ms
+    a tick, in line with the shed standing.
+- Reuse: a salvage bay (a gravel pad and three bearers) lies 15 m west of
+  the shed. Timbers stacked crosswise on it count as salvaged. The job is
+  done when nothing stands and at least 30 timbers are in the bay. The HUD
+  shows progress within 60 m.
+- Saved with the site: `site_memory.save_site(..., shed)` stores which
+  pieces are down and where they lie; `load_shed()` reads them back.
+- Test: `demolition_smoke` (expects `DEMOLITION PASS`) checks the support
+  cascade, a sheet coming off alone, settling and freezing, a car knocking a
+  post out, the resting cost, a machine waking the pile, a 36-timber
+  crosswise stack completing the job, and the save round trip.
+
+## Update 2026-12-17 (13) — the repair game: one workshop, softer knocks, hazards, saved damage
+
+Built to the player's 15 answers (kept in the damage-repair design notes).
+
+**Service.** Only the machinery shed's bays service now (`SERVICE_SHED`).
+Changed in update (14): every shed services.
+- Repair costs time only: 20%/s, back to new.
+- The HUD gives the shed's distance and compass bearing while damaged.
+- While a vehicle is serviced:
+  - a progress bar shows for the vehicle being driven;
+  - sparks come off its flank, with a flickering weld arc and a work light;
+  - a workshop loop plays (`assets/audio/workshop/workshop_loop.wav`, made by
+    `make_workshop_sounds.py`, standard library only);
+  - the smoke thins as the damage falls.
+
+**Softer.** `per_mps` is halved (car 4.5, tractor 7, excavator 9). A 33 km/h
+wall hit is now 29%, not 58%. The excavator still takes nothing through its
+own tools.
+
+**The engine going** (`machine_damage.gd`):
+- an oil trail of dark spots on the ground from 40%;
+- fire, with a flickering light, from 90%;
+- a rough engine from 30%: `machine_sound_pack.rough` drops firing strokes
+  and makes the pitch hunt.
+
+**Hazards:**
+- Rollover: once per roll, when the vehicle tips past ~70°. Car 15%,
+  tractor 18%, excavator 22%.
+- Water over the air intake floods the engine at 5%/s (intake heights: car
+  0.55 m, tractor 0.7 m, excavator 1.1 m).
+  - `sandbox_world.water_depth_at` reads the dug-earth grid's water, or the
+    river's surface over `outer_height` out in the country.
+- Landings count for more (`landing_weight`), so drops into pits bite.
+
+**Obstacles:**
+- Fences and gates give way to a vehicle above 1.6 m/s. The collider goes,
+  and the posts and wire bays (or rails, or the gate leaf) are tipped flat.
+  - The bay that ran up to a fallen post has its wire dragged down to the
+    ground.
+  - The vehicle keeps 3/4 of its speed and takes a third of it as a blow.
+  - `countryside.break_fence(body, near, travel)`; the colliders are tagged
+    with meta "fence".
+- Livestock: `animals.beast_hit` gives a dead-blow share by the beast's
+  weight. The signal is connected in `_build_animals`, which runs after
+  `_build_damage`.
+- Loose props and blocks: a dead blow by their mass.
+
+**Saved.** `site_memory.save_site(earth, yard, damage)` keeps each vehicle's
+record (damage, knocks, worst, taken, services); `load_damage()` reads it
+back. Restored on start when not in smoke mode. Reset (F8) keeps damage.
+
+**Test.** `damage_smoke` now checks all of the above. It first resets every
+record, because a game open alongside can autosave between `forget()` and
+the world's load.
 
 ## Update 2026-12-17 (12) — XC90 and KX080 crash models, vehicle-on-vehicle damage, car paint
 
