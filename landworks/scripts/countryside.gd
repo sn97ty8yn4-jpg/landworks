@@ -83,6 +83,9 @@ const RIVER_FLOOD_RISE_M := 0.75
 const RIVER_SHEET_HALF_M := 45.0
 
 var keep_clear: Array = []
+# Shed bays a vehicle can be serviced in: [frame (bays open toward local -z,
+# no scale), half extents, label]. Only sheds inside the drivable country.
+var service_bays: Array = []
 var earth: Node3D
 var solid: Node3D
 var rng := RandomNumberGenerator.new()
@@ -396,11 +399,77 @@ func _site(name: String, x: float, z: float, yaw: float, half: Vector2) -> Node3
 	node.rotation.y = yaw
 	add_child(node)
 	var plinth := (high - low) + 0.45
-	_box(node, Vector3(half.x * 2.0 + 0.2, plinth, half.y * 2.0 + 0.2),
-		Vector3(0, -plinth * 0.5 + 0.06, 0), Color("#a39b8c"))
+	_slab(node, Vector2(half.x + 0.1, half.y + 0.1), plinth, Color("#a39b8c"))
 	keep_clear.append([Vector2(x, z), half.length() + 2.5])
 	stats["buildings"] += 1
 	return node
+
+# The concrete a building stands on: its top 60 mm over the site's origin,
+# its foot `depth` below that, and its sides battered out so the foot is
+# wider than the top. It used to be a drawn box only, standing up to half
+# a metre proud of the lower ground with nothing solid in it, so a vehicle's
+# wheels went through it to the ground underneath (2026-12-17, asked for:
+# "the shed slab is currently not supporting and can be driven through").
+# Now what is drawn is what is solid, and the battered edge is a ramp up
+# onto it from any side - about 1 in 2.5 where it stands proud.
+func _slab(node: Node3D, top_half: Vector2, depth: float, colour: Color) -> void:
+	var top := 0.06
+	var foot := top - depth
+	var spread := depth * 2.5
+	var t := [Vector3(-top_half.x, top, -top_half.y), Vector3(top_half.x, top, -top_half.y),
+		Vector3(top_half.x, top, top_half.y), Vector3(-top_half.x, top, top_half.y)]
+	var b := [Vector3(-top_half.x - spread, foot, -top_half.y - spread),
+		Vector3(top_half.x + spread, foot, -top_half.y - spread),
+		Vector3(top_half.x + spread, foot, top_half.y + spread),
+		Vector3(-top_half.x - spread, foot, top_half.y + spread)]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	# Clockwise seen from above, Godot's front face; the sides below are
+	# wound the same way against their outward normals.
+	for tri in [[t[0], t[1], t[2]], [t[0], t[2], t[3]]]:
+		for v in tri:
+			verts.append(v)
+			normals.append(Vector3.UP)
+	for k in 4:
+		var a: Vector3 = t[k]
+		var c: Vector3 = t[(k + 1) % 4]
+		var d: Vector3 = b[(k + 1) % 4]
+		var e: Vector3 = b[k]
+		var n := (d - a).cross(c - a).normalized()
+		if n.y < 0.0:
+			n = -n
+		for pair in [[c, d], [d, e]]:
+			var p1: Vector3 = pair[0]
+			var p2: Vector3 = pair[1]
+			# Wound to face out and up, the same way as the top.
+			if (p1 - a).cross(p2 - a).dot(n) > 0.0:
+				var swap := p1
+				p1 = p2
+				p2 = swap
+			for v in [a, p1, p2]:
+				verts.append(v)
+				normals.append(n)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var draw := MeshInstance3D.new()
+	draw.name = "Slab"
+	draw.mesh = mesh
+	draw.material_override = _mat(colour)
+	node.add_child(draw)
+	var origin_world := node.global_position
+	if not in_drive(origin_world.x, origin_world.z):
+		return
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = PackedVector3Array(t + b)
+	var c := CollisionShape3D.new()
+	c.shape = hull
+	c.transform = node.global_transform
+	_hold(c)
+	stats["colliders"] += 1
 
 # How far a point is from the creek's centre line, and how far it is from
 # the creek's edge (negative inside it).
@@ -594,6 +663,12 @@ func shed_precinct(x: float, z: float, yaw: float, size := 1.0, label := "FarmSh
 		[Vector3(2.54, 0.65, 0.84), Vector3(-6.4, 0.3, 2.6)]]
 	for box in boxes:
 		_solid_box(box[0] * size, s.global_transform * turn * Transform3D(Basis(), box[1]))
+	# The three bays, inside the walls and back to the posts: where a
+	# vehicle is serviced. In the shed's frame before the turn the bays open
+	# toward +z; after it, toward the site's -z.
+	if in_drive(x, z):
+		service_bays.append([s.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO),
+			Vector3(4.25, 2.0, 3.05) * size, label])
 	stats["model_sheds"] = int(stats.get("model_sheds", 0)) + 1
 	return s
 

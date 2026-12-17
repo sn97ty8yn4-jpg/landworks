@@ -111,6 +111,8 @@ var benchmark_handbrake := 0.0
 
 # State and diagnostics, read by the HUD and the tests.
 var speed_kmh := 0.0
+# What impact damage leaves of the engine (machine_damage.gd), 0.35..1.
+var power_factor := 1.0
 var engine_rpm := IDLE_RPM
 var gear := 1                    # 1..8 forward, -1 reverse
 var drive_direction := 1
@@ -550,7 +552,7 @@ func _torque_at(rpm: float) -> float:
         t = minf(PEAK_TORQUE_NM, PEAK_POWER_W / (rpm * TAU / 60.0))
     if rpm > 5600.0:
         t *= clampf(1.0 - (rpm - 5600.0) / 900.0, 0.0, 1.0)
-    return t
+    return t * power_factor
 
 func _drivetrain(delta: float, mps: float) -> float:
     var ratio: float = (REVERSE_RATIO if gear < 0 else float(GEARS[gear - 1])) * FINAL_DRIVE

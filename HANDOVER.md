@@ -128,6 +128,64 @@ storm pond 0.35 m, yard dry, ford crosses. Its storm runs the weather by
 `step()` only, never `apply()`, so `river_stage` stays −INF there. The gate
 tests the creek's own storm, not the river's backwater.
 
+## Update 2026-12-17 (11) — car sound, impact damage, shed service
+
+**Car sound.** `assets/audio/car/make_car_sounds.py` (stdlib only) writes
+the XC90's clips as 32 kHz WAVs: four engine bands (850/1800/3000/4600 rpm),
+a load loop with a turbo whistle, tyre roll, tyre squeal and two impacts.
+`machine_sound_pack.gd` searches the pack folder, then this one, for .ogg
+or .wav. The car's bands bend pitch 0.70–1.45 (the diesels 0.90–1.12). The
+car takes the tractor's gravel and grass tyre loops on dirt.
+`sandbox_world._update_car_voice` mixes them. The car is silent parked and
+not driven.
+
+**Damage.** `machine_damage.gd` sits on all three vehicles. It reads the
+change in velocity over 3 ticks (vertical weighted 0.5). Above a threshold
+each m/s scores a %:
+
+| Vehicle | Threshold | Score per m/s over |
+|---|---|---|
+| Car | 2.6 m/s | 9% |
+| Tractor | 1.6 m/s | 14% |
+| Excavator undercarriage | 1.0 m/s | 18% |
+
+- One knock is one event. Teleports and resets are not knocks, and a reset
+  does not repair.
+- Power fades above 10% damage, down to 35% at 100%.
+- Engine smoke starts at 15% and darkens and grows with damage. The
+  excavator's smoke follows the slewing house.
+- The HUD shows the active vehicle's damage and the site score (knocks,
+  damage taken, services).
+
+**Service.** Every in-drive shed (`countryside.service_bays`: yard shed,
+machinery shed, hay sheds, river and far sheds) services a vehicle that
+stands in a bay under 0.5 m/s, at 20%/s.
+
+**Shed slabs are solid now.** The supplied shed has no floor, and the old
+plinth was a visual box you drove through. It is replaced by a battered
+slab, which has a convex collider inside the drive area. Its sloped edges
+are the ramps.
+
+**B7100 impact models (Kubota_B7100_V2L_Impact_Damage_R2).**
+- The body patches and front wheels for states 1–3 are in
+  `assets/engineered/damage/`, with the pack's README and validation.json.
+- `tractor_damage_art.gd` maps damage stages (25/55/85%) to states. It swaps
+  same-named meshes on the loaded V2L body, poses the portal knuckles and
+  bends the front wheel carriers (between steer and spin).
+- It also applies the pack's profile through `tractor.apply_damage_profile`:
+  power, governor speed ceiling, front grip (left full, right 45%),
+  steering response and bias, rolling drag, and PTO off at states 2–3.
+- The figures are copied from the pack as data. None of the pack's scripts
+  are run.
+- State 0 restores everything.
+
+**Test.** `damage_smoke` checks:
+- a wall at 33 km/h is one knock of 58%, with smoke and power loss;
+- the car stands on the yard shed slab and is serviced to 0%;
+- the tractor goes through states 1→3 and back, with power 0.82/0.48/0.18
+  and no PTO at state 3;
+- excavator damage takes power.
+
 ## Update 2026-12-17 (10) — Volvo XC90, a third drivable vehicle
 
 - `landworks/scripts/car.gd`: a rigid body on four ray-cast tyres, the same pattern as `tractor.gd`. It has a 184 kW / 350 Nm torque curve, a torque converter, an 8-speed auto, a 180 km/h governor, slip-angle tyres sharing one friction ellipse, ABS, a Space handbrake that locks the rears, bump/rebound damping, anti-roll bars and a bump stop. Continuous CD is on.

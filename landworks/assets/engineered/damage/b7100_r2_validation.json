@@ -1,0 +1,392 @@
+{
+  "1": {
+    "max_local_vertex_displacement_m": 0.20315103511864505,
+    "deformed_vertices": 20505,
+    "mesh_nodes": [
+      "bonnet",
+      "bonnet_surface_orange",
+      "bonnet_surface_orange_dark",
+      "bonnet_surface_orange_edge",
+      "bonnet_surface_dark",
+      "bonnet_decal_0",
+      "bonnet_decal_1",
+      "bonnet_decal_2",
+      "bonnet_decal_3",
+      "nose",
+      "nose_surface_orange",
+      "nose_surface_dark",
+      "nose_surface_cast",
+      "nose_surface_steel",
+      "nose_decal_10",
+      "nose_decal_11",
+      "bumper",
+      "bumper_surface_cast",
+      "chassis",
+      "chassis_surface_cast",
+      "chassis_surface_dark",
+      "engine",
+      "engine_surface_cast",
+      "engine_surface_dark",
+      "engine_surface_steel",
+      "engine_surface_zinc",
+      "engine_surface_rubber",
+      "front_axle_surface_cast",
+      "front_axle_surface_dark",
+      "portal_L",
+      "portal_L_surface_cast",
+      "portal_L_surface_steel",
+      "portal_L_surface_dark",
+      "portal_R",
+      "portal_R_surface_cast",
+      "portal_R_surface_steel",
+      "portal_R_surface_dark",
+      "steering_tie",
+      "steering_tie_surface_steel",
+      "steering_drag_link",
+      "steering_drag_link_surface_steel",
+      "axle_support",
+      "axle_support_surface_cast",
+      "wheel_front_L",
+      "wheel_front_L_surface_rubber",
+      "wheel_front_L_surface_orange_dark",
+      "wheel_front_L_surface_orange",
+      "wheel_front_L_surface_cast",
+      "wheel_front_L_surface_tread",
+      "wheel_front_R",
+      "wheel_front_R_surface_rubber",
+      "wheel_front_R_surface_orange_dark",
+      "wheel_front_R_surface_orange",
+      "wheel_front_R_surface_cast",
+      "wheel_front_R_surface_tread"
+    ],
+    "wheel_carriers": {
+      "L": {
+        "offset_m": [
+          -0.004413878841952545,
+          0.01691945171123338,
+          0.03658471329216606
+        ],
+        "basis_rows": [
+          [
+            0.9937680178757644,
+            0.06949102930147368,
+            0.08715574274765817
+          ],
+          [
+            -0.0697564737441253,
+            0.9975640502598242,
+            0.0
+          ],
+          [
+            -0.08694343573875718,
+            -0.006079677280626756,
+            0.9961946980917455
+          ]
+        ],
+        "toe_degrees": 5,
+        "camber_degrees": -4,
+        "nominal_radius_scale": 0.96
+      },
+      "R": {
+        "offset_m": [
+          0.0026331195237790928,
+          0.0021613214277877435,
+          0.00673041438111055
+        ],
+        "basis_rows": [
+          [
+            0.9996097584807287,
+            -0.01744825323716102,
+            -0.02181488503456112
+          ],
+          [
+            0.01745240643728351,
+            0.9998476951563913,
+            0.0
+          ],
+          [
+            0.02181156252190759,
+            -0.00038072224000577427,
+            0.9997620270799091
+          ]
+        ],
+        "toe_degrees": -1.25,
+        "camber_degrees": 1.0,
+        "nominal_radius_scale": 0.9912
+      }
+    },
+    "gameplay": {
+      "power": 0.82,
+      "traction": 0.85,
+      "speed": 0.78,
+      "steer": 0.85,
+      "drag": 65,
+      "bias": 3,
+      "pto": true
+    },
+    "full_triangles": 54998,
+    "patch_triangles": 24672,
+    "body_patch_triangles": 13792,
+    "additional_triangles": 0
+  },
+  "2": {
+    "max_local_vertex_displacement_m": 0.3713562290070869,
+    "deformed_vertices": 20505,
+    "mesh_nodes": [
+      "bonnet",
+      "bonnet_surface_orange",
+      "bonnet_surface_orange_dark",
+      "bonnet_surface_orange_edge",
+      "bonnet_surface_dark",
+      "bonnet_decal_0",
+      "bonnet_decal_1",
+      "bonnet_decal_2",
+      "bonnet_decal_3",
+      "nose",
+      "nose_surface_orange",
+      "nose_surface_dark",
+      "nose_surface_cast",
+      "nose_surface_steel",
+      "nose_decal_10",
+      "nose_decal_11",
+      "bumper",
+      "bumper_surface_cast",
+      "chassis",
+      "chassis_surface_cast",
+      "chassis_surface_dark",
+      "engine",
+      "engine_surface_cast",
+      "engine_surface_dark",
+      "engine_surface_steel",
+      "engine_surface_zinc",
+      "engine_surface_rubber",
+      "front_axle_surface_cast",
+      "front_axle_surface_dark",
+      "portal_L",
+      "portal_L_surface_cast",
+      "portal_L_surface_steel",
+      "portal_L_surface_dark",
+      "portal_R",
+      "portal_R_surface_cast",
+      "portal_R_surface_steel",
+      "portal_R_surface_dark",
+      "steering_tie",
+      "steering_tie_surface_steel",
+      "steering_drag_link",
+      "steering_drag_link_surface_steel",
+      "axle_support",
+      "axle_support_surface_cast",
+      "wheel_front_L",
+      "wheel_front_L_surface_rubber",
+      "wheel_front_L_surface_orange_dark",
+      "wheel_front_L_surface_orange",
+      "wheel_front_L_surface_cast",
+      "wheel_front_L_surface_tread",
+      "wheel_front_R",
+      "wheel_front_R_surface_rubber",
+      "wheel_front_R_surface_orange_dark",
+      "wheel_front_R_surface_orange",
+      "wheel_front_R_surface_cast",
+      "wheel_front_R_surface_tread"
+    ],
+    "wheel_carriers": {
+      "L": {
+        "offset_m": [
+          -0.003270755670916614,
+          0.0481970851968932,
+          0.12371082231193609
+        ],
+        "basis_rows": [
+          [
+            0.9481790482794956,
+            0.18430733652247605,
+            0.25881904510252074
+          ],
+          [
+            -0.1908089953765448,
+            0.981627183447664,
+            0.0
+          ],
+          [
+            -0.25406381026660135,
+            -0.04938500198032862,
+            0.9659258262890683
+          ]
+        ],
+        "toe_degrees": 15,
+        "camber_degrees": -11,
+        "nominal_radius_scale": 0.88
+      },
+      "R": {
+        "offset_m": [
+          0.006953003261695068,
+          0.00605426616045196,
+          0.02208479810560393
+        ],
+        "basis_rows": [
+          [
+            0.9967097754164893,
+            -0.047875403665311594,
+            -0.06540312923014306
+          ],
+          [
+            0.04797812852134394,
+            0.9988483864849507,
+            0.0
+          ],
+          [
+            0.06532781010259511,
+            -0.0031379197399018705,
+            0.9978589232386035
+          ]
+        ],
+        "toe_degrees": -3.75,
+        "camber_degrees": 2.75,
+        "nominal_radius_scale": 0.9736
+      }
+    },
+    "gameplay": {
+      "power": 0.48,
+      "traction": 0.6,
+      "speed": 0.42,
+      "steer": 0.55,
+      "drag": 180,
+      "bias": 9,
+      "pto": false
+    },
+    "full_triangles": 54998,
+    "patch_triangles": 24672,
+    "body_patch_triangles": 13792,
+    "additional_triangles": 0
+  },
+  "3": {
+    "max_local_vertex_displacement_m": 0.5597259457410254,
+    "deformed_vertices": 20505,
+    "mesh_nodes": [
+      "bonnet",
+      "bonnet_surface_orange",
+      "bonnet_surface_orange_dark",
+      "bonnet_surface_orange_edge",
+      "bonnet_surface_dark",
+      "bonnet_decal_0",
+      "bonnet_decal_1",
+      "bonnet_decal_2",
+      "bonnet_decal_3",
+      "nose",
+      "nose_surface_orange",
+      "nose_surface_dark",
+      "nose_surface_cast",
+      "nose_surface_steel",
+      "nose_decal_10",
+      "nose_decal_11",
+      "bumper",
+      "bumper_surface_cast",
+      "chassis",
+      "chassis_surface_cast",
+      "chassis_surface_dark",
+      "engine",
+      "engine_surface_cast",
+      "engine_surface_dark",
+      "engine_surface_steel",
+      "engine_surface_zinc",
+      "engine_surface_rubber",
+      "front_axle_surface_cast",
+      "front_axle_surface_dark",
+      "portal_L",
+      "portal_L_surface_cast",
+      "portal_L_surface_steel",
+      "portal_L_surface_dark",
+      "portal_R",
+      "portal_R_surface_cast",
+      "portal_R_surface_steel",
+      "portal_R_surface_dark",
+      "steering_tie",
+      "steering_tie_surface_steel",
+      "steering_drag_link",
+      "steering_drag_link_surface_steel",
+      "axle_support",
+      "axle_support_surface_cast",
+      "wheel_front_L",
+      "wheel_front_L_surface_rubber",
+      "wheel_front_L_surface_orange_dark",
+      "wheel_front_L_surface_orange",
+      "wheel_front_L_surface_cast",
+      "wheel_front_L_surface_tread",
+      "wheel_front_R",
+      "wheel_front_R_surface_rubber",
+      "wheel_front_R_surface_orange_dark",
+      "wheel_front_R_surface_orange",
+      "wheel_front_R_surface_cast",
+      "wheel_front_R_surface_tread"
+    ],
+    "wheel_carriers": {
+      "L": {
+        "offset_m": [
+          0.012644695520483307,
+          0.08325316978016667,
+          0.24040546823423353
+        ],
+        "basis_rows": [
+          [
+            0.8269691796855331,
+            0.28474832390523197,
+            0.48480962024633706
+          ],
+          [
+            -0.3255681544571567,
+            0.9455185755993168,
+            0.0
+          ],
+          [
+            -0.45839650157216233,
+            -0.15783857332667495,
+            0.8746197071393957
+          ]
+        ],
+        "toe_degrees": 29,
+        "camber_degrees": -19,
+        "nominal_radius_scale": 0.79
+      },
+      "R": {
+        "offset_m": [
+          0.011225000329566803,
+          0.01067171596146399,
+          0.0426119687353661
+        ],
+        "basis_rows": [
+          [
+            0.9885979111578317,
+            -0.08214615172621166,
+            -0.12619896913582976
+          ],
+          [
+            0.08280820751220434,
+            0.9965655024977614,
+            0.0
+          ],
+          [
+            0.12576553909154767,
+            -0.010450310424026062,
+            0.992004949679715
+          ]
+        ],
+        "toe_degrees": -7.25,
+        "camber_degrees": 4.75,
+        "nominal_radius_scale": 0.9538
+      }
+    },
+    "gameplay": {
+      "power": 0.18,
+      "traction": 0.3,
+      "speed": 0.16,
+      "steer": 0.25,
+      "drag": 380,
+      "bias": 17,
+      "pto": false
+    },
+    "full_triangles": 54998,
+    "patch_triangles": 24672,
+    "body_patch_triangles": 13792,
+    "additional_triangles": 0
+  }
+}

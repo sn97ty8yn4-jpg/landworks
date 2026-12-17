@@ -85,6 +85,16 @@ const TRACTOR_EYE_LOCAL := Vector3(0.0, 1.50 - 0.5083, 0.66)
 # The site menu's job list is up instead of the menu itself.
 var site_menu_jobs := false
 const CAR = preload("res://landworks/scripts/car.gd")
+const DAMAGE = preload("res://landworks/scripts/machine_damage.gd")
+const TRACTOR_DAMAGE_ART = preload("res://landworks/scripts/tractor_damage_art.gd")
+# Impact damage on each main vehicle (machine_damage.gd), by active_machine
+# index: 0 tractor, 1 excavator, 2 car. Serviced in any shed bay.
+var damages: Array = []
+var tractor_damage_art: Node
+var car_voice: Node3D
+# Damage repaired per second while a vehicle stands in a shed bay.
+const SERVICE_RATE_PCT := 20.0
+var service_message := ""
 # Where the XC90 is parked: on the access track south of the yard, nose
 # south, with the track's length in front of it.
 const CAR_PARK := Vector3(2.0, 0.0, 24.0)
@@ -364,6 +374,7 @@ func _ready() -> void:
     # bodies to the physics at all.
     _build_countryside()
     _build_water()
+    _build_damage()
     if AUGER.available():
         auger = AUGER.new()
         auger.name = "Auger"
@@ -1443,6 +1454,15 @@ func _build_fx() -> void:
         var trailer_anchor: Node3D = tipper if tipper != null else trailer
         if trailer_anchor != null:
             tractor_voice.anchors = {"trailer_": trailer_anchor}
+        if car != null:
+            car_voice = SOUND.new()
+            if car_voice.has_clip("car_engine_idle_loop"):
+                car_voice.name = "CarVoice"
+                car_voice.machine = "car"
+                car.add_child(car_voice)
+            else:
+                car_voice.free()
+                car_voice = null
         print("MACHINE_SOUND pack=Durham Park Machine Audio v1")
         return
     digger_voice = VOICE.new()
@@ -1771,6 +1791,137 @@ func _update_pack_voices(delta: float) -> void:
         if _snd_event("blade_ground", float(rear_blade.last_cut_force_n) > 300.0):
             tv.fire("implement_ground_contact", 0.9, rear_blade.global_position)
     tv.step(delta)
+    _update_car_voice(delta, focus_db, away_db)
+
+# The XC90: its four-cylinder through the synthesised bands, road roar by
+# speed, the dirt under it through the pack's tyre loops, squeal when a tyre
+# slides on anything hard. Silent when parked and not being driven.
+func _update_car_voice(delta: float, focus_db: float, away_db: float) -> void:
+    if car_voice == null or car == null:
+        return
+    var cv = car_voice
+    cv.volume_db = focus_db if active_machine == 2 else away_db
+    var kmh: float = absf(float(car.speed_kmh))
+    var running := active_machine == 2 or kmh > 2.0
+    if running:
+        cv.set_engine(float(car.engine_rpm), clampf(float(car.throttle), 0.0, 1.0))
+        var grounded: float = float(car.wheels_on_ground) / 4.0
+        var roll := clampf(kmh / 70.0, 0.0, 1.0) * grounded
+        var slide := 0.0
+        var dirt := 0.0
+        var grass := 0.0
+        for wheel in car.wheel_data:
+            if not bool(wheel.get("grounded", false)):
+                continue
+            var kind := str(wheel.get("surface", "sealed"))
+            if kind == "grass":
+                grass += 0.25
+            elif kind != "sealed" and kind != "body":
+                dirt += 0.25
+                continue
+            slide = maxf(slide, float(wheel.get("slide", 0.0)))
+        cv.set_layer("tyre_roll_loop", roll * (1.0 - 0.5 * (dirt + grass)),
+            lerpf(0.75, 1.6, clampf(kmh / 120.0, 0.0, 1.0)))
+        cv.set_layer("tractor_tyre_gravel_loop", roll * dirt, lerpf(0.9, 1.5, clampf(kmh / 80.0, 0.0, 1.0)))
+        cv.set_layer("tractor_tyre_grass_loop", roll * grass, lerpf(0.9, 1.4, clampf(kmh / 80.0, 0.0, 1.0)))
+        cv.set_layer("tyre_squeal_loop", clampf((slide - 1.2) / 5.0, 0.0, 1.0),
+            clampf(0.92 + slide * 0.02, 0.9, 1.15))
+    cv.step(delta)
+
+# Impact damage on all three vehicles, and the tractor's damage art.
+func _build_damage() -> void:
+    var tractor_damage = DAMAGE.new()
+    add_child(tractor_damage)
+    tractor_damage.setup(tractor, "Tractor", 1.6, 14.0, Vector3(0.0, 0.62, -0.55))
+    var digger_damage = DAMAGE.new()
+    add_child(digger_damage)
+    # Read from the undercarriage; the smoke comes off the engine hood at
+    # the back of the house, which slews.
+    digger_damage.setup(digger.undercarriage, "Excavator", 1.0, 18.0, Vector3(0.35, 1.35, 1.05))
+    digger_damage.smoke_frame = digger.upper
+    damages = [tractor_damage, digger_damage]
+    if car != null:
+        var car_damage = DAMAGE.new()
+        add_child(car_damage)
+        car_damage.setup(car, "Car", 2.6, 9.0, Vector3(0.0, 1.0, -1.65))
+        damages.append(car_damage)
+    for d in damages:
+        d.knocked.connect(_on_knocked.bind(d))
+    if TRACTOR_DAMAGE_ART.available():
+        tractor_damage_art = TRACTOR_DAMAGE_ART.new()
+        tractor_damage_art.name = "TractorDamageArt"
+        tractor_damage_art.tractor = tractor
+        add_child(tractor_damage_art)
+
+func _on_knocked(amount: float, at: Vector3, d: Node) -> void:
+    var voice: Node3D = [tractor_voice, digger_voice, car_voice][damages.find(d)] if damages.find(d) < 3 else null
+    if voice != null and voice.has_method("fire"):
+        voice.fire("car_impact", clampf(0.4 + amount / 30.0, 0.4, 1.4), at)
+    hook_status = "%s knocked: +%d%% damage (now %d%%)" % [d.label, roundi(amount), roundi(d.damage)]
+
+# Every tick: the damage takes effect on each machine, and a vehicle standing
+# still in a shed bay is serviced.
+func _update_damage(delta: float) -> void:
+    if damages.is_empty():
+        return
+    var bodies: Array = [tractor, digger.undercarriage, car]
+    for k in damages.size():
+        var d = damages[k]
+        var body: RigidBody3D = bodies[k]
+        if k == 0:
+            if tractor_damage_art != null:
+                tractor_damage_art.set_state(int(d.stage))
+            else:
+                tractor.power_factor = d.power_factor()
+            if mower != null and bool(mower.get("pto_on")) and not bool(tractor.pto_available):
+                hook_status = mower.toggle_pto()
+        elif k == 1:
+            digger.power_factor = d.power_factor()
+        else:
+            car.power_factor = d.power_factor()
+        var bay := _bay_at(body.global_position)
+        if bay != "" and body.linear_velocity.length() < 0.5 and d.damage > 0.0:
+            if d.service_progress == 0.0:
+                d.set_meta("service_from", d.damage)
+            d.repair(SERVICE_RATE_PCT * delta)
+            var from: float = float(d.get_meta("service_from", 1.0))
+            d.service_progress = clampf(1.0 - d.damage / maxf(from, 0.01), 0.001, 1.0)
+            if d.damage <= 0.0:
+                d.services += 1
+                d.service_progress = 0.0
+                service_message = "%s serviced in the %s: good as new" % [d.label, bay]
+                hook_status = service_message
+        else:
+            d.service_progress = 0.0
+
+# The shed whose bays a point is in, by label, or "".
+func _bay_at(at: Vector3) -> String:
+    if countryside == null:
+        return ""
+    for bay in countryside.service_bays:
+        var local: Vector3 = (bay[0] as Transform3D).affine_inverse() * at
+        var half: Vector3 = bay[1]
+        if absf(local.x) <= half.x and absf(local.z) <= half.z and local.y > -1.0 and local.y < 3.5:
+            return str(bay[2]).capitalize().replace("Farm Shed", "yard shed").to_lower()
+    return ""
+
+# The site's running score of knocks, across every vehicle.
+func damage_score() -> Dictionary:
+    var out := {"knocks": 0, "taken": 0.0, "worst": 0.0, "services": 0}
+    for d in damages:
+        out["knocks"] += int(d.knocks)
+        out["taken"] += float(d.total_taken)
+        out["worst"] = maxf(float(out["worst"]), float(d.worst))
+        out["services"] += int(d.services)
+    return out
+
+func _damage_hud() -> String:
+    if damages.is_empty() or active_machine >= damages.size():
+        return ""
+    var d = damages[[0, 1, 2][active_machine]]
+    var score := damage_score()
+    return "\n%s  |  site: %d knocks, %d%% taken, %d serviced" % [d.status_text(),
+        int(score["knocks"]), roundi(float(score["taken"])), int(score["services"])]
 
 # Something to dig FOR. See grading_jobs.gd.
 func _build_grading() -> void:
@@ -2292,6 +2443,7 @@ func _physics_process(delta: float) -> void:
         _finish_smoke()
 
 func _update_earthworks(delta: float) -> void:
+    _update_damage(delta)
     if earth.material_mechanics:
         _update_material_mechanics(delta)
         _update_blade_push()
@@ -2945,7 +3097,7 @@ func _process(delta: float) -> void:
             site_status = ("Auger on - %s or Space starts and stops it" % pad.human_for("auger_run")
                 if auger.mounted else "Bucket back on")
         # The same button runs the mower deck's PTO on the tractor.
-        var pto := active_machine == 0 and _deck_on() and (
+        var pto := active_machine == 0 and _deck_on() and bool(tractor.pto_available) and (
             Input.is_key_pressed(KEY_SPACE) or pad.pressed("auger_run"))
         if pto and not mower_pto_down:
             hook_status = mower.toggle_pto()
@@ -3149,6 +3301,7 @@ func _process(delta: float) -> void:
         auger_parked.visible = not auger.mounted
     if auger != null and auger.mounted:
         status.text += "\n" + auger.status()
+    status.text += _damage_hud()
     if weather != null:
         status.text += "\nWeather %s  |  F11" % weather.describe()
         var wading: float = water.depth_at(target.global_position) if water != null else 0.0

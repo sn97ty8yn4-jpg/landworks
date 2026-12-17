@@ -19,6 +19,26 @@ var body_visual: Node3D
 var speed_kmh: float = 0.0
 var steer_request: float = 0.0
 var throttle_request: float = 0.0
+# What impact damage leaves of the engine (machine_damage.gd), 0.35..1.
+var power_factor := 1.0
+# The impact-damage handling profile (tractor_damage_art.gd, from the R2
+# damage pack): speed ceiling, front grip (left, and part of it right),
+# steering response and bent-steering bias, extra rolling drag, PTO.
+var damage_speed := 1.0
+var damage_traction := 1.0
+var damage_steer := 1.0
+var damage_bias_deg := 0.0
+var damage_drag_n := 0.0
+var pto_available := true
+
+func apply_damage_profile(p: Dictionary) -> void:
+    power_factor = float(p.get("power", 1.0))
+    damage_speed = float(p.get("speed", 1.0))
+    damage_traction = float(p.get("traction", 1.0))
+    damage_steer = float(p.get("steer", 1.0))
+    damage_bias_deg = float(p.get("bias", 0.0))
+    damage_drag_n = float(p.get("drag", 0.0))
+    pto_available = bool(p.get("pto", true))
 # Engine throttle lever is independent of hydrostatic travel pedal. 2800 rpm
 # and 11.7 kW are B7100HST D750-A published ratings; ratio losses and
 # response gains below are provisional, not OEM calibration.
@@ -147,10 +167,12 @@ func _physics_process(delta: float) -> void:
     # freezing the physics body's velocity.
     var rated_speed_kmh := HST_LOW_MAX_KMH if hst_range == 1 else HST_HIGH_MAX_KMH
     rated_speed_kmh *= engine_rpm / 2800.0
+    # A damaged front end lowers the governor, never the body's velocity.
+    rated_speed_kmh *= damage_speed
     if work_speed_limit_kmh > 0.0:
         rated_speed_kmh = minf(rated_speed_kmh, work_speed_limit_kmh)
     var pedal_speed_mps := throttle_request * rated_speed_kmh / 3.6
-    var engine_power_w := RATED_ENGINE_POWER_W * pow(engine_rpm / 2800.0, 1.6)
+    var engine_power_w := RATED_ENGINE_POWER_W * pow(engine_rpm / 2800.0, 1.6) * power_factor
     var available_wheel_power_w := engine_power_w * hst_efficiency
     last_hst_power_kw = available_wheel_power_w / 1000.0
     var speed_mps := speed_kmh / 3.6
@@ -177,6 +199,9 @@ func _physics_process(delta: float) -> void:
         var root: Node3D = wheel["root"]
         var visual: Node3D = wheel["visual"]
         var steer_angle := -steer_request * MAX_STEER if is_front else 0.0
+        if is_front and (damage_steer < 1.0 or damage_bias_deg != 0.0):
+            steer_angle = clampf(steer_angle * damage_steer + deg_to_rad(damage_bias_deg),
+                -MAX_STEER, MAX_STEER)
         root.rotation.y = steer_angle
         var contact_origin := to_global(mount)
         var ray_end := contact_origin - Vector3.UP * (rad + REST_TRAVEL + 0.14)
@@ -194,6 +219,9 @@ func _physics_process(delta: float) -> void:
             var vertical_speed := point_velocity.dot(Vector3.UP)
             var normal_force := maxf(0.0, SPRING_RATE * compression - DAMPER_RATE * vertical_speed)
             var friction_limit := normal_force * ground_mu_override
+            if is_front and damage_traction < 1.0:
+                # The struck left front loses the most; the right some.
+                friction_limit *= lerpf(1.0, damage_traction, 1.0 if mount.x < 0.0 else 0.45)
             var longitudinal_speed := point_velocity.dot(wheel_forward)
             var lateral_speed := point_velocity.dot(wheel_right)
             var wheel_drive: float = wheel["drive_share"]
@@ -229,7 +257,14 @@ func _physics_process(delta: float) -> void:
                 wheels_on_rigid_body += 1
                 support.apply_force(-wheel_force,
                     hit["position"] - support.global_position)
-            visual.rotation.x += longitudinal_speed / maxf(rad, 0.1) * delta
+            wheel["rotation"] = float(wheel["rotation"]) + longitudinal_speed / maxf(rad, 0.1) * delta
+            # A bent carrier sits between the steering and the spin, so the
+            # wheel turns about its own bent axle and not a wobbling one.
+            visual.transform = Transform3D(wheel.get("carrier", Transform3D.IDENTITY)) \
+                * Transform3D(Basis(Vector3.RIGHT, float(wheel["rotation"])), Vector3.ZERO)
         root.position = mount - Vector3(0, REST_TRAVEL - compression, 0)
+    if damage_drag_n > 0.0:
+        # Extra rolling drag from a bent front end, smoothed through rest.
+        apply_central_force(-forward * damage_drag_n * clampf(speed_mps / 0.35, -1.0, 1.0))
     # Resist yaw only weakly when underway; wheels supply the actual turn force.
     angular_damp = 0.7 if controlled else 2.0

@@ -17,6 +17,10 @@
 extends Node3D
 
 const PACK_DIR := "res://landworks/assets/audio/machine/"
+# Where else clips are looked for, and as what: the XC90's own sounds are
+# synthesised WAVs (assets/audio/car/make_car_sounds.py).
+const CLIP_DIRS := [PACK_DIR, "res://landworks/assets/audio/car/"]
+const CLIP_EXTS := [".ogg", ".wav"]
 # The pack's own suggested starting balance (PACK_README.md, Integration).
 const GROUP_GAIN := {"engine": 0.8, "hydraulic": 0.35, "track": 0.35,
 	"tyre": 0.35, "hst": 0.30, "surface": 0.25, "scrape": 0.45,
@@ -24,8 +28,13 @@ const GROUP_GAIN := {"engine": 0.8, "hydraulic": 0.35, "track": 0.35,
 # Engine band centres, from the pack's manifest.
 const ENGINE_BANDS := {
 	"excavator": [["idle", 850.0], ["low", 1250.0], ["mid", 1750.0], ["high", 2200.0]],
-	"tractor": [["idle", 900.0], ["low", 1300.0], ["mid", 1900.0], ["high", 2500.0]]}
-const LOAD_RPM := {"excavator": 2000.0, "tractor": 2250.0}
+	"tractor": [["idle", 900.0], ["low", 1300.0], ["mid", 1900.0], ["high", 2500.0]],
+	"car": [["idle", 850.0], ["low", 1800.0], ["mid", 3000.0], ["high", 4600.0]]}
+const LOAD_RPM := {"excavator": 2000.0, "tractor": 2250.0, "car": 3000.0}
+# How far a band is pitched toward the rpm. The pack's diesels keep to its
+# README's 0.90-1.12; the car's bands are synthesised clean, an octave and
+# more apart over 800-6200 rpm, and stretch further.
+const BAND_PITCH := {"car": Vector2(0.70, 1.45)}
 # The README's 150-350 ms crossfade, as a time constant.
 const FADE_S := 0.09
 # Below this a layer is silent and its player is stopped.
@@ -62,17 +71,29 @@ func _ready() -> void:
 # The full clip id for a layer of this machine ("engine_idle_loop" ->
 # "excavator_engine_idle_loop"); "common_" ids are shared.
 func clip(layer: String) -> String:
-	return layer if layer.begins_with("common_") else machine + "_" + layer
+	# A layer already named for a machine is taken as it is: the car borrows
+	# the tractor's tyre-on-dirt loops, and every machine the car's crash.
+	for prefix in ["common_", "tractor_", "excavator_", "car_"]:
+		if layer.begins_with(prefix):
+			return layer
+	return machine + "_" + layer
 
 func has_clip(id: String) -> bool:
-	return ResourceLoader.exists(PACK_DIR + id + ".ogg")
+	return _path(id) != ""
+
+func _path(id: String) -> String:
+	for dir in CLIP_DIRS:
+		for ext in CLIP_EXTS:
+			if ResourceLoader.exists(dir + id + ext):
+				return dir + id + ext
+	return ""
 
 func _group(id: String) -> String:
 	for key in ["engine", "hydraulic", "track_travel", "track_turn", "tyre_roll",
-			"hst", "scrape", "auger", "trailer", "beep"]:
+			"tyre_squeal", "hst", "scrape", "auger", "trailer", "beep"]:
 		if id.find(key) >= 0:
 			return {"track_travel": "track", "track_turn": "track",
-				"tyre_roll": "tyre"}.get(key, key)
+				"tyre_roll": "tyre", "tyre_squeal": "tyre"}.get(key, key)
 	if id.find("track_") >= 0 or id.find("tyre_") >= 0:
 		return "surface"
 	return "impact"
@@ -82,7 +103,7 @@ func _group(id: String) -> String:
 func set_layer(layer: String, gain: float, pitch: float = 1.0) -> void:
 	var id := clip(layer)
 	targets[id] = clampf(gain, 0.0, 1.0) * float(GROUP_GAIN[_group(id)])
-	pitches[id] = clampf(pitch, 0.5, 2.0)
+	pitches[id] = clampf(pitch, 0.5, 2.2)
 
 # The engine: equal-power crossfade between the two bands either side of
 # the rpm, each pitched toward it within the README's 0.90-1.12, and the
@@ -100,6 +121,7 @@ func set_engine(rpm_now: float, load_now: float) -> void:
 	if above != below:
 		t = clampf((rpm - float(bands[below][1])) / (float(bands[above][1]) - float(bands[below][1])), 0.0, 1.0)
 	var quiet := 1.0 - 0.45 * engine_load
+	var reach: Vector2 = BAND_PITCH.get(machine, Vector2(0.90, 1.12))
 	for i in bands.size():
 		var weight := 0.0
 		if i == below:
@@ -107,9 +129,9 @@ func set_engine(rpm_now: float, load_now: float) -> void:
 		elif i == above:
 			weight = sin(t * PI * 0.5)
 		set_layer("engine_%s_loop" % bands[i][0], weight * quiet,
-			clampf(rpm / float(bands[i][1]), 0.90, 1.12))
+			clampf(rpm / float(bands[i][1]), reach.x, reach.y))
 	set_layer("engine_load_loop", engine_load,
-		clampf(rpm / float(LOAD_RPM[machine]), 0.90, 1.12))
+		clampf(rpm / float(LOAD_RPM[machine]), reach.x, reach.y))
 
 # A one-shot. Takes a base name and picks among its numbered variants
 # ("bucket_soil_dump" -> _01 or _02), as the README asks for variety.
@@ -153,10 +175,17 @@ func _parent_for(id: String) -> Node:
 
 func _stream(id: String, looped: bool) -> AudioStream:
 	if not _streams.has(id):
-		var stream = load(PACK_DIR + id + ".ogg")
+		var stream = load(_path(id))
 		if stream is AudioStreamOggVorbis and looped:
 			stream = stream.duplicate()
 			stream.loop = true
+		elif stream is AudioStreamWAV and looped:
+			# The WAVs' import settings are not kept in the repository, so the
+			# loop is set here: the whole clip, which is how they are made.
+			stream = stream.duplicate()
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_begin = 0
+			stream.loop_end = int(stream.get_length() * float(stream.mix_rate))
 		_streams[id] = stream
 	return _streams[id]
 

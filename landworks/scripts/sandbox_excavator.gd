@@ -40,6 +40,8 @@ var arrows_look := false
 # service then spins it rather than curling the bucket.
 var auger_mode := false
 var auger_cmd := 0.0
+# What impact damage leaves of the travel drive (machine_damage.gd), 0.35..1.
+var power_factor := 1.0
 # The dozer blade's cutting edge in the blade body's frame.
 var blade_edge_local := Vector3(0, -0.23, -0.90)
 
@@ -629,8 +631,8 @@ func _physics_process(delta: float) -> void:
     # Tramming. Full lever was 0.70 m/s (2.5 km/h), slower than the real
     # machine's low range; it now runs at TRAM_MPS, 4.5 km/h, near the
     # KX080's 5 km/h high range, capped at TRAM_MAX_MPS.
-    var left_speed := clampf((travel - turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS)
-    var right_speed := clampf((travel + turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS)
+    var left_speed := clampf((travel - turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS) * power_factor
+    var right_speed := clampf((travel + turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS) * power_factor
     _drive_tracks(left_speed, right_speed)
     cab_commands = {"boom":boom_cmd,"stick":stick_cmd,"bucket":bucket_cmd,
         "slew":slew_cmd,"left_track":left_speed/TRAM_MAX_MPS,"right_track":right_speed/TRAM_MAX_MPS}
