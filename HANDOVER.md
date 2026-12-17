@@ -8,6 +8,28 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-18 (16) — half damage, the V20 excavator, a 20-block yard
+
+- **Damage halved on every vehicle** (`sandbox_world.DAMAGE_RATE = 0.5`):
+  knocks (`percent_per_mps`), roll-overs, flooding and the grab's crush all
+  scale by it. Thresholds are unchanged. `machine_damage.min_knock_percent`
+  (the scuff floor, 0.5 %) scales with it too, so a knock that counted
+  still counts. damage_smoke: 14 m run-up to the wall (11 m gave 33 km/h,
+  14.6 %, short of smoke; 20 m bounced into two knocks), the shed checks
+  start from 30 % worn, the roll check reads `roll_percent`, the flood
+  check waits 4 s. No limit was lowered.
+- **KX080-3 V20 "Fabricated"**: the four `kx080_3_*.glb` files replaced in
+  place (node names identical to V19; 11-16 MB each instead of 44-53 MB).
+  Its built-in `Quick_Hitch_Adapter` hangs off the model's Bucket node,
+  which the fitted bucket already hides, so only `quick_hitch.gd` shows.
+  Its `Bucket_Tip` is moved out by the adapter's socket (0.145, -0.039);
+  `rigged_machine_art.bucket_tip_local()` takes that back off, or the soil
+  would be cut 0.15 m past the teeth. Full suite 51/51.
+- **Starting block yard 20 blocks** (was 109): the 5-block wall, one loose
+  of each kind, and 11 extras in the first group (`EXTRA_BLOCK_COUNTS`).
+  block_kit_smoke now forgets the site save just before opening its world:
+  a game left open autosaved its 109-block yard into the test.
+
 ## Update 2026-12-17 (15) — a rotating demolition grab for the excavator
 
 From the Durham_Rotating_Grab_V2 pack: only its GLB and metadata are used

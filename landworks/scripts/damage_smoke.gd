@@ -51,7 +51,11 @@ func _run(sandbox: Node3D) -> void:
 	shape.shape = box
 	wall.add_child(shape)
 	sandbox.add_child(wall)
-	wall.global_transform = Transform3D(Basis.looking_at(ahead), car.global_position + ahead * 11.0 + Vector3.UP * 1.5)
+	# 14 m of run-up, not 11: damage was halved across the vehicles
+	# (2026-12-18), and the 33 km/h the car reached in 11 m now does 14.6 %,
+	# short of smoke; 20 m bounced the car into a second knock. The checks
+	# below on a hard crash are unchanged.
+	wall.global_transform = Transform3D(Basis.looking_at(ahead), car.global_position + ahead * 14.0 + Vector3.UP * 1.5)
 	car.benchmark_enabled = true
 	car.benchmark_throttle = 1.0
 	var at_kmh := 0.0
@@ -72,6 +76,11 @@ func _run(sandbox: Node3D) -> void:
 		return
 	var crash := "car hit wall at %.0f km/h: %.1f%% damage, power %.2f" % [at_kmh, cd.damage, car.power_factor]
 	wall.queue_free()
+	# The sheds below are tested on a car as worn as the crash used to leave
+	# it (29 %): with damage halved the crash alone left too little for the
+	# yard shed's half second and the bar to be seen working.
+	if cd.damage < 30.0:
+		cd.take(30.0 - cd.damage)
 	# 2. The yard shed's slab holds the car up and starts servicing it; the
 	# machinery shed finishes the job - with the bar, the sparks, the light
 	# and the noise.
@@ -314,7 +323,9 @@ func _run(sandbox: Node3D) -> void:
 	car.global_transform = Transform3D(Basis(Vector3.FORWARD, PI), Vector3(2.0, 2.2, 24.0))
 	car.linear_velocity = Vector3.ZERO
 	await _ticks(240)
-	if cd.knocks <= roll_knocks or cd.damage < 14.0:
+	# A roll-over costs the car its whole roll_percent (15 %, 7.5 % since
+	# damage was halved on 2026-12-18), less a little for rounding.
+	if cd.knocks <= roll_knocks or cd.damage < cd.roll_percent - 1.0:
 		_fail(25, "rolled on its roof: knocks %d -> %d, damage %.1f%%" % [roll_knocks, cd.knocks, cd.damage])
 		return
 	var rolled := "rolled: %.1f%%" % cd.damage
@@ -338,11 +349,13 @@ func _run(sandbox: Node3D) -> void:
 		car.linear_velocity = Vector3.ZERO
 		car.angular_velocity = Vector3.ZERO
 		var dry: float = cd.damage
-		await _ticks(240)
+		# 4 s, not 2: flooding was halved with the rest of the damage
+		# (2026-12-18), and 2 s now does exactly the 5 % asked for.
+		await _ticks(480)
 		if cd.damage < dry + 5.0 or cd.hazard != "flooding":
 			_fail(26, "a car %.1f m deep in water: damage %.1f -> %.1f%%, %s" % [sandbox.water_depth_at(car.global_position), dry, cd.damage, cd.hazard])
 			return
-		flooded = "flooded %.1f m deep at %s (car at %s): +%.1f%% in 2 s" % [sandbox.water_depth_at(car.global_position), str(deep.snappedf(1.0)), str(car.global_position.snappedf(0.1)), cd.damage - dry]
+		flooded = "flooded %.1f m deep at %s (car at %s): +%.1f%% in 4 s" % [sandbox.water_depth_at(car.global_position), str(deep.snappedf(1.0)), str(car.global_position.snappedf(0.1)), cd.damage - dry]
 		cd.repair(100.0)
 		car.global_transform = Transform3D(Basis.IDENTITY, Vector3(2.0, 0.3, 24.0))
 		car.linear_velocity = Vector3.ZERO

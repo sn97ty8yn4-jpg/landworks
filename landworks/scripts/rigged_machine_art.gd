@@ -48,6 +48,11 @@ var track_phase := [0.0, 0.0]
 var shoe_basis := Basis.IDENTITY
 var track_updates := 0
 var bucket_tip: Node3D
+# The V20 model hangs its bucket from its own quick hitch, and its
+# Bucket_Tip is moved out by that hitch's socket. The sandbox's own hitch
+# (quick_hitch.gd) already sets the tool that far out, so the socket is
+# taken back off the tip rather than applied twice.
+var hitch_socket: Node3D
 var tray_art: Node3D
 var wheel_art: Array[Node3D] = []
 var blade_art: Node3D
@@ -1063,6 +1068,7 @@ func attach_excavator(machine: Node3D) -> void:
 	var bucket := _find(machine_root, "Bucket")
 	var blade := _find(machine_root, "Dozer_Blade")
 	bucket_tip = _find(machine_root, "Bucket_Tip")
+	hitch_socket = _find(machine_root, "Quick_Hitch_AttachmentSocket")
 	# The bucket linkage. Bucket_HLink rides the bucket, while the guide links
 	# and the ram's rod ride the arm, so with everything rigid the knuckle
 	# swung away from the links that are supposed to hold it the moment the
@@ -1548,7 +1554,12 @@ func attach_trailer(unit: Node3D) -> void:
 func bucket_tip_local() -> Vector3:
 	if bucket_tip == null or excavator == null:
 		return Vector3.ZERO
-	return excavator.bucket.to_local(bucket_tip.global_position)
+	var tip: Vector3 = excavator.bucket.to_local(bucket_tip.global_position)
+	if hitch_socket != null and hitch_socket.get_parent() is Node3D:
+		var adapter := hitch_socket.get_parent() as Node3D
+		tip -= excavator.bucket.to_local(hitch_socket.global_position) \
+			- excavator.bucket.to_local(adapter.global_position)
+	return tip
 
 func advance_tracks(left_speed: float, right_speed: float, delta: float) -> void:
 	track_phase[0] = fposmod(track_phase[0] + left_speed * delta, TRACK_LOOP)

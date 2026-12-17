@@ -204,8 +204,11 @@ const BUCKET_SPILL_ROOM_M3 := 0.02
 var bucket_ground_press_m3 := 0.0
 const BLOCK_BAY := Vector3(7.0, 0.0, 13.0)
 const BLOCK_DROP := Vector3(3.6, 0.0, 13.0)
-const EXTRA_BLOCK_COUNTS := {"Block_Full":40, "Block_Half":40,
-    "Block_Low":10, "Block_Cube":10}
+# The starting yard is 20 blocks: the 5-block wall, one loose block of each
+# of the 4 kinds, and these 11 (cut from 100 on 2026-12-18 at the user's
+# word). They fill the first group; the others are kept for more stock.
+const EXTRA_BLOCK_COUNTS := {"Block_Full":4, "Block_Half":4,
+    "Block_Low":2, "Block_Cube":1}
 const EXTRA_BLOCK_GROUPS := [Vector2(-36.0, -42.0), Vector2(36.0, -42.0),
     Vector2(-36.0, 20.0), Vector2(36.0, 20.0), Vector2(0.0, 44.0)]
 const SMOKE_DURATION_S := 21.0
@@ -1911,27 +1914,35 @@ func _update_car_voice(delta: float, focus_db: float, away_db: float) -> void:
     cv.step(delta)
 
 # Impact damage on all three vehicles, and the tractor's damage art.
+# Every way a vehicle takes harm - knocks, roll-overs, flooding, the grab -
+# is scaled by DAMAGE_RATE. Halved again on 2026-12-18 at the user's word:
+# damage built too fast across all the machines. Thresholds are unchanged,
+# so what does no harm still does none; what does harm does half as much.
+const DAMAGE_RATE := 0.5
 func _build_damage() -> void:
     # Softer than at first, by half: it takes real abuse to wreck one.
     var tractor_damage = DAMAGE.new()
     add_child(tractor_damage)
-    tractor_damage.setup(tractor, "Tractor", 1.6, 7.0, Vector3(0.0, 0.62, -0.55))
-    tractor_damage.roll_percent = 18.0
+    tractor_damage.setup(tractor, "Tractor", 1.6, 7.0 * DAMAGE_RATE, Vector3(0.0, 0.62, -0.55))
+    tractor_damage.roll_percent = 18.0 * DAMAGE_RATE
+    tractor_damage.min_knock_percent *= DAMAGE_RATE
     tractor_damage.intake_height = 0.7
     var digger_damage = DAMAGE.new()
     add_child(digger_damage)
     # Read from the undercarriage; the smoke comes off the engine hood at
     # the back of the house, which slews.
-    digger_damage.setup(digger.undercarriage, "Excavator", 1.0, 9.0, Vector3(0.35, 1.35, 1.05))
+    digger_damage.setup(digger.undercarriage, "Excavator", 1.0, 9.0 * DAMAGE_RATE, Vector3(0.35, 1.35, 1.05))
     digger_damage.smoke_frame = digger.upper
-    digger_damage.roll_percent = 22.0
+    digger_damage.roll_percent = 22.0 * DAMAGE_RATE
+    digger_damage.min_knock_percent *= DAMAGE_RATE
     digger_damage.intake_height = 1.1
     damages = [tractor_damage, digger_damage]
     if car != null:
         var car_damage = DAMAGE.new()
         add_child(car_damage)
-        car_damage.setup(car, "Car", 2.6, 4.5, Vector3(0.0, 1.0, -1.65))
-        car_damage.roll_percent = 15.0
+        car_damage.setup(car, "Car", 2.6, 4.5 * DAMAGE_RATE, Vector3(0.0, 1.0, -1.65))
+        car_damage.roll_percent = 15.0 * DAMAGE_RATE
+        car_damage.min_knock_percent *= DAMAGE_RATE
         car_damage.intake_height = 0.55
         damages.append(car_damage)
     for d in damages:
@@ -2051,7 +2062,7 @@ func _update_damage(delta: float) -> void:
         # Water over the air intake: the engine floods, 5 % a second.
         var wading := water_depth_at(body.global_position)
         if wading > float(d.intake_height):
-            d.soak(FLOOD_RATE_PCT * delta, "flooding")
+            d.soak(FLOOD_RATE_PCT * DAMAGE_RATE * delta, "flooding")
         elif d.hazard == "flooding":
             d.hazard = ""
         var voice: Node = [tractor_voice, digger_voice, car_voice][k]
@@ -2237,7 +2248,7 @@ func _update_grab(delta: float) -> void:
         if _vehicle_of.has(body) and int(_vehicle_of[body]) != 1:
             crushed[int(_vehicle_of[body])] = true
     for k in crushed:
-        damages[k].soak(GRAB_CRUSH_PCT_S * grab.squeeze * delta, "crushed in the grab")
+        damages[k].soak(GRAB_CRUSH_PCT_S * DAMAGE_RATE * grab.squeeze * delta, "crushed in the grab")
     # A standing piece of the old shed, held and pulled, comes away once the
     # pull has done the work its joints take to break.
     if demolition == null:

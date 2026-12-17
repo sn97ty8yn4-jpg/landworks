@@ -36,6 +36,9 @@ var body: RigidBody3D
 var threshold_mps := 2.2
 # Damage, in %, for each m/s past the threshold.
 var percent_per_mps := 10.0
+# A knock smaller than this, in %, is a scuff and is not booked. The world
+# scales it with the damage rate, so a knock that counted still counts.
+var min_knock_percent := 0.5
 # Vertical change counts this much: a hard landing is a knock, but not the
 # way a wall is.
 var vertical_weight := 0.5
@@ -236,7 +239,7 @@ func _physics_process(delta: float) -> void:
 
 func _commit(peak: float) -> void:
 	var amount := minf((peak - threshold_mps) * percent_per_mps, 100.0)
-	if amount < 0.5:
+	if amount < min_knock_percent:
 		return
 	damage = minf(damage + amount, 100.0)
 	knocks += 1

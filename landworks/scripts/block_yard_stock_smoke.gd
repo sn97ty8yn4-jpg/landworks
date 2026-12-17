@@ -1,8 +1,8 @@
-# Check the 109-block starting yard survives settling and its clear/restore path.
+# Check the 20-block starting yard survives settling and its clear/restore path.
 extends SceneTree
 
 const WORLD = preload("res://landworks/scenes/sandbox_world.tscn")
-const STARTING_BLOCKS := 109
+const STARTING_BLOCKS := 20
 var failures: Array[String] = []
 
 func check(value: bool, message: String) -> void:

@@ -14,6 +14,7 @@
 # comparison mean anything.
 extends SceneTree
 
+const MEMORY = preload("res://landworks/scripts/site_memory.gd")
 const YARD = preload("res://landworks/scripts/block_yard.gd")
 const KIT = preload("res://landworks/scripts/block_kit.gd")
 const WORLD = preload("res://landworks/scenes/sandbox_world.tscn")
@@ -363,6 +364,10 @@ func _run() -> void:
 	# to interlock on its own once it settles, the blocks have to be in the
 	# list the lifting strap searches, and the global reset has to survive a
 	# yard full of constrained bodies.
+	# A game open on this machine saves its site every half minute, and the
+	# bench above takes longer than that: forget it here, or this world opens
+	# on the player's yard instead of the starting one.
+	MEMORY.forget()
 	var world = WORLD.instantiate()
 	root.add_child(world)
 	await _step(null, 420)
@@ -448,9 +453,8 @@ func _run() -> void:
 	# every other, settled blocks sleep, and the interlock bookkeeping has to
 	# hold up. Fill the bay and check all three.
 	#
-	# The yard now starts with 109 blocks, nearly all of them loose stock
-	# spread round the field, which leaves room for only eleven more. The
-	# stock is taken away first - joints cut, out of the strap's list - so
+	# The yard starts with 20 blocks (109 until 2026-12-18), loose stock
+	# spread round the field. The stock is taken away first - joints cut, out of the strap's list - so
 	# the wall laid here is most of the cap and the interlock count means
 	# something.
 	for block in bay.blocks.duplicate():
