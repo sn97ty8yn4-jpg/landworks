@@ -190,11 +190,41 @@ func _footprint(body: RigidBody3D) -> Array:
 			owner_body = owner_body.get_parent()
 		if owner_body != body:
 			continue
-		var part: AABB = (inverse * shape_node.global_transform) * shape_node.shape.get_debug_mesh().get_aabb()
+		var own := _shape_box(shape_node.shape)
+		if own.size == Vector3.ZERO:
+			continue
+		var part: AABB = (inverse * shape_node.global_transform) * own
 		box = part if not any else box.merge(part)
 		any = true
 	var out: Array = [box, box.get_longest_axis_size() * 0.9 + 2.0] if any else []
 	_footprints[key] = out
+	return out
+
+# A shape's bounds in its own frame, read from its sizes rather than by
+# building a debug mesh for every machine shape.
+static func _shape_box(shape: Shape3D) -> AABB:
+	if shape is BoxShape3D:
+		var size: Vector3 = (shape as BoxShape3D).size
+		return AABB(-size * 0.5, size)
+	if shape is CylinderShape3D:
+		var cyl := shape as CylinderShape3D
+		return AABB(Vector3(-cyl.radius, -cyl.height * 0.5, -cyl.radius), Vector3(cyl.radius * 2.0, cyl.height, cyl.radius * 2.0))
+	if shape is CapsuleShape3D:
+		var cap := shape as CapsuleShape3D
+		return AABB(Vector3(-cap.radius, -cap.height * 0.5, -cap.radius), Vector3(cap.radius * 2.0, cap.height, cap.radius * 2.0))
+	if shape is SphereShape3D:
+		var r := (shape as SphereShape3D).radius
+		return AABB(Vector3(-r, -r, -r), Vector3(r, r, r) * 2.0)
+	var points := PackedVector3Array()
+	if shape is ConvexPolygonShape3D:
+		points = (shape as ConvexPolygonShape3D).points
+	elif shape is ConcavePolygonShape3D:
+		points = (shape as ConcavePolygonShape3D).get_faces()
+	if points.is_empty():
+		return AABB()
+	var out := AABB(points[0], Vector3.ZERO)
+	for p in points:
+		out = out.expand(p)
 	return out
 
 # Pushes a beast out of any machine it overlaps, and gives the machine the

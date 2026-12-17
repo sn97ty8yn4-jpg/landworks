@@ -70,8 +70,8 @@ const ACTIONS := [
 	{"id": "track_left_rev", "label": "Left track reverse (L)", "kind": BIND_EITHER},
 	{"id": "track_right_fwd", "label": "Right track forward (ZR)", "kind": BIND_EITHER},
 	{"id": "track_right_rev", "label": "Right track reverse (R)", "kind": BIND_EITHER},
-	{"id": "blade_up", "label": "Dozer blade up", "kind": BIND_BUTTON},
-	{"id": "blade_down", "label": "Dozer blade down", "kind": BIND_BUTTON},
+	{"id": "blade_up", "label": "Dozer blade up (tractor: raise the rear blade, tip the tray)", "kind": BIND_BUTTON},
+	{"id": "blade_down", "label": "Dozer blade down (tractor: lower the rear blade, tray back)", "kind": BIND_BUTTON},
 	{"id": "offset_left", "label": "Boom offset left", "kind": BIND_BUTTON},
 	{"id": "offset_right", "label": "Boom offset right", "kind": BIND_BUTTON},
 	{"id": "drive_forward", "label": "Tractor forward (ZR)", "kind": BIND_EITHER},
@@ -80,6 +80,11 @@ const ACTIONS := [
 	{"id": "couple", "label": "Strap on the excavator, hitch on the tractor", "kind": BIND_BUTTON},
 	{"id": "swap_machine", "label": "Change machine", "kind": BIND_BUTTON},
 	{"id": "reset_machines", "label": "Reset the machines to their start", "kind": BIND_BUTTON},
+	{"id": "dump_spoil", "label": "Empty the bucket (menu: back)", "kind": BIND_BUTTON},
+	{"id": "auger_run", "label": "Auger on / off", "kind": BIND_BUTTON},
+	{"id": "view", "label": "Cab or follow view", "kind": BIND_BUTTON},
+	{"id": "look_reset", "label": "Centre the cab view", "kind": BIND_BUTTON},
+	{"id": "site_menu", "label": "Site menu: jobs, weather, blocks, save, help", "kind": BIND_BUTTON},
 ]
 
 # The pad as it is meant to be held.
@@ -132,6 +137,17 @@ static func defaults() -> Dictionary:
 		# Steam and never reaches the game.
 		"reset_machines": {"type": BIND_BUTTON, "button": JOY_BUTTON_START},
 		"swap_machine": {"type": BIND_BUTTON, "button": JOY_BUTTON_BACK},
+		# The other three face buttons and the stick clicks, so nothing the
+		# keyboard can do is out of reach of the pad. By Nintendo's printing:
+		# B empties the bucket (and backs out of the menu), Y starts and
+		# stops the auger (swapping it on is in the menu), X changes the view, L-click centres the cab view, and
+		# R-click opens the site menu, which holds what is done now and then
+		# (jobs, weather, blocks, saving, help, pad setup).
+		"dump_spoil": {"type": BIND_BUTTON, "button": JOY_BUTTON_A},
+		"auger_run": {"type": BIND_BUTTON, "button": JOY_BUTTON_X},
+		"view": {"type": BIND_BUTTON, "button": JOY_BUTTON_Y},
+		"look_reset": {"type": BIND_BUTTON, "button": JOY_BUTTON_LEFT_STICK},
+		"site_menu": {"type": BIND_BUTTON, "button": JOY_BUTTON_RIGHT_STICK},
 	}
 
 # Layouts for pads Godot does not know.
@@ -172,6 +188,9 @@ static func add_layouts() -> void:
 		Input.add_joy_mapping(line, true)
 
 var bindings: Dictionary = defaults()
+# While the site menu is up the pad drives the menu, not the machines: every
+# read through value() is nothing, and the menu reads through menu_value().
+var menu_open := false
 var saved := false
 # True when a saved profile was found and thrown away for being from an older
 # layout. Discarding it is right - a stale profile is how the pad ended up
@@ -193,6 +212,11 @@ static func connected() -> bool:
 
 # -1..1 for an axis action, 0 or 1 for a button action.
 func value(id: String) -> float:
+	if menu_open:
+		return 0.0
+	return menu_value(id)
+
+func menu_value(id: String) -> float:
 	var pad := pad_id()
 	if pad < 0 or not bindings.has(id):
 		return 0.0

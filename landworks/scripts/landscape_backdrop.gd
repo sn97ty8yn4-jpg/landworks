@@ -5,11 +5,21 @@ extends Node3D
 
 const ASSETS := "res://landworks/assets/landscape/assets/"
 const SEGMENTS := 192
+# [art, radius, top, bottom, haze, fill]. Lifted so the valley's sides rise
+# round the country - the far ranges to about 6 degrees over the yard's
+# horizon, the pastures to 4, the near treelines to 3 - instead of a strip
+# under the drawn hills. Below the painting's own lower edge (`fill`, in the
+# art's height) each belt carries on down in its lower colours to
+# BELT_FOOT, so a lifted belt never shows a gap under it.
 const LAYERS := [
-    ["03_parallax_far_wooded_hills.png", 1400.0, 210.0, -260.0, 0.16],
-    ["02_parallax_middle_pastures.png", 850.0, 85.0, -150.0, 0.09],
-    ["01_parallax_near_farms_treelines.png", 450.0, 45.0, -75.0, 0.03]
+    ["03_parallax_far_wooded_hills.png", 1400.0, 345.0, -125.0, 0.16, 0.70],
+    ["02_parallax_middle_pastures.png", 850.0, 145.0, -90.0, 0.09, 0.80],
+    ["01_parallax_near_farms_treelines.png", 450.0, 62.0, -58.0, 0.03, 0.76]
 ]
+const BELT_FOOT := -320.0
+# How far the painted colours are taken toward grey, to sit with the
+# modelled country's.
+const MUTE := 0.22
 
 static func make_sky() -> Sky:
     var shader := Shader.new()
@@ -66,17 +76,20 @@ func _add_belt(settings: Array) -> void:
     var radius: float = settings[1]
     var top: float = settings[2]
     var bottom: float = settings[3]
+    # The belt runs on below the art to BELT_FOOT: v past 1 there.
+    var foot_v := (top - BELT_FOOT) / (top - bottom)
     var mesh_builder := SurfaceTool.new()
     mesh_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
     for segment in range(SEGMENTS):
         var u0 := float(segment)/SEGMENTS
         var u1 := float(segment+1)/SEGMENTS
-        for point in [Vector2(u0,0),Vector2(u0,1),Vector2(u1,1),
-                Vector2(u0,0),Vector2(u1,1),Vector2(u1,0)]:
-            var angle: float = point.x*TAU
-            mesh_builder.set_uv(point)
-            mesh_builder.add_vertex(Vector3(sin(angle)*radius,
-                lerpf(top,bottom,point.y),-cos(angle)*radius))
+        for band in [Vector2(0.0, 1.0), Vector2(1.0, foot_v)]:
+            for point in [Vector2(u0,band.x),Vector2(u0,band.y),Vector2(u1,band.y),
+                    Vector2(u0,band.x),Vector2(u1,band.y),Vector2(u1,band.x)]:
+                var angle: float = point.x*TAU
+                mesh_builder.set_uv(point)
+                mesh_builder.add_vertex(Vector3(sin(angle)*radius,
+                    lerpf(top,bottom,point.y),-cos(angle)*radius))
     var belt := MeshInstance3D.new()
     belt.name = str(settings[0]).get_basename()
     belt.mesh = mesh_builder.commit()
@@ -87,6 +100,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 uniform sampler2D artwork : source_color, filter_linear_mipmap, repeat_disable;
 uniform float haze = 0.0;
+uniform float fill = 0.75;
+uniform float mute = 0.0;
 void fragment() {
     // The supplied strips are 3:1 concept art, not full spherical maps.
     // Six curved sectors retain plausible tree/building proportions. This
@@ -98,6 +113,15 @@ void fragment() {
     // Alpha-weighted blend avoids dark RGB fringes in transparent texels.
     float alpha = mix(a.a,b.a,weight);
     vec3 colour = mix(a.rgb*a.a,b.rgb*b.a,weight)/max(alpha,0.0001);
+    // Under the art's lower edge: its lower colours, softly, all the way
+    // down, so the belt is solid ground below its painted crest.
+    vec4 low = textureLod(artwork, vec2(uv.x, fill - 0.05), 6.0);
+    vec3 under = low.rgb / max(low.a, 0.0001) * 0.92;
+    float below = smoothstep(fill - 0.06, fill + 0.02, UV.y);
+    colour = mix(colour, under, below * (1.0 - alpha));
+    alpha = max(alpha, below);
+    float grey = dot(colour, vec3(0.299, 0.587, 0.114));
+    colour = mix(colour, vec3(grey), mute) * (1.0 - 0.06 * mute);
     ALBEDO = mix(colour,vec3(0.64,0.69,0.64),haze);
     ALPHA = alpha;
     ALPHA_SCISSOR_THRESHOLD = 0.12;
@@ -107,6 +131,8 @@ void fragment() {
     material.shader = shader
     material.set_shader_parameter("artwork",load(ASSETS + str(settings[0])))
     material.set_shader_parameter("haze",float(settings[4]))
+    material.set_shader_parameter("fill",float(settings[5]))
+    material.set_shader_parameter("mute",MUTE)
     belt.material_override = material
     add_child(belt)
 

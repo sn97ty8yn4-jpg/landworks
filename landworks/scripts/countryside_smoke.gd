@@ -104,7 +104,20 @@ func _run() -> void:
 	check(int(stats["solid_trees"]) >= 3, "No solid trees in the paddocks")
 	check(world.get_node_or_null("Countryside/FarmShed") != null, "The farm shed is missing")
 	check(world.get_node_or_null("Countryside/River") != null, "The river is missing")
-	check(not _has_collision(country, country), "Something out past the edge of the world has collision")
+	check(not _has_collision(country, country), "Something out past the drivable country has collision")
+	# The drivable country is real ground: down on the drawn surface by the
+	# river, on the river's bed, and on a far paddock; nothing past the
+	# boundary wall.
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	for spot: Vector2 in [Vector2(COUNTRY.river_x(30.0) - 20.0, 30.0), Vector2(COUNTRY.river_x(-40.0), -40.0),
+			Vector2(-150.0, -130.0), Vector2(170.0, 170.0)]:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(spot.x, 60.0, spot.y), Vector3(spot.x, -60.0, spot.y)))
+		var drawn: float = COUNTRY.outer_height(spot.x, spot.y)
+		check(not hit.is_empty() and absf(float(hit["position"].y) - drawn) < 0.15,
+			"No solid ground at %s (drawn at %.2f, hit %s)" % [spot, drawn, hit.get("position", "nothing")])
+	var past := COUNTRY.DRIVE_HALF_M + COUNTRY.DRIVE_WALL_M + 3.0
+	var beyond := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(past, 60.0, 0.0), Vector3(past, -60.0, 0.0)))
+	check(beyond.is_empty(), "There is ground past the drivable country's boundary")
 
 	# --- 5. a fence stops the tractor; the tractor climbs a paddock ---
 	var tractor: RigidBody3D = world.tractor
@@ -156,18 +169,13 @@ func _run() -> void:
 		print("COUNTRYSIDE FAIL ", failures)
 		quit(1)
 
-# True if a collider stands where nothing can reach it: outside the world.
-#
-# The one exception is the lanes. By design (the fenced-edge update) each
-# gateway opens onto a lane that is real ground out past the edge, fenced
-# both sides with solid rails and closed by a gate, so a machine driven out
-# through the gate meets a fence, not the painted void. Only colliders on a
-# lane or its fence line (0.6 m outside the lane's half-width) are allowed;
-# anything else out there still fails.
+# True if a collider stands where nothing can reach it: past the drivable
+# country (its boundary wall stands DRIVE_WALL_M outside the fence).
+# Out to there the country is real ground (it was once only the lanes).
 func _has_collision(node: Node, country: Node) -> bool:
 	if node is CollisionShape3D:
 		var at: Vector3 = (node as CollisionShape3D).global_position
-		if not COUNTRY.in_grid(at.x, at.z) and not country.on_lane(at.x, at.z, 0.6):
+		if not COUNTRY.in_drive(at.x, at.z, -(COUNTRY.DRIVE_WALL_M + 1.0)):
 			print("COUNTRYSIDE stray collider at ", at, " ", node.get_parent().name)
 			return true
 	for child in node.get_children():

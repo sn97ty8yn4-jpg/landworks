@@ -20,6 +20,7 @@ const BLOCK_KIT = preload("res://landworks/scripts/block_kit.gd")
 const PROBE = preload("res://landworks/scripts/frame_probe.gd")
 const PAD = preload("res://landworks/scripts/pad_bindings.gd")
 const PAD_SETUP = preload("res://landworks/scripts/pad_setup_screen.gd")
+const FILL_GAUGES = preload("res://landworks/scripts/fill_gauges.gd")
 const BUILD = preload("res://landworks/scripts/build_info.gd")
 const GRADING = preload("res://landworks/scripts/grading_jobs.gd")
 const DUST = preload("res://landworks/scripts/dust_fx.gd")
@@ -34,8 +35,55 @@ const WORK_DIR := "res://landworks/assets/working/"
 const AUGER = preload("res://landworks/scripts/auger_tool.gd")
 var auger: Node3D
 var auger_key_down := false
+# The auger's motor: one button turns it on, the same button off. It used to
+# take the bucket curl, which left the head with no curl at all.
+var auger_running := false
+var auger_run_key_down := false
+# Where the auger is kept while the bucket is on: hung plumb in a steel
+# stand in the yard, east of the excavator and out of its reach, so it can be
+# found. M takes it onto the arm (the stand is left empty) and back.
+const AUGER_STAND := Vector3(10.0, 0.0, 3.0)
+var auger_parked: Node3D
+# The soil gauges (fill_gauges.gd), top right.
+var fill_gauges: Control
+# The pad's site menu (R-click): what the keyboard has on F-keys and letters
+# that is done now and then. Up/down on the D-pad picks, A does it, B or
+# R-click again closes it. While it is up the machines read nothing from the
+# pad (pad.menu_open).
+const SITE_MENU := [["Jobs: pick one", "jobs"], ["Cut/fill overlay on or off", "overlay"],
+    ["Change the weather", "weather"], ["Swap bucket / auger", "auger"],
+    ["Put out a site block", "block"],
+    ["Clear the block bay", "clear_blocks"], ["Inspection view", "inspect"],
+    ["Excavator pattern ISO / SAE", "pattern"], ["Save the site", "save"],
+    ["Controls help", "help"], ["Pad setup", "pad_setup"], ["Close", "close"]]
+var site_menu_panel: ColorRect
+var site_menu_label: Label
+var site_menu_at := 0
+var pad_inspect_request := false
+var auger_swap_request := false
+var _pad_was := {}
 const WEATHER = preload("res://landworks/scripts/weather.gd")
 const ANIMALS = preload("res://landworks/scripts/animals.gd")
+# The mowing job: long grass in the south paddock, the mid-mount deck that
+# cuts it, and the tractor's own controls moving with the driver.
+const LONG_GRASS = preload("res://landworks/scripts/long_grass.gd")
+const MOWER_DECK = preload("res://landworks/scripts/mower_deck.gd")
+const MOWING_JOB = preload("res://landworks/scripts/mowing_job.gd")
+const B7100_CONTROLS = preload("res://landworks/scripts/b7100_controls.gd")
+var long_grass: Node3D
+var mower: Node3D
+var mowing: Node
+var tractor_controls: Node
+var mower_pto_down := false
+var mower_cut_down := false
+var graze_clock := 0.0
+# The tractor's seat view (V on the tractor). The model's manifest puts the
+# driver's eye at 1.12 m, which is under the steering wheel's rim; this is
+# a seated adult's, over the seat and above the wheel.
+var tractor_seat := false
+const TRACTOR_EYE_LOCAL := Vector3(0.0, 1.50 - 0.5083, 0.66)
+# The site menu's job list is up instead of the menu itself.
+var site_menu_jobs := false
 # The three-point linkage's lower-link ball ends, at lift zero, in the
 # tractor's frame: just behind and below the drawbar, between the rear tyres.
 const THREE_POINT_LOCAL := Vector3(0, -0.40, 1.12)
@@ -316,7 +364,9 @@ func _ready() -> void:
         auger.digger = digger
         auger.earth = earth
         add_child(auger)
+        _build_auger_stand()
     _build_animals()
+    _build_mowing()
     _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
     excavator_start = digger.undercarriage.global_position
@@ -641,6 +691,185 @@ func _build_loose_objects() -> void:
     crate.collision_mask = 0
     crate.global_position = digger.undercarriage.global_position + Vector3.DOWN * 20.0
     _build_work_props()
+
+# A pad control's press, once: true the frame it goes down.
+func _pad_edge(id: String, in_menu := false) -> bool:
+    var down: bool = (pad.menu_value(id) if in_menu else pad.value(id)) > 0.5
+    var was: bool = _pad_was.get(id + ("@menu" if in_menu else ""), false)
+    _pad_was[id + ("@menu" if in_menu else "")] = down
+    return down and not was
+
+# The face buttons and stick clicks that are not read where their job is.
+func _pad_buttons() -> void:
+    if pad_setup_screen != null:
+        return
+    var menu_key := _pad_edge("site_menu", true)
+    if pad.menu_open:
+        var up := _pad_edge("blade_up", true)
+        var down := _pad_edge("blade_down", true)
+        var go := _pad_edge("couple", true)
+        var back := _pad_edge("dump_spoil", true)
+        var items := _menu_items()
+        if up:
+            site_menu_at = (site_menu_at + items.size() - 1) % items.size()
+        if down:
+            site_menu_at = (site_menu_at + 1) % items.size()
+        if (back or menu_key) and site_menu_jobs:
+            site_menu_jobs = false
+            site_menu_at = 0
+        elif back or menu_key:
+            _close_site_menu()
+        elif go:
+            _site_menu_do(str(items[site_menu_at][1]))
+        _draw_site_menu()
+        return
+    if menu_key:
+        pad.menu_open = true
+        site_menu_panel.visible = true
+        # What was held as it opened does not fire on the first frame.
+        for id in ["blade_up", "blade_down", "couple", "dump_spoil"]:
+            _pad_was[id + "@menu"] = pad.menu_value(id) > 0.5
+        _draw_site_menu()
+        return
+    var cab: Node3D = rig_visuals.cab
+    var view_edge := _pad_edge("view")
+    if view_edge and active_machine == 1:
+        cab.set_seated(not cab.seated)
+        if not cab.seated:
+            camera.current = true
+    elif view_edge and active_machine == 0:
+        tractor_seat = not tractor_seat
+    if _pad_edge("look_reset"):
+        cab.reset_look()
+
+func _close_site_menu() -> void:
+    site_menu_jobs = false
+    pad.menu_open = false
+    site_menu_panel.visible = false
+
+func _draw_site_menu() -> void:
+    var text := "%s   (D-pad picks, %s does it, %s %s)" % [
+        "JOBS" if site_menu_jobs else "SITE MENU",
+        pad.human_for("couple"), pad.human_for("dump_spoil"),
+        "goes back" if site_menu_jobs else "closes"]
+    var items := _menu_items()
+    for k in items.size():
+        text += "\n%s %s" % [">" if k == site_menu_at else "  ", items[k][0]]
+    site_menu_label.text = text
+    site_menu_panel.size = Vector2(maxf(360.0, site_menu_label.get_minimum_size().x + 28.0),
+        site_menu_label.get_minimum_size().y + 20.0)
+
+func _site_menu_do(what: String) -> void:
+    if what.begins_with("job:"):
+        _pick_job(int(what.trim_prefix("job:")))
+    match what:
+        "jobs":
+            site_menu_jobs = true
+            site_menu_at = _current_job()
+            _draw_site_menu()
+            return
+        "back":
+            site_menu_jobs = false
+            site_menu_at = 0
+            _draw_site_menu()
+            return
+        "overlay":
+            if grading != null:
+                grading.toggle_overlay()
+        "weather":
+            if weather != null:
+                weather.cycle()
+        "block":
+            var said := _spawn_block()
+            if said != "":
+                hook_status = said
+        "clear_blocks":
+            var said := _clear_blocks()
+            if said != "":
+                hook_status = said
+        "inspect":
+            pad_inspect_request = true
+        "auger":
+            auger_swap_request = true
+        "pattern":
+            digger.sae_pattern = not digger.sae_pattern
+            hook_status = ("Controls: SAE — left lever boom, right lever arm"
+                if digger.sae_pattern
+                else "Controls: ISO — left lever arm, right lever boom")
+        "save":
+            _save_site_now()
+        "help":
+            show_help = not show_help
+            help_panel.visible = show_help
+        "pad_setup":
+            _close_site_menu()
+            if pad_setup_screen == null:
+                pad_setup_screen = PAD_SETUP.new(pad)
+                pad_setup_screen.closed.connect(func(): pad_setup_screen = null)
+                add_child(pad_setup_screen)
+            return
+    _close_site_menu()
+
+# What each soil carrier holds, as a share of what it is rated for.
+func _update_fill_gauges() -> void:
+    if fill_gauges == null:
+        return
+    var list: Array = [["Bucket", soil_bucket_m3 / maxf(float(earth.MAX_BUCKET_M3), 0.01), active_machine == 1]]
+    if trailer_bin >= 0:
+        list.append(["Trailer", float(earth.container_volume_m3(trailer_bin)) / TRAILER_TRAY_CAPACITY_M3,
+            active_machine == 0 and _towed() == trailer])
+    if tipper_bin >= 0:
+        list.append(["Tipper", float(tipper.load_m3) / maxf(float(tipper.CAPACITY_M3), 0.01),
+            active_machine == 0 and _towed() == tipper])
+    fill_gauges.set_gauges(list)
+    fill_gauges.position = Vector2(get_viewport().get_visible_rect().size.x - fill_gauges.size.x - 14.0, 104.0)
+
+func _build_auger_stand() -> void:
+    var at := Vector3(AUGER_STAND.x, earth.surface_height(AUGER_STAND), AUGER_STAND.z)
+    var stand := StaticBody3D.new()
+    stand.name = "AugerStand"
+    add_child(stand)
+    stand.global_position = at
+    var top: float = float(AUGER.LENGTH_M) + 0.35
+    var steel := StandardMaterial3D.new()
+    steel.albedo_color = Color("#4f5558")
+    steel.metallic = 0.4
+    steel.roughness = 0.6
+    var paint := StandardMaterial3D.new()
+    paint.albedo_color = Color("#c8652a")
+    paint.roughness = 0.7
+    var bar := func(a: Vector3, b: Vector3, thick: float, mat: Material) -> void:
+        var piece := MeshInstance3D.new()
+        var box := BoxMesh.new()
+        box.size = Vector3(thick, thick, a.distance_to(b))
+        piece.mesh = box
+        piece.material_override = mat
+        var up := Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT
+        piece.transform = Transform3D(Basis.looking_at(b - a, up), (a + b) * 0.5)
+        stand.add_child(piece)
+    # Two A-frame ends on skids, a beam across the top the auger hangs from.
+    for side: float in [-1.0, 1.0]:
+        var x := side * 0.75
+        bar.call(Vector3(x, 0.05, -0.55), Vector3(x, 0.05, 0.55), 0.1, steel)
+        bar.call(Vector3(x, 0.05, -0.5), Vector3(x, top, 0.0), 0.08, paint)
+        bar.call(Vector3(x, 0.05, 0.5), Vector3(x, top, 0.0), 0.08, paint)
+        bar.call(Vector3(x, 0.9, -0.3), Vector3(x, 0.9, 0.3), 0.05, steel)
+    bar.call(Vector3(-0.85, top + 0.05, 0.0), Vector3(0.85, top + 0.05, 0.0), 0.12, paint)
+    var shape := CollisionShape3D.new()
+    var hull := BoxShape3D.new()
+    hull.size = Vector3(1.7, top + 0.15, 1.15)
+    shape.shape = hull
+    shape.position = Vector3(0.0, (top + 0.15) * 0.5, 0.0)
+    stand.add_child(shape)
+    # The auger itself, hung from the beam as it hangs from the pin.
+    auger_parked = Node3D.new()
+    auger_parked.name = "ParkedAuger"
+    stand.add_child(auger_parked)
+    auger_parked.position = Vector3(0.0, top, 0.0)
+    for part in ["auger_drive.glb", "auger_rotor.glb"]:
+        var model: Node3D = MODELS.instance(str(AUGER.DIR) + part)
+        if model != null:
+            auger_parked.add_child(model)
 
 # Interlocking site blocks: a part-built wall to show what they do, and loose
 # stock beside it to build with.
@@ -975,6 +1204,149 @@ func _build_animals() -> void:
     if countryside != null:
         countryside.machines = animals.watch
 
+# ------------------------------------------------------------------ mowing
+
+func _build_mowing() -> void:
+    long_grass = LONG_GRASS.new()
+    long_grass.name = "SouthPaddockLongGrass"
+    add_child(long_grass)
+    long_grass.setup(MOWING_JOB.PADDOCK, _ground_y)
+    mower = MOWER_DECK.new()
+    mower.name = "MowerDeck"
+    add_child(mower)
+    if not mower.build(tractor, long_grass, _ground_y):
+        mower.queue_free()
+        mower = null
+    else:
+        var at := MOWING_JOB.DECK_START
+        mower.park(Vector3(at.x, 0.0, at.y), MOWING_JOB.START_YAW)
+    mowing = MOWING_JOB.new()
+    mowing.name = "MowingJob"
+    mowing.grass = long_grass
+    mowing.deck = mower
+    add_child(mowing)
+    tractor_controls = B7100_CONTROLS.new()
+    tractor_controls.name = "B7100Controls"
+    add_child(tractor_controls)
+    var moving: int = tractor_controls.attach(tractor)
+    print("LANDWORKS_MOWING paddock_cells=", long_grass.cols * long_grass.rows,
+        " deck=", mower != null, " tractor_controls=", moving)
+
+func _ground_y(x: float, z: float) -> float:
+    if earth != null and earth.has_position(Vector3(x, 0.0, z)):
+        return earth.surface_height_mesh(Vector3(x, 0.0, z))
+    if countryside != null:
+        return countryside.ground(x, z)
+    return 0.0
+
+# Every job there is, grading ones first, as [name, kind, index].
+func _all_jobs() -> Array:
+    var out: Array = []
+    for k in GRADING.JOBS.size():
+        out.append([str(GRADING.JOBS[k]["name"]), "grading", k])
+    if mowing != null:
+        out.append([MOWING_JOB.NAME, "mowing", 0])
+    return out
+
+func _current_job() -> int:
+    if mowing != null and mowing.active:
+        return GRADING.JOBS.size()
+    return grading.job_index if grading != null else 0
+
+func _menu_items() -> Array:
+    if not site_menu_jobs:
+        return SITE_MENU
+    var items: Array = []
+    var jobs := _all_jobs()
+    for k in jobs.size():
+        items.append(["%s%s" % [jobs[k][0], "   (now)" if k == _current_job() else ""], "job:%d" % k])
+    items.append(["Back", "back"])
+    return items
+
+func _pick_job(which: int) -> void:
+    var jobs := _all_jobs()
+    if jobs.is_empty():
+        return
+    var job: Array = jobs[posmod(which, jobs.size())]
+    if job[1] == "grading":
+        if mowing != null:
+            mowing.stop()
+        if grading != null:
+            grading.start_job(int(job[2]))
+        hook_status = "Job: %s" % job[0]
+    else:
+        _start_mowing()
+
+func _next_job() -> void:
+    _pick_job(_current_job() + 1)
+
+# The mowing job: long grass again, the deck on the ground at the gate, and
+# the tractor in the yard facing it with nothing on behind.
+func _start_mowing() -> void:
+    if grading != null:
+        grading.stand_down()
+    mowing.start()
+    if hitch_coupler != null and hitch_coupler.is_coupled():
+        hitch_coupler.release()
+    if rear_blade != null and rear_blade.coupled:
+        rear_blade.release()
+    var at := MOWING_JOB.TRACTOR_START
+    var ground := _ground_y(at.x, at.y)
+    tractor.global_transform = Transform3D(Basis(Vector3.UP, MOWING_JOB.START_YAW), Vector3(at.x, ground + 0.78, at.y))
+    tractor.linear_velocity = Vector3.ZERO
+    tractor.angular_velocity = Vector3.ZERO
+    tractor.force_update_transform()
+    if mower != null:
+        var deck_at := MOWING_JOB.DECK_START
+        mower.clear_for_teleport()
+        mower.park(Vector3(deck_at.x, 0.0, deck_at.y), MOWING_JOB.START_YAW)
+        mower.armed = true
+    if rear_blade != null:
+        rear_blade.lift = 0.0
+    _select_machine(0)
+    hook_status = "Mowing: drive over the deck to pick it up, %s or Space starts the blades" % pad.human_for("auger_run")
+
+func _deck_on() -> bool:
+    return mower != null and mower.mounted
+
+# Anything that could be under the deck: cattle and hens, where they stand.
+func _mower_beasts() -> Array:
+    var out: Array = []
+    if animals == null or mower == null or not mower.mounted:
+        return out
+    var here := Vector2(tractor.global_position.x, tractor.global_position.z)
+    for beast in animals.herd:
+        var at: Vector2 = beast["pos"]
+        if at.distance_to(here) < 3.0:
+            out.append([at, "cow" if beast["kind"] == "cattle" else str(beast["kind"])])
+    if animals.poultry != null:
+        for bird in animals.poultry.birds:
+            var at: Vector2 = bird["pos"]
+            if at.distance_to(here) < 3.0:
+                out.append([at, "hen"])
+    return out
+
+func _update_mowing(delta: float) -> void:
+    if mower == null:
+        return
+    if rear_blade != null:
+        mower.lift_m = rear_blade.lift
+    if weather != null:
+        mower.dryness = clampf(0.45 - float(weather.wet) * 0.8, 0.0, 1.0)
+    mower.step(delta, _mower_beasts())
+    if not mower.mounted and mower.try_pickup(false):
+        hook_status = "Deck on - %s or Space starts the blades, Q/E or D-pad lifts it" % pad.human_for("auger_run")
+    if tractor_controls != null:
+        tractor_controls.pto = mower.mounted and mower.pto_on
+    # Cattle grazing the long grass take the tops off it, slowly.
+    graze_clock += delta
+    if graze_clock >= 1.0 and animals != null and long_grass != null:
+        graze_clock = 0.0
+        for beast in animals.herd:
+            if beast["kind"] == "cattle" and beast["state"] == "graze" and long_grass.contains(beast["pos"]):
+                var head: Vector2 = Vector2(beast["pos"]) + Vector2(sin(float(beast["heading"])), cos(float(beast["heading"]))) * 0.9
+                long_grass.graze(head, 0.4, 0.015)
+
 func _build_rear_blade() -> void:
     rear_blade = REAR_BLADE.new()
     rear_blade.name = "RearGraderBlade"
@@ -1006,9 +1378,20 @@ func _update_rear_blade(delta: float) -> void:
     var lifting := 0.0
     if active_machine == 0 and not smoke:
         lifting = float(Input.is_key_pressed(KEY_Q)) - float(Input.is_key_pressed(KEY_E))
+        # Up/down on the D-pad work the linkage while the blade or the
+        # mower deck is on it.
+        if rear_blade.coupled or _deck_on():
+            lifting = clampf(lifting + pad.value("blade_up") - pad.value("blade_down"), -1.0, 1.0)
     if lifting != 0.0 or not rear_blade.get_meta("scripted_lift", false):
         rear_blade.lift_command = lifting
+    if tractor_controls != null:
+        tractor_controls.lift_command = lifting
     rear_blade.step(tractor, THREE_POINT_LOCAL, trailer_on, delta)
+    # The lift arms raise the mid-mount deck through its lift links whether
+    # or not anything is on the three-point.
+    if not rear_blade.coupled and _deck_on():
+        rear_blade.lift = clampf(rear_blade.lift + rear_blade.lift_command * rear_blade.LIFT_RATE_MPS * delta,
+            rear_blade.LIFT_MIN, rear_blade.LIFT_MAX)
     rear_blade.cut(earth, tractor.last_hst_power_limit_n, soil_settle_ticks > 0)
     _pose_three_point()
 
@@ -1389,6 +1772,21 @@ func _build_ui() -> void:
     status.add_theme_font_size_override("font_size",17)
     status.add_theme_color_override("font_color",Color("#fff3dc"))
     canvas.add_child(status)
+    fill_gauges = FILL_GAUGES.new()
+    fill_gauges.name = "FillGauges"
+    canvas.add_child(fill_gauges)
+    site_menu_panel = ColorRect.new()
+    site_menu_panel.name = "SiteMenu"
+    site_menu_panel.color = Color(0.045,0.085,0.084,0.88)
+    site_menu_panel.position = Vector2(14,140)
+    site_menu_panel.size = Vector2(360, 34 + 24 * SITE_MENU.size())
+    site_menu_panel.visible = false
+    canvas.add_child(site_menu_panel)
+    site_menu_label = Label.new()
+    site_menu_label.position = Vector2(14,10)
+    site_menu_label.add_theme_font_size_override("font_size",17)
+    site_menu_label.add_theme_color_override("font_color",Color("#fff3dc"))
+    site_menu_panel.add_child(site_menu_label)
     # The job panel: bottom-left, out of the way of the machine.
     var job_bg := ColorRect.new()
     job_bg.name = "GradingJobPanel"
@@ -1507,7 +1905,7 @@ func _build_ui() -> void:
     instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
     instructions.text += "\nR — dump soil      N/B — tip the trailer; the tailgate drops itself"
     instructions.text += "\n   The rollover tipper by the shed hitches the same way; N/B roll its bin"
-    instructions.text += "\nM — swap the bucket for the post-hole auger; bucket keys spin it"
+    instructions.text += "\nM — swap the bucket for the post-hole auger (on its stand east of the excavator); Space starts and stops it"
     instructions.text += "\nF5 - save the site now      Esc - save and quit"
     instructions.text += "\nF8 — reset all machines to start (the ground stays as dug)"
     instructions.text += "\nH — drop the hitch; reverse the ball under the ring to re-couple"
@@ -1535,10 +1933,17 @@ func _build_ui() -> void:
             ["Tractor forward / reverse", "drive_forward"],
             ["Tractor steering", "steer"],
             ["Strap and hitch", "couple"],
+            ["Empty the bucket", "dump_spoil"],
+            ["Auger on / off", "auger_run"],
+            ["Cab or follow view", "view"],
+            ["Centre the cab view", "look_reset"],
+            ["Site menu (jobs, weather, blocks, save)", "site_menu"],
             ["Reset the machines", "reset_machines"],
             ["Change machine", "swap_machine"]]:
         instructions.text += "\n   %s: %s" % [row[0], pad.human_for(row[1])]
     instructions.text += "\n   the sticks do not drive the tracks - the four track controls do"
+    instructions.text += "\n   Tractor: D-pad up/down raises the rear blade, or tips the trailer;"
+    instructions.text += "\n   right stick turns the camera"
     instructions.text += "\n   F7 bind the pad      F9 show what the pad is reporting"
     instructions.text += "\n   Soil tips out when you turn the bucket over - there is no dump button"
     instructions.text += "\n   Rear blade: drop the trailer (H), reverse the links onto the blade; Q/E lift, H drops it"
@@ -1577,8 +1982,10 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.keycode == KEY_V and active_machine == 1:
             cab.set_seated(not cab.seated)
             if not cab.seated: camera.current = true
+        elif event.keycode == KEY_V and active_machine == 0:
+            tractor_seat = not tractor_seat
         if event.keycode == KEY_HOME: cab.reset_look()
-        if event.keycode == KEY_F3 and grading != null: grading.next_job()
+        if event.keycode == KEY_F3 and grading != null: _next_job()
         if event.keycode == KEY_F4 and grading != null: grading.toggle_overlay()
         if event.keycode == KEY_F11 and weather != null: weather.cycle()
     if cab.seated:
@@ -1723,6 +2130,7 @@ func _physics_process(delta: float) -> void:
     PROBE.enter("world physics")
     _update_hitch()
     _update_rear_blade(delta)
+    _update_mowing(delta)
     PROBE.enter("  strap search")
     digger.update_strap(props)
     PROBE.leave("  strap search")
@@ -1750,7 +2158,7 @@ func _physics_process(delta: float) -> void:
         # On the excavator those same buttons work the blade and the offset,
         # so there is nothing to share between them.
         var tray_pad := 0.0
-        if active_machine == 0:
+        if active_machine == 0 and not (rear_blade != null and rear_blade.coupled) and not _deck_on():
             tray_pad = pad.value("blade_up") - pad.value("blade_down")
         _towed().command_tip(float(Input.is_key_pressed(KEY_N))
             - float(Input.is_key_pressed(KEY_B)) + tray_pad, delta)
@@ -1812,7 +2220,7 @@ func _physics_process(delta: float) -> void:
     earth.set_fine_focus(working)
     _update_earthworks(delta)
     if auger != null and auger.mounted:
-        auger.step(delta, digger.auger_cmd)
+        auger.step(delta, 1.0 if auger_running else 0.0)
     if water != null:
         water.watch_point("bucket", digger.bucket.to_global(_cutting_edge_local()))
         if rear_blade != null:
@@ -1897,7 +2305,7 @@ func _update_earthworks(delta: float) -> void:
                 lip - digger.bucket.global_position,
                 lip_motion / maxf(delta, 0.0001))
     previous_bucket_lip = lip
-    var player_dump := spoil_dump_request or (not smoke and active_machine == 1 and Input.is_key_pressed(KEY_R))
+    var player_dump := spoil_dump_request or (not smoke and active_machine == 1 and (Input.is_key_pressed(KEY_R) or pad.pressed("dump_spoil")))
     # Soil leaves the bucket because of how the bucket is being HELD, not
     # because of one joint's angle. The old test read _joint_angle("bucket")
     # against a fixed 0.32, which ignores the boom and arm entirely: at the
@@ -2395,7 +2803,7 @@ func _update_material_mechanics(delta: float) -> void:
     # conserved mixture banks as. Dig through topsoil into clay and the load
     # in the bucket changes colour with it.
     soil_bucket_material = earth.bucket_display_kind()
-    var manual_dump := spoil_dump_request or (not smoke and active_machine==1 and Input.is_key_pressed(KEY_R))
+    var manual_dump := spoil_dump_request or (not smoke and active_machine==1 and (Input.is_key_pressed(KEY_R) or pad.pressed("dump_spoil")))
     var opening: Vector3 = -digger.bucket.global_basis.y.normalized()
     var gravity_release := maxf(0.0,opening.dot(Vector3.DOWN)-0.12)
     var adhesion: float = earth.bucket_inventory.weighted("steel_adhesion_pa")
@@ -2502,10 +2910,32 @@ func _process(delta: float) -> void:
             _select_machine(1 - active_machine)
         toggle_down = toggle
         # M swaps the bucket and the auger on the excavator.
-        var swap := Input.is_key_pressed(KEY_M)
+        var swap := Input.is_key_pressed(KEY_M) or auger_swap_request
+        auger_swap_request = false
         if swap and not auger_key_down and auger != null:
             auger.mount(not auger.mounted)
-            site_status = "Auger on - bucket controls spin it" if auger.mounted else "Bucket back on"
+            auger_running = false
+            site_status = ("Auger on - %s or Space starts and stops it" % pad.human_for("auger_run")
+                if auger.mounted else "Bucket back on")
+        # The same button runs the mower deck's PTO on the tractor.
+        var pto := active_machine == 0 and _deck_on() and (
+            Input.is_key_pressed(KEY_SPACE) or pad.pressed("auger_run"))
+        if pto and not mower_pto_down:
+            hook_status = mower.toggle_pto()
+        mower_pto_down = pto
+        var run := active_machine == 1 and (Input.is_key_pressed(KEY_SPACE) or pad.pressed("auger_run"))
+        if run and not auger_run_key_down and auger != null and auger.mounted:
+            auger_running = not auger_running
+        auger_run_key_down = run
+        # Two cutting heights: [ or the left offset button low, ] or the
+        # right one high.
+        if active_machine == 0 and _deck_on():
+            var low := Input.is_key_pressed(KEY_BRACKETLEFT) or pad.pressed("offset_left")
+            var high := Input.is_key_pressed(KEY_BRACKETRIGHT) or pad.pressed("offset_right")
+            if (low or high) and not mower_cut_down:
+                mower.set_cut(0 if low else 1)
+                hook_status = "Cutting height %d mm" % int(round(mower.cut_height() * 1000.0))
+            mower_cut_down = low or high
         auger_key_down = swap
         var reset_pressed := Input.is_key_pressed(KEY_F8) or pad.pressed("reset_machines")
         if reset_pressed and not reset_down:
@@ -2514,6 +2944,7 @@ func _process(delta: float) -> void:
         # Swap the excavator's control pattern, as the valve on a real machine
         # does. Nothing about the hydraulics changes, only which lever works
         # the boom and which works the arm.
+        _pad_buttons()
         var setup_pressed := Input.is_key_pressed(KEY_F7)
         if setup_pressed and not pad_setup_down and pad_setup_screen == null:
             pad_setup_screen = PAD_SETUP.new(pad)
@@ -2546,12 +2977,18 @@ func _process(delta: float) -> void:
         if drop_pressed and not drop_down and rear_blade != null and rear_blade.coupled:
             rear_blade.release()
             hook_status = "Blade dropped: drive clear, then reverse back onto it"
-        elif drop_pressed and not drop_down and hitch_coupler != null:
-            if hitch_coupler.is_coupled():
-                hitch_coupler.release()
-                hook_status = "Hitch dropped: drive clear, then reverse back on"
+        elif drop_pressed and not drop_down and hitch_coupler != null and hitch_coupler.is_coupled():
+            hitch_coupler.release()
+            hook_status = "Hitch dropped: drive clear, then reverse back on"
+        elif drop_pressed and not drop_down and _deck_on():
+            hook_status = mower.drop()
+        elif drop_pressed and not drop_down and mower != null and mower.near_parked():
+            if mower.try_pickup(true):
+                hook_status = "Deck on - %s or Space starts the blades" % pad.human_for("auger_run")
             else:
-                hook_status = "Hitch open: reverse the ball under the ring"
+                hook_status = "Line the tractor up over the deck, then try again"
+        elif drop_pressed and not drop_down and hitch_coupler != null:
+            hook_status = "Hitch open: reverse the ball under the ring"
         drop_down = drop_pressed
         # J puts another block out, walking the catalogue so you get a varied
         # set rather than a pile of one size. U clears the bay back to its
@@ -2593,7 +3030,8 @@ func _process(delta: float) -> void:
     # The look-at point rides in the machine's frame, so it stays ahead of the
     # machine rather than drifting to one side as it turns.
     var focus: Vector3 = target.global_position + Basis(Vector3.UP, camera_heading) * offset
-    var inspect_pressed := Input.is_key_pressed(KEY_F2)
+    var inspect_pressed := Input.is_key_pressed(KEY_F2) or pad_inspect_request
+    pad_inspect_request = false
     if inspect_pressed and not inspection_down:
         inspection_view = not inspection_view
         orbit_yaw = (-2.30 if active_machine == 0 else -1.95) if inspection_view else (0.72 if active_machine == 0 else -0.94)
@@ -2609,6 +3047,14 @@ func _process(delta: float) -> void:
     var wanted := focus + Vector3(sin(yaw) * dist, height, cos(yaw) * dist)
     camera.global_position = camera.global_position.lerp(wanted, clampf(delta * 4.5, 0.0, 1.0))
     camera.look_at(focus, Vector3.UP)
+    if tractor_seat and active_machine == 0:
+        # From the seat, looking where the model's driver looks: ahead and a
+        # little down over the bonnet. The right stick still looks about.
+        var eye: Vector3 = tractor.to_global(TRACTOR_EYE_LOCAL)
+        var ahead: Vector3 = tractor.global_basis * Vector3(0.0, -0.34, -0.94).rotated(Vector3.UP, orbit_yaw - 0.72)
+        camera.global_position = eye
+        camera.fov = 70.0
+        camera.look_at(eye + ahead, Vector3.UP)
     rig_visuals.update_bucket_fill(soil_bucket_m3,soil_bucket_material,earth.MAX_BUCKET_M3)
     if trailer_bin >= 0:
         # Drawn from the container's own ledger, so what is shown in the tray
@@ -2625,6 +3071,7 @@ func _process(delta: float) -> void:
         tipper.load_m3 = earth.container_volume_m3(tipper_bin)
         tipper.load_kg = earth.container_mass_kg(tipper_bin)
         tipper.load_kind = earth.container_kind(tipper_bin)
+    _update_fill_gauges()
     var speed: float = tractor.linear_velocity.length() * 3.6
     var ground_label: String = str(_current_surface(target.global_position.x)["name"])
     if active_machine == 0:
@@ -2650,11 +3097,14 @@ func _process(delta: float) -> void:
             "ready %.2fm" % digger.strap.capture_radius)
         if digger.strap.is_coupled():
             chain_text = "%.0f kg (G drop)" % digger.strap.partner.mass
-        status.text += "Bucket %.0f L  |  Dug %.0f L  |  Chain %s  |  F1" % [
-            soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0,chain_text]
+        status.text += "Bucket %.0f L  |  Dug %.0f L  |  Chain %s  |  %sF1" % [
+            soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0,chain_text,
+            ("" if auger == null else ("M bucket  |  " if auger.mounted else "M auger  |  "))]
         status.text += "\nV: cab/follow  |  Soil %.0f kg" % earth.bucket_inventory.mass()
         if block_yard != null:
             status.text += "  |  Blocks %s" % block_yard.status()
+    if auger_parked != null:
+        auger_parked.visible = not auger.mounted
     if auger != null and auger.mounted:
         status.text += "\n" + auger.status()
     if weather != null:
@@ -2662,8 +3112,12 @@ func _process(delta: float) -> void:
         var wading: float = water.depth_at(target.global_position) if water != null else 0.0
         if wading > 0.05:
             status.text += "  |  In water %.2f m" % wading
-    if grading != null and job_label != null:
+    if mowing != null and mowing.active and job_label != null:
+        job_label.text = mowing.hud_text()
+    elif grading != null and job_label != null:
         job_label.text = grading.hud_text()
+    if active_machine == 0 and mower != null:
+        status.text += "\n%s  |  Space PTO  |  [ ] height  |  H drop" % mower.status()
 
 func _update_blade_push() -> void:
     # The dozer blade cuts below grade and pushes the spoil ahead of itself.
@@ -2684,6 +3138,13 @@ func _update_blade_push() -> void:
     var direction := movement.normalized()
     var forward: Vector3 = -digger.undercarriage.global_basis.z.normalized()
     if direction.dot(forward) < 0.3:
+        return
+    # Only a machine being driven pushes its blade. With the tracks braked
+    # their force is the brakes holding against the arm's reaction, and the
+    # rocking that reaction causes is not ploughing; once blade cuts were
+    # made cheaper (BLADE_EASE) that jitter shaved the ground in front of a
+    # dig and the bucket came up short.
+    if Vector2(digger.last_track_command_mps).length() < 0.05:
         return
     var force := absf(digger.last_track_left_force_n)+absf(digger.last_track_right_force_n)
     if force <= 1.0:

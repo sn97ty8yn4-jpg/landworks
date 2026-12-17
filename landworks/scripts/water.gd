@@ -620,6 +620,12 @@ func _cell_at_world(world: Vector3) -> int:
 		return -1
 	return j * W + i
 
+# Water past the grid - the river out in the country - as the countryside
+# gives it (countryside.gd sets these): its top over (x, z), -INF where dry,
+# and its current.
+static var outer_surface := Callable()
+static var outer_flow := Callable()
+
 func depth_at(world: Vector3) -> float:
 	var c := _cell_at_world(world)
 	return depth[c] if c >= 0 else 0.0
@@ -627,6 +633,8 @@ func depth_at(world: Vector3) -> float:
 # The water's surface over a point in world space, or -INF where it is dry.
 func surface_at(world: Vector3) -> float:
 	var c := _cell_at_world(world)
+	if c < 0 and outer_surface.is_valid():
+		return float(outer_surface.call(world.x, world.z))
 	if c < 0 or depth[c] <= WET_M:
 		return -INF
 	return earth.global_position.y + ground[c] + held[c] + depth[c]
@@ -646,6 +654,8 @@ func velocity_of(c: int) -> Vector2:
 
 func velocity_at(world: Vector3) -> Vector2:
 	var c := _cell_at_world(world)
+	if c < 0 and outer_flow.is_valid():
+		return outer_flow.call(world.x, world.z)
 	return velocity_of(c) if c >= 0 else Vector2.ZERO
 
 # Every cell, not just the wet ones: rain gathering in a low point is
@@ -687,6 +697,11 @@ func add_obstacle(body: CollisionObject3D) -> void:
 	for child in body.get_children():
 		var shape := child as CollisionShape3D
 		if shape == null or shape.shape == null or shape.disabled:
+			continue
+		# A surface to drive on (the lanes, the drivable country) is ground,
+		# not something standing in the water's way: its bounding box would
+		# stand a wall as high as its highest hill over the whole world.
+		if shape.shape is ConcavePolygonShape3D:
 			continue
 		var box: AABB
 		if shape.shape is BoxShape3D:

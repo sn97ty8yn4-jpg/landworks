@@ -142,7 +142,16 @@ const CUT_HARDNESS := {"topsoil": 1.60, "clay": 1.05, "gravel": 1.42,
 # still the easiest, topsoil still the stiffest of the three. Rock is left
 # at full strength: it is the refusal floor, and softening it would let a
 # bucket dig to the bottom of the map.
-const DIG_EASE := 0.6
+# Lowered again to 0.45 (2026-12-17, asked for: "make the ground more easily
+# moved (softer?) as the excavator frequently bounces off").
+const DIG_EASE := 0.45
+# A blade - the dozer's or the tractor's rear blade - shears a thin, wide
+# slice and rolls it ahead, which costs far less per cubic metre than a
+# bucket's bite, but it was charged the bucket's price and with only the
+# drive's pull to pay it, it hardly moved anything (2026-12-17, asked for:
+# "tractor and dozer seem ineffective ... make them more useful"). The pull
+# goes 1/BLADE_EASE as far; the reaction on the blade is unchanged.
+const BLADE_EASE := 0.4
 
 # Overhangs: a second span of solid ground above the floor.
 #
@@ -168,6 +177,10 @@ var loose_depth := PackedFloat32Array()
 # or deposited back, and saturates so repeated passes do not tunnel through
 # the ground.
 var track_rut_depth := PackedFloat32Array()
+# Cells bored by the auger. Their walls stand (a post hole in any cohesive
+# ground does, for days), so the slump pass sends nothing into them. Cleared
+# when a bucket or blade cuts the cell.
+var bored := PackedByteArray()
 var material_ids := PackedByteArray()
 var mobile: Array[Dictionary] = []
 var terrain_mesh: MeshInstance3D
@@ -530,6 +543,8 @@ func _initialise_data() -> void:
     meadow_level.resize(N * N)
     material_ids.resize(N * N)
     loose_depth.resize(N * N)
+    bored.resize(N * N)
+    bored.fill(0)
     loose_depth.fill(0.0)
     track_rut_depth.resize(N * N)
     track_rut_depth.fill(0.0)
@@ -1790,6 +1805,8 @@ func commit_cut(proposal: Dictionary, available_force: float, available_work: fl
         _tool = {"kind": "seg", "a": path[0], "b": path[1], "r2": path[2], "level": path[3]}
     for entry in proposal["entries"]:
         var id := int(entry["id"])
+        if bored.size() == N * N:
+            bored[id] = 0
         var amount := float(entry["m3"])*fraction
         # A deep bite into the foot of a bank leaves the brow standing.
         #
@@ -2390,6 +2407,7 @@ func _slump(dt: float) -> void:
                 if absf(dh) < 1e-6: continue
                 var high := source_id if dh > 0.0 else neighbor
                 var low := neighbor if dh > 0.0 else source_id
+                if bored.size() == N * N and bored[low] != 0: continue
                 var walk := step if high == source_id else -step
                 dh = absf(dh)
                 if not strength_cache.has(high): strength_cache[high] = _strength(high)
@@ -2507,7 +2525,10 @@ func blade_push(start: Vector3, finish: Vector3, blade_width_m: float,
     var proposal := propose_cut(start,finish,blade_width_m,MAX_BUCKET_M3)
     if float(proposal.get("force_n",0.0)) <= 0.0:
         return {"volume_m3":0.0,"force_n":0.0}
-    var result := commit_cut(proposal,available_force,available_work,0,blade_inventory)
+    # The pull buys more cut, but the soil still pushes back with its own
+    # force: taking the force down instead took the blade's reaction with it
+    # (rear_blade_smoke, 84 N where it asks for a real push-back).
+    var result := commit_cut(proposal,available_force/BLADE_EASE,available_work/BLADE_EASE,0,blade_inventory)
     if float(result["volume_m3"]) > 0.0:
         release_soil(release_point,direction,blade_inventory.volume(),"gravel",blade_inventory)
     return result
@@ -2857,6 +2878,8 @@ func _fine_relax_cell(id: int) -> bool:
     var ci := id % N
     var cj := id / N
     if ci < 2 or cj < 2 or ci > N - 3 or cj > N - 3 or has_shelf(id):
+        return false
+    if bored.size() == N * N and bored[id] != 0:
         return false
     var steep: float = float(FINE_STEEPEST.get(_soil_type(ci, cj), 1.6))
     if loose_depth[id] > 0.03:

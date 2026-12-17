@@ -8,6 +8,82 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-17 (11) — mowing job: V2L B7100, 60-inch belly deck, long grass
+
+**New tractor model.** The supplied B7100 V2L lightweight pack replaces the
+old B7100 art in `assets/engineered/` (body plus the four L/R wheels and the
+two generic wheels; the old files and their external PNGs are gone). Physics
+is unchanged: same 1.40 m wheelbase and tyre sizes; the model's front hub
+sits 8 mm under the physics mount, which nobody will see. The V2L has no
+roll bar. Two import traps:
+- The body's `steering_wheel` node ends in `_wheel`, which Godot's
+  importer takes as a VehicleWheel3D hint, renaming it `steering`.
+  `.import` files are git-ignored, so the fix is in code: `repivot()`
+  falls back to the parent of the part's `<name>_surface*` mesh. That's
+  tested with the default import settings.
+- The pack's moving parts (blades, pulleys, chute, gauge wheels, lift
+  links, steering wheel, HST rocker, PTO and lift levers) are meshes at
+  the model origin, NOT at their pivots, whatever its README says.
+  `mower_deck.gd`'s `repivot()` hangs each one under a node at the
+  manifest pivot, under its original name, so the effects pack's
+  rotor code and `b7100_controls.gd` turn them correctly.
+
+**The deck** (`mower_deck.gd`, model `assets/mowing/b7100_mower_60in.glb`).
+- It's not a rigid body, and it adds no mass or drag to the tractor.
+- Lowered, it rides on its four gauge wheels on the ground. The physics
+  body rides about 0.2 m higher than the model's nominal 0.508 m, so the
+  links reach up to 0.40 m down.
+- The three-point lift raises it 0.14 m over 0.16 m of lift. Lift is
+  Q/E or D-pad up/down while it's on; with no blade coupled, the
+  sandbox integrates `rear_blade.lift` itself.
+- Two cut heights, 50 and 100 mm: `[`/`]` keys or the pad's boom offset
+  buttons.
+- PTO: Space or the pad's "auger_run" button, tractor only. The auger
+  toggle is now `active_machine == 1` only, for the keyboard too.
+- H (pad "couple") drops the rearmost thing: blade, then trailer, then
+  deck. Driving over a dropped deck picks it up on its own (centre within
+  1.0 m, heading within 52°, under 2.2 m/s); pressing H near it reaches
+  1.6 m / 72°. It re-arms once the tractor is 2.8 m away.
+- Blades stop if a cow or hen is under the footprint.
+- A blade tip under 12 mm off the ground scalps the cell.
+
+**Long grass** (`long_grass.gd`).
+- The south paddock between the homestead and the hay shed, x −18..16,
+  z 55..68.5: 1,836 cells of 0.5 m.
+- Drawn as one 10-blade clump per cell in 16×16 MultiMesh chunks, with no
+  shadows and a draw range of 90 m. Only changed cells are rewritten.
+- Cells are long, mown (two stripe tones by travel direction), scalped or
+  buried. Digging or tipping on a cell (>8 cm change, resampled 160 cells
+  every 0.5 s) buries it.
+- The windrow lands 1.35 m off the right of the deck.
+- Grazing cattle take the tops down slowly, to no lower than 0.18 m.
+
+**The job** (`mowing_job.gd`).
+- Site menu → "Jobs: pick one" lists the three grading jobs and "Mow the
+  south paddock". F3 cycles all four.
+- Picking mowing stands the grading job down (`grading_jobs.stand_down()`),
+  regrows the grass, drops the trailer and blade, and puts the tractor
+  at the paddock's west end facing east with the deck in front. The gate
+  approach in the yard has the spare-block stack at (0, 44).
+- Done at 90% mown. ★★★ needs ≥98% mown and ≤1% scalped; ★★ needs ≥95%
+  and ≤3%.
+
+**Discharge.** The supplied mowing effects pack is in `assets/mowing/`
+(`mowing_fx.gd` plus two textures). Its one change: a local renamed from
+`load`. The particle caps are lowered to 256/64/120, and its ground query
+is `long_grass.ground_at` (bilinear, cheap).
+
+**Seat view.** V (pad "view") on the tractor. The eye is 1.50 m up over
+the seat, not the manifest's 1.12 m, which is under the wheel rim.
+
+**Tests.**
+- `mowing_smoke.gd` (MOWING_PASS, added to `RUN_INTEGRATION_TESTS.ps1`):
+  picks up after 3.2 s, 109 cells cut to a median 49 mm, 39 windrow
+  cells, lifts 0.14 m, drops.
+- `mowing_snapshot.gd` (windowed) saves views and times frames over the
+  paddock with the grass shown and hidden. Three runs gave +3.9, −2.1
+  and −4.8 ms: within the run-to-run noise at ~20 fps.
+
 ## Update 2026-12-17 — floods: the river comes up, the creek goes over its banks
 
 **Creek flow.** Base 1.0 m3/s (was 0.6), storm 3.5 m3/s (was 2.2), in
@@ -123,9 +199,107 @@ tests the creek's own storm, not the river's backwater.
 - **No wires over the creek**: fences used to sling two strands across it
   with no posts (`_floodgate`); they now end on a strainer at each bank. The
   cattle barrier across the water is kept.
+- **The country is drivable out to the river and beyond**
+  (`countryside.gd`, `DRIVE_HALF_M` = 195 m each way from the centre;
+  the diggable world is still the 140 m heightfield). The ring's ground
+  is laid in even 3 m squares out to there, and the very triangles drawn
+  are one `ConcavePolygonShape3D` (`DriveCountry`, ~24.5k triangles), so
+  wheels sit on what is seen. Wire fences there are solid (one
+  `WireFences` body of boxes, put together before it enters the world);
+  every gateway in it swings for a machine (95 gateways, 190 leaves), the
+  lanes' side and end gates included; trees and sheds there are solid. A
+  boundary fence with no gateways closes it, and the unseen `DriveBoundary`
+  wall 2 m past it closes the gap where the river runs through. It cannot
+  be dug. The sink under the painting moved out (`SINK_FROM_M` 185,
+  `SINK_TO_M` 245, `RING_REACH_M` 320) so the drivable corners stay level.
+  Countryside build 3.4 s -> 5.1 s.
+- **The river is water to wade**: `water.gd` asks `outer_surface` /
+  `outer_flow` (set by the countryside: `river_surface_at`,
+  `river_flow_at`, following `set_flood`) past its own grid, so hulls take
+  buoyancy, drag and the current there. Probe: the tractor out the east
+  lane, through the edge gate and the lane's end gate, down the bank and
+  in to 1.2 m, slowing from 2.7 to 1.0 m/s with 3.5 kN of lift.
+- **Water ignores ground surfaces as obstacles**: `add_obstacle` skips
+  `ConcavePolygonShape3D` - the drivable country's bounding box had stood
+  an 8 m wall of water at the creek inlet.
+- **`countryside_smoke`**: "nothing past the edge of the world has
+  collision" became "nothing past the drivable country" (the design
+  changed, not the strictness), plus rays that must land on the drawn
+  ground by the river, in its bed and on far paddocks, and find nothing
+  past the boundary wall.
+- **Painted backdrop lifted into valley sides** (`landscape_backdrop.gd`
+  `LAYERS`): far ranges to about 6 degrees over the yard's horizon,
+  pastures 4, near treelines 3 (they were a strip mostly behind the 3D
+  hills). Each belt carries on below its art in its lower colours to
+  `BELT_FOOT`, so no gap shows under it, and `MUTE` 0.22 takes the colours
+  toward grey to sit with the modelled country.
+- **The auger has a stand**: `sandbox_world.gd` `AUGER_STAND` (10, 0, 3),
+  east of the excavator past its reach - an A-frame with the auger hung
+  plumb in it, solid. M takes it onto the arm and the stand shows empty;
+  the excavator HUD line says "M auger" / "M bucket".
+- **Open: `block_kit_smoke` fails since 7e8a70e** - "The starting wall
+  settled with 3 interlocks, not the 4". The animals' shove loop never
+  touches anything in that run; the wall's settle flips with frame timing
+  (shove in plus a 1.5 ms delay in `animals._process` passes again), so
+  something on the process side reaches the blocks' physics. Not chased
+  down yet; the gate is untouched. Full suite otherwise 45/46.
+- **Frame cost of the bigger country**: frame_profile on the same machine
+  the same day, 11.6 fps / 24.8 ms physics / 4,411 draws before, 10.9 fps /
+  26.8 ms / 4,549 after (the machine itself read about half its usual
+  rate both times).
 - **`playable_dig_regression` with fine ground**: the open note was stale
   and is marked resolved (see below). Fine ground is on in the test (13
   fine chunks headless), shell 52 mm against the 60 mm limit.
+- **The pad is the main interface** (`pad_bindings.gd`, PROFILE_VERSION
+  unchanged; new ids take their defaults over a saved profile). By
+  Nintendo's printing: B empties the bucket (`dump_spoil`), Y starts and
+  stops the auger (`auger_run`), X cab/follow view (`view`), L-click
+  centres the cab view (`look_reset`), R-click opens the **site menu**
+  (`site_menu`). The menu (`sandbox_world` `SITE_MENU`): next job, overlay,
+  weather, bucket/auger swap, blocks, inspection view, ISO/SAE, save, help,
+  pad setup - D-pad picks, A does it, B or R-click closes. While it is up
+  `pad.menu_open` makes `value()` read nothing; the menu reads
+  `menu_value()`. Tractor: D-pad up/down works the rear blade's linkage
+  when the blade is on, the tray otherwise.
+- **Fill gauges** (`fill_gauges.gd`, top right): a bucket icon per soil
+  carrier - excavator bucket, trailer, tipper - filled to its share of rated
+  volume with the % under it, heaped past 100 shown as a crown; the one in
+  hand bright.
+- **Grading judged on 1.35 m squares** (`grading_jobs.gd` `SQUARE_CELLS`
+  3): each square's MEAN error against design decides on grade / cut /
+  fill, weighted by its cells; overlay coloured by square. Tolerances and
+  `COMPLETE_FRACTION` unchanged.
+- **Softer ground, working blades**: `earthworks.DIG_EASE` 0.6 -> 0.45;
+  `BLADE_EASE` 0.4 on `blade_push` (dozer and tractor rear blade), which
+  were charged a bucket's cut price out of drive pull alone: the pull and
+  work budgets go 1/0.4 as far, while the soil's force (and so the blade's
+  reaction) is unchanged - scaling the force instead dropped
+  rear_blade_smoke's push-back to 84 N. The dozer
+  blade now cuts only while the tracks are commanded
+  (`last_track_command_mps` > 0.05): braked, their "force" is the brakes
+  holding the arm's reaction, and the rocking shaved the ground in front of
+  a dig.
+- **Boom-down governor** (`excavator_work_lab` `track_lift_m`,
+  `BOOM_LIFT_START_M` 0.05 / `FULL` 0.12, playable only): once a boom-down
+  press rocks the tracks, its cap eases to the boom's holding moment.
+  `track_lift_m` is the spread of the four patch rays' drops, counting
+  only hits on non-RigidBody colliders - counting the blade or bucket read
+  0.18 m standing still, sagged the boom at spawn and dented the dig spot.
+  Front-lift probe (boom pressed down, bucket planted, stick -1.6..-0.6):
+  before 0.87-1.05 m rise / 43-51 deg; after 0.04-0.05 m / 2-3 deg.
+- **Track end wedges** (`track_end_ramp_m` 0.22, `track_end_rise_m` 0.30,
+  set only by `sandbox_excavator`): the calibrated box stays, plus a
+  convex wedge at each end rising from 15 mm up its end face to 0.30 m,
+  0.22 m out. Replacing the box with a hull (any hull, even near-square)
+  dropped playable_dig_regression's bucketful 0.18 -> 0.14 m3. Tram probe
+  over a 0.2 m lip and ruts, 16 s: box 9.09 m with 267 stalled ticks,
+  wedges 10.68 m with 53.
+- **Auger**: its own on/off (Space, pad Y); the bucket controls curl again.
+  Rotor turns anticlockwise from above while boring (the flights are
+  left-handed; it was screwing out). Bored cells are flagged
+  (`earthworks.bored`): slump and fine relax send nothing into them, a
+  bucket or blade cut clears the flag. Spoil leaves at `SPOIL_OUT_M` 0.75,
+  clear of the hole. The flag is not saved: a reloaded site's holes slump.
 
 ## Update 2026-12-17 (8) — the MIT livestock pack: a rigged cow, and chickens
 

@@ -3,13 +3,16 @@
 # The sandbox already knows exactly where every cubic metre of soil is; what
 # it never had was a reason to move it. A job is a design surface over part
 # of the yard - a level pad, a swale, a bund - and the work is the ground
-# you leave, measured cell by cell against that surface:
+# you leave, measured against that surface in squares of SQUARE_CELLS by
+# SQUARE_CELLS grid cells (1.35 m), each judged on its AVERAGE height, so a
+# bucket's tooth marks and a few lumps do not fail a square that is right
+# on the whole:
 #
-#   on grade   within +/-TOLERANCE_M of design
+#   on grade   the square's mean within +/-TOLERANCE_M of design
 #   cut left   soil still standing above design, in m3
 #   fill left  room still below design, in m3
 #
-# A job is complete when COMPLETE_FRACTION of its cells are on grade. The
+# A job is complete when COMPLETE_FRACTION of its area is on grade. The
 # stars come from how much of it is within half the tolerance, which is the
 # difference between grading it and merely getting it done.
 #
@@ -23,6 +26,10 @@ extends Node3D
 const TOLERANCE_M := 0.05
 const FINE_TOLERANCE_M := 0.025
 const COMPLETE_FRACTION := 0.90
+# Cells to a side of a judged square (the grid is 0.45 m). Asked for: easier
+# to pass, more averaging over larger squares (2026-12-17). One cell each
+# had every tooth mark count against the job.
+const SQUARE_CELLS := 3
 # Re-scored this often. Soil moves a slice at a time; the score does not
 # need to keep up with every tick, and the overlay is rebuilt only when the
 # ground has actually changed.
@@ -50,6 +57,11 @@ var earth: Node3D
 var job_index := 0
 var cells: PackedInt32Array = PackedInt32Array()
 var targets: PackedFloat32Array = PackedFloat32Array()
+# The judged squares, each a list of indices into `cells`, and which square
+# each cell is in.
+var squares: Array[PackedInt32Array] = []
+var square_of: PackedInt32Array = PackedInt32Array()
+var _square_error: PackedFloat32Array = PackedFloat32Array()
 var on_grade_fraction := 0.0
 var fine_fraction := 0.0
 var cut_left_m3 := 0.0
@@ -59,6 +71,8 @@ var completed := false
 var completed_s := 0.0
 var stars := 0
 var show_overlay := true
+# False while another kind of job is the one in hand (see stand_down).
+var active := true
 
 var _clock := 0.0
 var _seen_checksum := NAN
@@ -85,6 +99,9 @@ func job() -> Dictionary:
 
 func start_job(index: int) -> void:
 	job_index = posmod(index, JOBS.size())
+	active = true
+	visible = true
+	set_process(true)
 	elapsed_s = 0.0
 	completed = false
 	completed_s = 0.0
@@ -94,6 +111,13 @@ func start_job(index: int) -> void:
 
 func next_job() -> void:
 	start_job(job_index + 1)
+
+# Another kind of job (mowing) has been picked: the stakes and the overlay
+# come down and the clock stops until a grading job is picked again.
+func stand_down() -> void:
+	active = false
+	visible = false
+	set_process(false)
 
 # The design height at a world point, or NAN where the job does not reach.
 static func design_height(spec: Dictionary, at: Vector2) -> float:
@@ -148,6 +172,21 @@ func _layout() -> void:
 				continue
 			cells.append(earth._idx(i, j))
 			targets.append(design - earth.position.y)
+	squares.clear()
+	square_of = PackedInt32Array()
+	square_of.resize(cells.size())
+	var index := {}
+	for n in range(cells.size()):
+		var id: int = cells[n]
+		var key := Vector2i((id % earth.N) / SQUARE_CELLS, (id / earth.N) / SQUARE_CELLS)
+		if not index.has(key):
+			index[key] = squares.size()
+			squares.append(PackedInt32Array())
+		var k: int = index[key]
+		squares[k].append(n)
+		square_of[n] = k
+	_square_error = PackedFloat32Array()
+	_square_error.resize(squares.size())
 	_place_stakes()
 	_seen_checksum = NAN
 
@@ -242,16 +281,24 @@ func evaluate() -> void:
 	var fine := 0
 	var cut := 0.0
 	var fill := 0.0
-	for n in range(cells.size()):
-		var error: float = earth.height_values[cells[n]] - targets[n]
+	# Each square on its mean, counted by its cells so a part square at the
+	# edge weighs what it covers.
+	for k in range(squares.size()):
+		var members: PackedInt32Array = squares[k]
+		var total := 0.0
+		for n in members:
+			total += earth.height_values[cells[n]] - targets[n]
+		var error := total / float(members.size())
+		_square_error[k] = error
+		var count := members.size()
 		if absf(error) <= TOLERANCE_M:
-			on += 1
+			on += count
 		if absf(error) <= FINE_TOLERANCE_M:
-			fine += 1
+			fine += count
 		if error > TOLERANCE_M:
-			cut += (error - TOLERANCE_M) * area
+			cut += (error - TOLERANCE_M) * area * count
 		elif error < -TOLERANCE_M:
-			fill += (-error - TOLERANCE_M) * area
+			fill += (-error - TOLERANCE_M) * area * count
 	on_grade_fraction = float(on) / float(cells.size())
 	fine_fraction = float(fine) / float(cells.size())
 	cut_left_m3 = cut
@@ -285,7 +332,8 @@ func _rebuild_overlay() -> void:
 		var j: int = id / earth.N
 		var local: Vector2 = earth._grid_local(i, j)
 		var height: float = earth.height_values[id]
-		var error: float = height - targets[n]
+		# Coloured by its square's mean, which is what is judged.
+		var error: float = _square_error[square_of[n]] if square_of.size() == cells.size() else height - targets[n]
 		var tint: Color
 		if absf(error) <= TOLERANCE_M:
 			tint = Color(0.35, 0.95, 0.45, 0.30)

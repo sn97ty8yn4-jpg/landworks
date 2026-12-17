@@ -15,10 +15,14 @@
 #   machine stops against a fence rather than driving through it. The
 #   working yard is not touched; nothing stands on ground a test measures.
 #
-#   OUTSIDE it, out to the painted backdrop, a visual-only ring of country
-#   carries on from the edge of the heightfield at the same height (same
-#   function, so there is no seam), down to the river and up into the
-#   ranges. Nothing out there has collision; nothing can reach it.
+#   OUTSIDE it, a ring of country carries on from the edge of the
+#   heightfield at the same height (same function, so there is no seam),
+#   down to the river and up into the ranges. Out to DRIVE_HALF_M it is
+#   real ground: a collider on the drawn surface itself, solid fences and
+#   trees and sheds, gates that swing for a machine, and the river to wade.
+#   It cannot be dug - the diggable world is the heightfield - and a
+#   boundary fence closes it. Past that it is drawn only, sinking under
+#   the painted panorama.
 #
 # Everything repeated - fence parts, trees, rocks, reeds - is a MultiMesh,
 # so thousands of them cost a handful of draw calls.
@@ -53,10 +57,16 @@ const FENCE_HEIGHT_M := 1.3
 # distance, as it was before the country was built. The ring's outer edge
 # sinks under the backdrop's skirt (landscape_backdrop.gd), below the
 # painted horizon, so no 3D ridge stands in front of the painting.
-const RING_REACH_M := 240.0
-const SINK_FROM_M := 140.0
-const SINK_TO_M := 215.0
-const FENCE_REACH_M := 200.0
+const RING_REACH_M := 320.0
+const SINK_FROM_M := 185.0
+const SINK_TO_M := 245.0
+# The drivable country: |x| and |z| within this of the world's centre. Its
+# ground is laid in DRIVE_STEP_M squares, drawn and solid alike, and a
+# boundary fence runs round it with a wall just past it (DRIVE_WALL_M out)
+# where the river goes through. Its corners are still short of the sink.
+const DRIVE_HALF_M := 195.0
+const DRIVE_STEP_M := 3.0
+const DRIVE_WALL_M := 2.0
 # The river: water level, and where its channel runs.
 const RIVER_LEVEL := -1.0
 const RIVER_HALF_M := 7.0
@@ -122,6 +132,10 @@ static func grid_max() -> Vector2:
 static func rise(x: float, z: float) -> float:
 	return EARTH.landform_rise(x - origin.x, z - origin.z)
 
+# Whether a point is in the drivable country (the world included).
+static func in_drive(x: float, z: float, margin := 0.0) -> bool:
+	return absf(x) <= DRIVE_HALF_M - margin and absf(z) <= DRIVE_HALF_M - margin
+
 static func in_grid(x: float, z: float) -> bool:
 	var low := grid_min()
 	var high := grid_max()
@@ -145,6 +159,26 @@ static func river_x(z: float) -> float:
 
 static func river_distance(x: float, z: float) -> float:
 	return absf(x - river_x(z))
+
+# The river as water a machine wades in (water.gd asks, out past its own
+# grid): its level now, the top of it over a point or -INF where the ground
+# stands above it, and its current.
+static var river_now := RIVER_LEVEL
+static var river_flood_now := 0.0
+static func river_surface_at(x: float, z: float) -> float:
+	if in_grid(x, z) or river_distance(x, z) > RIVER_SHEET_HALF_M:
+		return -INF
+	if outer_height(x, z) >= river_now - 0.02:
+		return -INF
+	return river_now
+
+static func river_flow_at(x: float, z: float) -> Vector2:
+	if river_surface_at(x, z) == -INF:
+		return Vector2.ZERO
+	var along := Vector2(river_x(z + 1.0) - river_x(z), 1.0).normalized()
+	# Fastest mid-channel, slack over the drowned flats.
+	var channel := 1.0 - _smooth(RIVER_HALF_M - 2.0, RIVER_HALF_M + 8.0, river_distance(x, z))
+	return along * (0.25 + channel * (0.6 + 1.2 * river_flood_now))
 
 # The country beyond the edge. At the edge it IS the world's own untouched
 # ground; going out it rolls into low hills, dips to the river, and far out
@@ -184,6 +218,8 @@ func ground(x: float, z: float) -> float:
 func _ready() -> void:
 	if earth != null:
 		origin = earth.global_position
+	WATER.outer_surface = river_surface_at
+	WATER.outer_flow = river_flow_at
 	var started := Time.get_ticks_msec()
 	rng.seed = SEED
 	_unit_cylinder.top_radius = 0.5
@@ -201,6 +237,7 @@ func _ready() -> void:
 	_river()
 	_fences()
 	_edge_fence()
+	_drive_bounds()
 	# The drawn granite outcrops are gone with the other drawn props.
 	_plant_trees()
 	_commit_instances()
@@ -328,10 +365,10 @@ func _hold(shape: CollisionShape3D) -> void:
 	body.add_child(shape)
 	solid.add_child(body)
 
-# A collider for something that stands inside the world. Outside it there is
-# nothing to collide with, so nothing is made.
+# A collider for something that stands in the drivable country. Past it
+# there is nothing to collide with, so nothing is made.
 func _solid_box(size: Vector3, xform: Transform3D, anywhere := false) -> void:
-	if not anywhere and not in_grid(xform.origin.x, xform.origin.z):
+	if not anywhere and not in_drive(xform.origin.x, xform.origin.z):
 		return
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -725,27 +762,35 @@ func _place_buildings() -> void:
 
 # Coordinates for the ring mesh: the given edges exactly, fine near them and
 # coarser going out.
+# Even DRIVE_STEP_M steps out to the drivable country's edge (a line falls
+# on it exactly), so the drawn ground is the solid ground; widening past it.
 static func _axis(low: float, high: float, reach: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var outward := PackedFloat32Array()
-	var step := 4.5
-	var at := low
+	var n := int(ceil((low + DRIVE_HALF_M) / DRIVE_STEP_M))
+	for k in n:
+		outward.append(low - (low + DRIVE_HALF_M) * float(k) / float(n))
+	var step := DRIVE_STEP_M * 1.4
+	var at := -DRIVE_HALF_M
 	while at > -reach:
 		outward.append(at)
 		at -= step
-		step *= 1.05
+		step *= 1.07
 	outward.append(-reach)
 	outward.reverse()
 	out.append_array(outward)
 	var inner := int(ceil((high - low) / 4.5))
 	for k in range(1, inner):
 		out.append(low + (high - low) * float(k) / float(inner))
-	step = 4.5
-	at = high
+	n = int(ceil((DRIVE_HALF_M - high) / DRIVE_STEP_M))
+	for k in n:
+		out.append(high + (DRIVE_HALF_M - high) * float(k) / float(n))
+	step = DRIVE_STEP_M * 1.4
+	at = DRIVE_HALF_M
 	while at < reach:
 		out.append(at)
 		at += step
-		step *= 1.05
+		step *= 1.07
 	out.append(reach)
 	return out
 
@@ -787,22 +832,34 @@ func _country() -> void:
 	far.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var lane := Color("#a98d68")
 	# Each corner once: height, normal and colour, shared by its four quads.
+	# Heights first; the normals come from the neighbouring corners.
+	var heights := PackedFloat32Array()
+	heights.resize(xs.size() * zs.size())
+	for j in range(zs.size()):
+		for i in range(xs.size()):
+			heights[j * xs.size() + i] = outer_height(xs[i], zs[j])
 	var corner := {}
 	for j in range(zs.size()):
 		for i in range(xs.size()):
 			var x := xs[i]
 			var z := zs[j]
-			var h := outer_height(x, z)
+			var h := heights[j * xs.size() + i]
+			var i0 := maxi(i - 1, 0)
+			var i1 := mini(i + 1, xs.size() - 1)
+			var j0 := maxi(j - 1, 0)
+			var j1 := mini(j + 1, zs.size() - 1)
+			var nx := (heights[j * xs.size() + i1] - heights[j * xs.size() + i0]) / (xs[i1] - xs[i0])
+			var nz := (heights[j1 * xs.size() + i] - heights[j0 * xs.size() + i]) / (zs[j1] - zs[j0])
 			if x > low.x - tuck + 0.01 and x < high.x + tuck - 0.01 \
 					and z > low.y - tuck + 0.01 and z < high.y + tuck - 0.01:
 				h -= 0.05
-			var nx := outer_height(x + 0.5, z) - outer_height(x - 0.5, z)
-			var nz := outer_height(x, z + 0.5) - outer_height(x, z - 0.5)
 			var colour := land_colour(x, z)
 			# The farm track carries on south from the yard's access road.
 			if absf(x) < 3.2 and z > high.y and z < 200.0:
 				colour = lane
 			corner[Vector2i(i, j)] = [Vector3(x, h, z), Vector3(-nx, 1.0, -nz).normalized(), colour]
+	# The drivable part is solid on the very triangles that are drawn.
+	var faces := PackedVector3Array()
 	for j in range(zs.size() - 1):
 		for i in range(xs.size() - 1):
 			var cx := (xs[i] + xs[i + 1]) * 0.5
@@ -812,10 +869,26 @@ func _country() -> void:
 			var st := near if outside_m(cx, cz) < 70.0 else far
 			var points := [corner[Vector2i(i, j)], corner[Vector2i(i + 1, j)],
 				corner[Vector2i(i + 1, j + 1)], corner[Vector2i(i, j + 1)]]
+			var solid_here := in_drive(cx, cz)
 			for idx in [0, 1, 2, 0, 2, 3]:
 				st.set_color(points[idx][2])
 				st.set_normal(points[idx][1])
 				st.add_vertex(points[idx][0])
+				if solid_here:
+					faces.append(points[idx][0])
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	var ground_body := StaticBody3D.new()
+	ground_body.name = "DriveCountry"
+	ground_body.collision_layer = 1
+	ground_body.collision_mask = 0
+	var ground_shape := CollisionShape3D.new()
+	ground_shape.shape = shape
+	ground_body.add_child(ground_shape)
+	solid.add_child(ground_body)
+	stats["colliders"] += 1
+	stats["drive_triangles"] = faces.size() / 3
 	for part in [[near, "PaintedCountry_Near", true], [far, "PaintedCountry_Far", false]]:
 		var node := MeshInstance3D.new()
 		node.name = part[1]
@@ -974,6 +1047,8 @@ func set_flood(flood: float, river_flood := -1.0) -> void:
 	if river_flood < 0.0:
 		river_flood = flood
 	var level := river_level(river_flood)
+	river_now = level
+	river_flood_now = clampf(river_flood, 0.0, 1.0)
 	if river != null:
 		river.position.y = level - RIVER_LEVEL
 	for ribbon in creek_ribbons:
@@ -988,16 +1063,17 @@ func set_flood(flood: float, river_flood := -1.0) -> void:
 # it, and each stretch between two crossings has a gateway in its middle -
 # a gap of 2 * GATE_HALF_M closed by a pair of gates - so every paddock has a
 # way in. Where a lane crosses a line the line stops at the lane's own
-# fences, which carry on across. Inside the world it is post-and-rail and
-# solid; out in the ring post-and-wire on star pickets, drawn only, to
-# FENCE_REACH_M.
+# fences, which carry on across. Inside the world it is post-and-rail; out
+# in the ring post-and-wire on star pickets, and solid as far as the
+# boundary fence at DRIVE_HALF_M, which has no gateways. Every gateway in
+# the drivable country swings open for a machine.
 #
 # The yard's side fences (x = +/-48) stop at the paddock line at z = 52.5:
 # the strip between the yard and the world's south edge is one paddock.
 const YARD_GATE_Z := 15.0
 
 func _fences() -> void:
-	var far := FENCE_REACH_M
+	var far := DRIVE_HALF_M
 	var lo := grid_min() + Vector2(EDGE_INSET_M, EDGE_INSET_M)
 	var hi := grid_max() - Vector2(EDGE_INSET_M, EDGE_INSET_M)
 	var z_lines := _z_lines()
@@ -1006,11 +1082,11 @@ func _fences() -> void:
 		if absf(x) < hi.x:
 			# The yard's side: north of the world, along the yard (one
 			# gateway, on the yard's gate line), and south of the world.
-			_paddock_line(true, x, 20.0 - far, lo.y, z_lines)
+			_paddock_line(true, x, -far, lo.y, z_lines)
 			_paddock_line(true, x, lo.y, FENCE_Z_SOUTH[0], [], [YARD_GATE_Z])
-			_paddock_line(true, x, hi.y, 20.0 + far, z_lines)
+			_paddock_line(true, x, hi.y, far, z_lines)
 		else:
-			_paddock_line(true, x, 20.0 - far, 20.0 + far, z_lines)
+			_paddock_line(true, x, -far, far, z_lines)
 	for z: float in z_lines:
 		var cross: Array = x_lines.duplicate()
 		if z > lo.y and z < hi.y:
@@ -1021,16 +1097,19 @@ func _fences() -> void:
 static func _x_lines() -> Array:
 	var out: Array = []
 	for x: float in FENCE_X:
-		if x < FENCE_REACH_M:
+		if x < DRIVE_HALF_M - 10.0:
 			out.append_array([-x, x])
+	# The boundary fence.
+	out.append_array([-DRIVE_HALF_M, DRIVE_HALF_M])
 	out.sort()
 	return out
 
 static func _z_lines() -> Array:
 	var out: Array = []
 	for z: float in FENCE_Z_NORTH + FENCE_Z_SOUTH:
-		if absf(z - 20.0) < FENCE_REACH_M:
+		if absf(z) < DRIVE_HALF_M - 10.0:
 			out.append(z)
+	out.append_array([-DRIVE_HALF_M, DRIVE_HALF_M])
 	out.sort()
 	return out
 
@@ -1058,7 +1137,9 @@ func _paddock_line(vertical: bool, at: float, c0: float, c1: float, crossings: A
 			breaks.append(c)
 	breaks.sort()
 	var wanted: Array = gate_at.duplicate()
-	if wanted.is_empty():
+	# The boundary has no way out.
+	var boundary := absf(at) > DRIVE_HALF_M - 1.0
+	if wanted.is_empty() and not boundary:
 		for k in breaks.size() - 1:
 			if float(breaks[k + 1]) - float(breaks[k]) > GATE_HALF_M * 2.0 + 4.0:
 				wanted.append((float(breaks[k]) + float(breaks[k + 1])) * 0.5)
@@ -1085,13 +1166,13 @@ func _paddock_line(vertical: bool, at: float, c0: float, c1: float, crossings: A
 	var into := Vector2(signf(at), 0.0) if vertical else Vector2(0.0, signf(at))
 	for c: float in gateways:
 		var centre := base + along * c
-		var inside := in_grid(centre.x, centre.y)
-		_gateway(centre, along, GATE_HALF_M, into, inside, inside)
+		var reach := in_drive(centre.x, centre.y)
+		_gateway(centre, along, GATE_HALF_M, into, reach, reach)
 
 # Somewhere a gateway can go: on fenced ground, not in a building, the creek,
 # the river or the working yard.
 func _gate_fits(at: Vector2) -> bool:
-	if maxf(absf(at.x), absf(at.y - 20.0)) > FENCE_REACH_M - GATE_HALF_M:
+	if not in_drive(at.x, at.y, GATE_HALF_M):
 		return false
 	if in_grid(at.x, at.y) and rise(at.x, at.y) <= 0.0:
 		return false
@@ -1126,7 +1207,7 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 		# may not pass: the fence ends on a strainer at the bank, and the
 		# water is the boundary. (No paddock line crosses the working yard;
 		# the flat apron along the world's edge is fenced like the rest.)
-		var beyond := maxf(absf(mid.x), absf(mid.y - 20.0)) > FENCE_REACH_M
+		var beyond := not in_drive(mid.x, mid.y, -0.5)
 		var creek := creek_clearance(mid.x, mid.y) < 2.0
 		var skip := beyond or creek or not _clear_of_buildings(mid, 1.0) \
 			or river_distance(mid.x, mid.y) < 14.0
@@ -1146,6 +1227,7 @@ func _fence_run(a: Vector2, b: Vector2) -> void:
 				open = true
 			last_end = p1
 			_wire_piece(p0, p1, count % 3 == 0)
+			_wire_solid(p0, p1)
 		if rng.randf() < 0.06:
 			var off := Vector2(-dir.y, dir.x) * (2.2 if rng.randf() < 0.5 else -2.2)
 			_add_tree("gum", mid + off, rng.randf_range(0.7, 1.15))
@@ -1253,10 +1335,61 @@ func _wire_piece(p0: Vector2, p1: Vector2, strainer: bool) -> void:
 	else:
 		_post(p0, 1.05, 0.045, Color("#4a4f4c"), "picket")
 	_spans.append([Vector3(p0.x, g0, p0.y), Vector3(p1.x, g1, p1.y)])
-	if outside_m(p0.x, p0.y) < 90.0:
+	if in_drive(p0.x, p0.y, -1.0):
 		for y in [0.3, 0.55, 0.8, 1.05]:
 			_part(Vector3(p0.x, g0 + y, p0.y), Vector3(p1.x, g1 + y, p1.y), Vector2(0.014, 0.014), Color("#6e7270"), "wire")
 	stats["fence_m"] += p0.distance_to(p1)
+
+# A wire fence piece out in the drivable country stops a machine as the
+# rails do. All of them are one body, put together before it goes in the
+# world (see _drive_bounds), so it is built once.
+var _wire_body: StaticBody3D
+func _wire_solid(p0: Vector2, p1: Vector2) -> void:
+	if not in_drive((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5):
+		return
+	if _wire_body == null:
+		_wire_body = StaticBody3D.new()
+		_wire_body.name = "WireFences"
+		_wire_body.collision_layer = 1
+		_wire_body.collision_mask = 0
+	var g0 := ground(p0.x, p0.y)
+	var g1 := ground(p1.x, p1.y)
+	var length := p0.distance_to(p1)
+	var dir := (p1 - p0).normalized()
+	var forward := Vector3(dir.x * length, g1 - g0, dir.y * length).normalized()
+	var mid := (p0 + p1) * 0.5
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.2, FENCE_HEIGHT_M + 0.3, length)
+	var c := CollisionShape3D.new()
+	c.shape = box
+	c.transform = Transform3D(Basis.looking_at(forward, Vector3.UP),
+		Vector3(mid.x, (g0 + g1) * 0.5 + (FENCE_HEIGHT_M + 0.3) * 0.5 - 0.3, mid.y))
+	_wire_body.add_child(c)
+	stats["solid_fence_m"] += length
+
+# The drivable country's last line: the wire fences go in as one body, and
+# an unseen wall stands just past the boundary fence, which is all that
+# closes it where the river runs through.
+func _drive_bounds() -> void:
+	if _wire_body != null:
+		solid.add_child(_wire_body)
+		stats["colliders"] += 1
+	var wall := StaticBody3D.new()
+	wall.name = "DriveBoundary"
+	wall.collision_layer = 1
+	wall.collision_mask = 0
+	var reach := DRIVE_HALF_M + DRIVE_WALL_M
+	for side in 4:
+		var box := BoxShape3D.new()
+		var along_x := side % 2 == 0
+		box.size = Vector3(reach * 2.0 + 2.0, 40.0, 1.0) if along_x else Vector3(1.0, 40.0, reach * 2.0 + 2.0)
+		var c := CollisionShape3D.new()
+		c.shape = box
+		var sgn := -1.0 if side < 2 else 1.0
+		c.position = Vector3(0.0, 0.0, sgn * reach) if along_x else Vector3(sgn * reach, 0.0, 0.0)
+		wall.add_child(c)
+	solid.add_child(wall)
+	stats["colliders"] += 1
 
 # --- gates ---
 
@@ -1424,11 +1557,11 @@ func gate_open_near(at: Vector2) -> float:
 
 # ------------------------------------------------------------- the world's edge
 
-# The drivable world is fenced right round, post-and-rail and solid, just
-# inside its edge, so nothing drives off it into the painted country. Four
-# gateways, gates swung open, lead out onto lanes: real ground (a collider
-# on the country's own surface) fenced both sides, gravelled, running out
-# into the paddocks until a closed gate at the far end - or the river.
+# The diggable world is fenced right round, post-and-rail and solid, just
+# inside its edge. Four gateways, gates swung open, lead out onto lanes,
+# fenced both sides and gravelled, running out into the paddocks to a gate
+# at the far end short of the river; gateways along them open onto the
+# paddocks either side.
 const EDGE_INSET_M := 0.8
 const LANE_HALF_M := 3.4
 const LANE_REACH_M := 90.0
@@ -1556,7 +1689,7 @@ func _lane(lane: Array) -> void:
 	# Fenced both sides, from the world's edge to a shut gateway at the end.
 	# The paddock fences it crosses stop at its fences (_paddock_line); the
 	# paddocks either side open onto it through a gateway in each stretch
-	# between them. Those stay shut: past them is painted country.
+	# between them; they swing open for a machine like the rest.
 	var breaks: Array = [-EDGE_INSET_M, length - EDGE_INSET_M]
 	for crossing in _lane_crossings(lane):
 		breaks.append(crossing)
@@ -1576,9 +1709,9 @@ func _lane(lane: Array) -> void:
 				_add_barrier(from + dir * d, from + dir * d1)
 				d = d1
 			if m != INF:
-				_gateway(from + dir * m, dir, GATE_HALF_M, across * side, false, true)
+				_gateway(from + dir * m, dir, GATE_HALF_M, across * side, true, true)
 				d = m + GATE_HALF_M
-	_gateway(start + dir * (length - EDGE_INSET_M), across, LANE_HALF_M, dir, false, true)
+	_gateway(start + dir * (length - EDGE_INSET_M), across, LANE_HALF_M, dir, true, true)
 
 # Where the paddock fence lines cross a lane, as distances along it.
 func _lane_crossings(lane: Array) -> Array:
@@ -1733,7 +1866,7 @@ func _add_tree(kind: String, at: Vector2, scale: float, by_house := false, by_wa
 			rng.randf_range(0.8, 1.05)
 			return
 	_add_instance(kind, at, scale)
-	if inside and kind != "shrub":
+	if in_drive(at.x, at.y) and kind != "shrub":
 		var shape := CylinderShape3D.new()
 		shape.radius = 0.4 * scale
 		shape.height = 3.0

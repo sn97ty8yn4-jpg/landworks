@@ -202,6 +202,15 @@ var upper_centre_of_mass := Vector3.INF
 # Each crawler's contact box: size, and the height of its centre.
 var track_box := Vector3(0.45, 0.71, 2.85)
 var track_box_height := 0.355
+# A wedge on each end of each track, reaching this far past the box and
+# rising track_end_rise_m from its bottom edge: a crawler's ends ride round
+# the idler and sprocket, so a lip meets a slope and the machine climbs it,
+# where the square box end met it face on and stalled. The box itself is
+# untouched - a convex hull in its place, even an all but square one, sat
+# the machine differently and cost the calibrated dig a fifth of its
+# bucketful - and the wedges clear flat ground. 0 (the lab rigs) adds none.
+var track_end_ramp_m := 0.0
+var track_end_rise_m := 0.30
 # The upper's collision box, and the dozer blade's reach from its pin.
 var upper_box := Vector3(2.00, 0.94, 2.45)
 var upper_box_centre := Vector3(0, 1.27, 0.20)
@@ -246,6 +255,14 @@ var hold_drift_m := 0.0
 var settled_height := 0.0
 var max_slew_deg := 0.0
 var ground_contact_count := 0
+# How far the most lifted track patch stands above the least lifted one, in
+# metres: the machine rocking up off one end or side. The playable boom-down
+# governor in _drive_hydraulics reads it.
+var track_lift_m := 0.0
+# Over this much lift a boom pressing down eases to holding its own weight,
+# fully by BOOM_LIFT_FULL_M.
+const BOOM_LIFT_START_M := 0.05
+const BOOM_LIFT_FULL_M := 0.12
 var tip_detected := false
 var completed := false
 var sample_at_10 := false
@@ -370,6 +387,24 @@ func _make_ground_tracks() -> void:
     for x in [-TRACK_GAUGE_HALF, TRACK_GAUGE_HALF]:
         var shape := BoxShape3D.new()
         shape.size = track_box
+        if track_end_ramp_m > 0.0:
+            var hx := track_box.x * 0.5
+            var hy := track_box.y * 0.5
+            var hz := track_box.z * 0.5
+            for end in [-1.0, 1.0]:
+                var wedge := ConvexPolygonShape3D.new()
+                var points := PackedVector3Array()
+                for sx in [-hx, hx]:
+                    # Starts 15 mm up the box's end so it never takes the
+                    # machine's weight on the flat.
+                    points.append(Vector3(sx, -hy + 0.015, end * (hz - 0.05)))
+                    points.append(Vector3(sx, -hy + track_end_rise_m, end * (hz + track_end_ramp_m)))
+                    points.append(Vector3(sx, -hy + track_end_rise_m, end * (hz - 0.05)))
+                wedge.points = points
+                var w := CollisionShape3D.new()
+                w.shape = wedge
+                w.position = Vector3(x, track_box_height, 0.0)
+                undercarriage.add_child(w)
         var c := CollisionShape3D.new()
         c.shape = shape
         c.position = Vector3(x, track_box_height, 0.0)
@@ -562,6 +597,8 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
     var forward: Vector3 = -basis.z.normalized()
     var right: Vector3 = basis.x.normalized()
     ground_contact_count = 0
+    var patch_low := INF
+    var patch_high := -INF
     last_track_left_force_n = 0.0
     last_track_right_force_n = 0.0
     last_track_lateral_force_n = 0.0
@@ -586,6 +623,14 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
                 ray_origin, ray_origin + Vector3.DOWN * 0.60)
             query.exclude = [undercarriage.get_rid()]
             var hit := get_world_3d().direct_space_state.intersect_ray(query)
+            # Measured to the ground only: a ray that lands on a moving body
+            # (the dozer blade, the bucket, a block) says nothing about the
+            # machine rocking, and counting one read 0.18 m of "lift" on a
+            # machine standing still.
+            if hit.is_empty() or not (hit["collider"] is RigidBody3D):
+                var drop := 0.60 if hit.is_empty() else ray_origin.y - float(Vector3(hit["position"]).y)
+                patch_low = minf(patch_low, drop)
+                patch_high = maxf(patch_high, drop)
             if not hit.is_empty():
                 contact_positions.append(local)
                 contact_supports.append(hit["collider"])
@@ -596,6 +641,8 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
                         soil_contact_count += 1
         var contacts := contact_positions.size()
         ground_contact_count += contacts
+        # Called after each side; after the second it has all four patches.
+        _patch_lift_done(patch_low, patch_high)
         if contacts == 0:
             continue
         # Normal-load estimate is split over the side's two test contacts.
@@ -919,6 +966,9 @@ func _gravity_moment_nm(pin: Vector3, bodies: Array) -> float:
         total += body.mass * 9.81 * Vector2(centre.x - pin.x, centre.z - pin.z).length()
     return total
 
+func _patch_lift_done(low: float, high: float) -> void:
+    track_lift_m = maxf(0.0, high - low) if low < INF else 0.0
+
 func _drive_hydraulics(_delta: float) -> void:
     var speed_requests := {}
     var limit_nm := {"boom": float(torque_limit_overrides.get("boom", BOOM_TORQUE_LIMIT_NM)),
@@ -973,6 +1023,17 @@ func _drive_hydraulics(_delta: float) -> void:
         limit_nm["boom"] = minf(limit_nm["boom"], maxf(
             float(torque_limit_overrides["boom_down"]),
             float(estimated["boom"]) * BOOM_LOWERING_MARGIN))
+        # And once that press has started rocking the machine up off its
+        # tracks, it eases off to no more than holds the boom up, so the
+        # bucket can be leant on but the machine does not stand on it
+        # (2026-12-17, asked for: "reduce the ability for the excavator to
+        # lift the front"). Measured before, at four reaches: 0.87-1.05 m of
+        # rise and 43-51 degrees, close in the worst.
+        var ease := clampf((track_lift_m - BOOM_LIFT_START_M)
+            / (BOOM_LIFT_FULL_M - BOOM_LIFT_START_M), 0.0, 1.0)
+        if ease > 0.0:
+            limit_nm["boom"] = lerpf(float(limit_nm["boom"]),
+                minf(float(limit_nm["boom"]), float(estimated["boom"])), ease)
     # A cylinder that is asked to move and does not is sitting on its relief
     # valve, and the gauge has to say so. The estimate above is gravity and
     # payload only, so a boom pressing down on a planted bucket — or trying

@@ -113,6 +113,10 @@ func _fit_v17n_geometry() -> void:
     upper_box_centre = Vector3(0.0, 1.48, 0.325)
     track_box = Vector3(0.48, 0.67, 2.80)
     track_box_height = 0.335
+    # Wedges reaching 0.22 m past each end and 0.30 m up, the idler's curve
+    # (2026-12-17, asked for: tracks stalled on uneven ground).
+    track_end_ramp_m = 0.22
+    track_end_rise_m = 0.30
 
 func _drive_hydraulics(delta: float) -> void:
     if hydraulics_enabled:
@@ -577,11 +581,8 @@ func _physics_process(delta: float) -> void:
     # control that works it — keypad 4, P, and the pad stick pushed left — is
     # labelled as curling. Without this the bucket dumped when asked to curl,
     # which is the other half of the bucket reading as inverted in play.
-    if auger_mode:
-        auger_cmd = bucket_cmd
-        bucket_cmd = 0.0
-    else:
-        auger_cmd = 0.0
+    # The auger's spin is its own switch (sandbox_world, auger_running), so
+    # the bucket controls keep curling the head while it is on.
     _release_service("bucket", bucket_cmd)
     _advance_target("bucket", -bucket_cmd * delta * 1.00)
     _advance_target("blade", blade_cmd * delta * 0.30)

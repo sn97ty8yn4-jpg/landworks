@@ -31,6 +31,10 @@ const FLIGHT_M3 := 0.10
 const PUSH_N_PER_M := 600000.0
 const PUSH_CAP_N := 60000.0
 const MAX_DEPTH_M := 1.8
+# Where spoil leaves the flights, out from the hole's axis: clear of the
+# bored cells, so it heaps round the collar instead of landing back in the
+# hole. It was RADIUS_M + 0.12, inside the cell the hole was bored from.
+const SPOIL_OUT_M := 0.75
 
 var digger: Node
 var earth: Node3D
@@ -153,7 +157,11 @@ func step(delta: float, spin_cmd: float) -> void:
 	if not is_nan(spin_override):
 		spin_cmd = spin_override
 	rpm = move_toward(rpm, clampf(spin_cmd, -1.0, 1.0) * MAX_RPM, 115.0 * delta)
-	_rotor.rotation.y = fposmod(_rotor.rotation.y - rpm * TAU / 60.0 * delta, TAU)
+	# Anticlockwise seen from above while boring. The flights on this model
+	# wind left-handed (the load on them, _show_load, follows the same
+	# helix), so this is the way that screws them in and lifts the soil; it
+	# was turning the other way, which on these flights would screw out.
+	_rotor.rotation.y = fposmod(_rotor.rotation.y + rpm * TAU / 60.0 * delta, TAU)
 	_work(delta)
 	_show_load()
 	_step_clods(delta)
@@ -187,6 +195,9 @@ func _work(delta: float) -> void:
 					continue
 				var amount: float = (h - want) * earth.CELL * earth.CELL
 				cut += amount
+				# A bored hole stands: nothing slumps into it.
+				if earth.bored.size() > id:
+					earth.bored[id] = 1
 				if earth.material_mechanics:
 					# Out of the column's own conserved batch onto the flights.
 					var piece = earth.columns[id].split(amount)
@@ -276,10 +287,10 @@ func _spoil(volume: float) -> void:
 	var sent := 0.0
 	if earth.material_mechanics:
 		var batch = _store()
-		sent = earth.release_soil(centre + out * (RADIUS_M + 0.12) + Vector3.UP * 0.25,
+		sent = earth.release_soil(centre + out * SPOIL_OUT_M + Vector3.UP * 0.25,
 			out * 1.6 + Vector3.UP * 0.8, minf(volume, batch.volume()), batch.kind(), batch)
 	else:
-		sent = earth.release_soil(centre + out * (RADIUS_M + 0.12) + Vector3.UP * 0.25,
+		sent = earth.release_soil(centre + out * SPOIL_OUT_M + Vector3.UP * 0.25,
 			out * 1.6 + Vector3.UP * 0.8, volume)
 		_legacy_carried = maxf(0.0, _legacy_carried - sent)
 	spoiled_m3 += sent
@@ -343,4 +354,5 @@ func _step_clods(delta: float) -> void:
 func status() -> String:
 	if not mounted:
 		return ""
-	return "Auger %d rpm  |  hole %.2f m  |  on flights %.0f L" % [roundi(rpm), hole_depth_m, carried_m3 * 1000.0]
+	return "Auger %s %d rpm  |  hole %.2f m  |  on flights %.0f L" % ["ON" if absf(rpm) > 1.0 else "off",
+		roundi(rpm), hole_depth_m, carried_m3 * 1000.0]
