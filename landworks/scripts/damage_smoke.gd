@@ -120,6 +120,61 @@ func _run(sandbox: Node3D) -> void:
 	if art.state != 0 or bonnet.mesh != healthy_mesh or sandbox.tractor.power_factor != 1.0:
 		_fail(13, "a repaired tractor is not back to new")
 		return
+	# 3b. Driven into: the parked tractor, rammed by the car at 3 m/s. The
+	# tractor, which was standing still, is damaged - and more than the car,
+	# near four times its mass, which only feels its own stop.
+	for k in [0, 2]:
+		sandbox.damages[k].repair(100.0)
+	await _ticks(4)
+	var tractor: RigidBody3D = sandbox.tractor
+	var aim: Vector3 = tractor.global_position
+	var side: Vector3 = tractor.global_basis.x
+	side.y = 0.0
+	side = side.normalized()
+	car.benchmark_enabled = true
+	car.benchmark_throttle = 0.0
+	car.benchmark_brake = 0.0
+	car.global_transform = Transform3D(Basis.looking_at(side), aim + side * -7.0 + Vector3.UP * 0.3)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	await _ticks(90)
+	var tractor_knocks: int = td.knocks
+	for i in 120 * 4:
+		if td.knocks == tractor_knocks and i < 360:
+			car.linear_velocity = Vector3(side.x * 3.0, car.linear_velocity.y, side.z * 3.0)
+		await physics_frame
+		if td.knocks > tractor_knocks:
+			break
+	await _ticks(30)
+	if td.knocks <= tractor_knocks or td.damage <= 0.0:
+		_fail(21, "a parked tractor rammed by the car at 3 m/s took no damage")
+		return
+	if cd.damage >= td.damage:
+		_fail(22, "the car ramming at 3 m/s took %.1f%%, the parked tractor only %.1f%%" % [cd.damage, td.damage])
+		return
+	var rammed := "parked tractor rammed by car at 3 m/s: tractor %.1f%%, car %.1f%%" % [td.damage, cd.damage]
+	cd.repair(100.0)
+	td.repair(100.0)
+	await _ticks(4)
+	# 3c. Steel on sheet metal: the car comes down on the excavator's bucket.
+	# The car is damaged by the contact; the excavator, whose bucket is made
+	# to hit things, takes nothing.
+	var xd0 = sandbox.damages[1]
+	var bucket_at: Vector3 = sandbox.digger.bucket.global_position
+	car.global_transform = Transform3D(Basis.IDENTITY, bucket_at + Vector3(0.0, 1.6, 0.0))
+	car.linear_velocity = Vector3(0.0, -2.5, 0.0)
+	car.angular_velocity = Vector3.ZERO
+	var car_was: int = cd.knocks
+	for _i in 120 * 2:
+		await physics_frame
+	if cd.knocks <= car_was or xd0.damage > 0.0:
+		_fail(23, "car on the bucket: car knocks %d -> %d, excavator %.1f%%" % [car_was, cd.knocks, xd0.damage])
+		return
+	var on_bucket := "car dropped on the bucket: car %.1f%%, excavator %.1f%%" % [cd.damage, xd0.damage]
+	cd.repair(100.0)
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(2.0, 0.3, 24.0))
+	car.linear_velocity = Vector3.ZERO
+	await _ticks(60)
 	# 4. The excavator keeps the books too.
 	var xd = sandbox.damages[1]
 	xd.take(40.0)
@@ -127,7 +182,50 @@ func _run(sandbox: Node3D) -> void:
 	if sandbox.digger.power_factor >= 1.0 or not xd.smoking():
 		_fail(14, "excavator damage takes no power or makes no smoke")
 		return
+	# 5. The XC90 through the crash states and back.
+	var car_body: MeshInstance3D = car.body_visual.get_node("Body")
+	var car_new: Mesh = car_body.mesh
+	var car_states := []
+	for state in [1, 2, 3]:
+		cd.take(30.0)
+		await _ticks(4)
+		var fr: Node3D = null
+		for wheel in car.wheel_data:
+			if str(wheel["corner"]) == "FR":
+				fr = wheel["carrier"]
+		if car.damage_state != state or car_body.mesh == car_new or fr.position.length() < 0.01:
+			_fail(15, "car at %.0f%% shows crash state %d" % [cd.damage, car.damage_state])
+			return
+		car_states.append("D%d cap %s steer %.2f" % [state, str(car.damage_speed_cap_kmh), car.damage_steer])
+	if car.damage_drive <= 0.0 or car.damage_speed_cap_kmh <= 0.0:
+		_fail(16, "a D3 car cannot limp to the shed")
+		return
+	cd.repair(100.0)
+	await _ticks(4)
+	if car.damage_state != 0 or car_body.mesh != car_new or car.damage_speed_cap_kmh != INF:
+		_fail(17, "a repaired car is not back to new")
+		return
+	# 6. The KX080 shows its impact states (loaded on a thread) and restores.
+	var xart = sandbox.excavator_damage_art
+	if xart == null:
+		_fail(18, "the KX080 impact models are not loaded")
+		return
+	xd.take(50.0)
+	var waited := 0
+	while xart.state != int(xd.stage) and waited < 120 * 20:
+		await physics_frame
+		waited += 1
+	var swapped: int = xart._original.size()
+	var dented_state: int = xart.state
+	if xart.state != int(xd.stage) or xart.state < 2 or swapped < 20:
+		_fail(19, "excavator at %.0f%% shows state %d with %d parts dented" % [xd.damage, xart.state, swapped])
+		return
+	xd.repair(100.0)
+	await _ticks(4)
+	if xart.state != 0 or not xart._original.is_empty():
+		_fail(20, "a repaired excavator is not back to new")
+		return
 	var score: Dictionary = sandbox.damage_score()
-	print("DAMAGE PASS %s | serviced in %s | tractor power by state %s | site %s" % [crash, bay[2], powers, score])
+	print("DAMAGE PASS %s | %s | %s | serviced in %s | tractor power by state %s | car %s | KX080 D%d dents %d parts, loaded in %.0f ms | site %s" % [crash, rammed, on_bucket, bay[2], powers, car_states, dented_state, swapped, xart.last_load_ms, score])
 	MEMORY.forget()
 	quit(0)

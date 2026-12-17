@@ -22,6 +22,11 @@ extends RigidBody3D
 
 const DUST = preload("res://landworks/scripts/dust_fx.gd")
 const MODEL_PATH := "res://landworks/assets/vehicles/xc90/XC90_V3C_GAME.glb"
+# The XC90 Crash R3 pack (vehicles/xc90/crash, its README there): the same
+# car in three crash states - D1 and D2 frontal offset impacts of growing
+# severity, D3 a severe compound impact - and crash_gameplay.json, the
+# pack's handling figures for each. set_damage_state() shows one.
+const CRASH_DIR := "res://landworks/assets/vehicles/xc90/crash/"
 
 # --- body ---
 const VEHICLE_MASS := 2100.0
@@ -113,6 +118,15 @@ var benchmark_handbrake := 0.0
 var speed_kmh := 0.0
 # What impact damage leaves of the engine (machine_damage.gd), 0.35..1.
 var power_factor := 1.0
+# The crash state's handling (set_damage_state): a speed ceiling, as a
+# governor on the engine, never a clamp on the body; how much of the wheel's
+# lock reaches the road; and a multiplier on rolling drag.
+var damage_state := 0
+var damage_speed_cap_kmh := INF
+var damage_steer := 1.0
+var damage_rolling := 1.0
+var _crash_states: Array = []
+var _body_meshes := {}
 var engine_rpm := IDLE_RPM
 var gear := 1                    # 1..8 forward, -1 reverse
 var drive_direction := 1
@@ -245,7 +259,7 @@ func _merge_model(model: Node3D) -> void:
             frame = (walk as Node3D).transform * frame
             walk = walk.get_parent()
         for surface in range(piece.mesh.get_surface_count()):
-            var material: Material = piece.get_active_material(surface)
+            var material: Material = _finish(piece.get_active_material(surface))
             var by_material: Dictionary = groups[group]
             if not by_material.has(material):
                 by_material[material] = []
@@ -255,15 +269,8 @@ func _merge_model(model: Node3D) -> void:
     body.name = "Body"
     body.mesh = body_mesh
     body_visual.add_child(body)
-    # Brake lights: the LED material gets its own copy that glows on the pedal.
-    for surface in range(body_mesh.get_surface_count()):
-        var material := body_mesh.surface_get_material(surface) as StandardMaterial3D
-        if material != null and material.resource_name == "Tail_LED":
-            brake_light_material = material.duplicate() as StandardMaterial3D
-            brake_light_material.emission_enabled = true
-            brake_light_material.emission = Color(1.0, 0.08, 0.06)
-            brake_light_material.emission_energy_multiplier = 0.0
-            body_mesh.surface_set_material(surface, brake_light_material)
+    _brake_lights(body_mesh)
+    _body_meshes[0] = body_mesh
     for wheel in wheel_data:
         var corner: String = wheel["corner"]
         var pivot := Vector3(wheel["mount"].x, WHEEL_RADIUS, wheel["mount"].z)
@@ -275,6 +282,148 @@ func _merge_model(model: Node3D) -> void:
         caliper.name = "Brake_" + corner
         caliper.mesh = _commit_group(groups["Brake_" + corner], pivot)
         (wheel["root"] as Node3D).add_child(caliper)
+
+# The handover's colours were picked as screen colours and written into the
+# glTF's linear colour slot, so the importer brightened them a second time:
+# Denim Blue came out a pale grey-blue, the charcoal trim mid grey, the
+# amber leather tan. Each material is put back to the colour it was picked
+# as, once, and shared. The paint also loses most of its metal: with no
+# reflection probe a metallic finish reflects only the grey ambient, which
+# is what washed the body out. Real paint is a dielectric under clearcoat.
+var _finished := {}
+func _finish(material: Material) -> Material:
+    if not (material is StandardMaterial3D):
+        return material
+    if _finished.has(material):
+        return _finished[material]
+    var out := (material as StandardMaterial3D).duplicate() as StandardMaterial3D
+    var picked := out.albedo_color
+    out.albedo_color = Color(picked.srgb_to_linear(), picked.a)
+    if "Denim_Blue" in out.resource_name:
+        # Denim Blue 723 is a deep, greyed blue; the handover's "approx" is
+        # far too light for it, and in full sun the body read as pale grey.
+        out.albedo_color = Color(0.15, 0.23, 0.34)
+        out.metallic = 0.05
+        out.roughness = 0.32
+        out.metallic_specular = 0.45
+    elif "Badge_blue" in out.resource_name:
+        out.metallic = 0.08
+        out.roughness = 0.24
+    _finished[material] = out
+    return out
+
+# Brake lights: the LED material gets its own copy that glows on the pedal,
+# shared by every body the car can wear.
+func _brake_lights(body_mesh: ArrayMesh) -> void:
+    for surface in range(body_mesh.get_surface_count()):
+        var material := body_mesh.surface_get_material(surface) as StandardMaterial3D
+        if material == null or material.resource_name != "Tail_LED":
+            continue
+        if brake_light_material == null:
+            brake_light_material = material.duplicate() as StandardMaterial3D
+            brake_light_material.emission_enabled = true
+            brake_light_material.emission = Color(1.0, 0.08, 0.06)
+            brake_light_material.emission_energy_multiplier = 0.0
+        body_mesh.surface_set_material(surface, brake_light_material)
+
+# One crash model's body, merged as the healthy one is. Its wheels and brakes
+# are not used: the car keeps its own, and the bent one is posed instead.
+func _crash_body(path: String) -> ArrayMesh:
+    var packed = load(path) if ResourceLoader.exists(path) else null
+    if not (packed is PackedScene):
+        return null
+    var model := (packed as PackedScene).instantiate() as Node3D
+    var by_material := {}
+    var pending: Array[Node] = [model]
+    while not pending.is_empty():
+        var node: Node = pending.pop_back()
+        if String(node.name).begins_with("Wheel_") or String(node.name).begins_with("Brake_"):
+            continue
+        for child in node.get_children():
+            pending.append(child)
+        if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null:
+            continue
+        var piece := node as MeshInstance3D
+        var frame := Transform3D.IDENTITY
+        var walk: Node = piece
+        while walk != null and walk != model:
+            frame = (walk as Node3D).transform * frame
+            walk = walk.get_parent()
+        for surface in range(piece.mesh.get_surface_count()):
+            var material: Material = _finish(_shared_material(piece.get_active_material(surface)))
+            if not by_material.has(material):
+                by_material[material] = []
+            by_material[material].append([piece.mesh, surface, frame])
+    model.free()
+    var mesh := _commit_group(by_material, Vector3.ZERO)
+    _brake_lights(mesh)
+    return mesh
+
+# A crash model's material that the healthy car also has, by name, is the
+# healthy car's own: one paint, one finish, one set of draw states.
+func _shared_material(material: Material) -> Material:
+    if material == null:
+        return material
+    for known in _finished:
+        if (known as Material).resource_name == material.resource_name:
+            return known
+    return material
+
+func _load_crash_states() -> void:
+    if not _crash_states.is_empty():
+        return
+    var text := FileAccess.get_file_as_string(CRASH_DIR + "crash_gameplay.json")
+    var data = JSON.parse_string(text) if text != "" else null
+    if data is Dictionary and data.get("states") is Array:
+        _crash_states = data["states"]
+
+static func crash_available() -> bool:
+    return ResourceLoader.exists(CRASH_DIR + "XC90_CRASH_D1_R3.glb")
+
+# The crash state the car shows and drives with, 0 (healthy) to 3. The
+# pack's D3 is immobilised outright - no drive, no steering - which would
+# leave a player no way to reach the shed for the service that repairs it;
+# here it keeps a limp-home crawl instead: 12% drive, 10 km/h, a third of
+# the steering.
+func set_damage_state(level: int) -> void:
+    level = clampi(level, 0, 3)
+    if level == damage_state:
+        return
+    _load_crash_states()
+    var state: Dictionary = {}
+    for entry in _crash_states:
+        if int(entry.get("id", -1)) == level:
+            state = entry
+    damage_state = level
+    var body := body_visual.get_node_or_null("Body") as MeshInstance3D
+    if body != null:
+        if not _body_meshes.has(level) and state.has("model"):
+            _body_meshes[level] = _crash_body(CRASH_DIR + str(state["model"]))
+        var mesh = _body_meshes.get(level)
+        if mesh != null:
+            body.mesh = mesh
+    var drive := float(state.get("drive_torque_multiplier", 1.0))
+    var cap = state.get("speed_cap_kmh", null)
+    damage_steer = float(state.get("steering_authority", 1.0))
+    damage_rolling = float(state.get("rolling_resistance_multiplier", 1.0))
+    damage_speed_cap_kmh = INF if cap == null else float(cap)
+    if level == 3:
+        drive = maxf(drive, 0.12)
+        damage_speed_cap_kmh = maxf(damage_speed_cap_kmh, 10.0)
+        damage_steer = maxf(damage_steer, 0.33)
+    damage_drive = drive
+    # The struck right front: knocked back, up and in, toed and cambered.
+    var offset: Array = state.get("right_front_offset_xyz_m", [0, 0, 0])
+    var turn: Array = state.get("right_front_rotation_yz_deg", [0, 0])
+    for wheel in wheel_data:
+        if str(wheel["corner"]) == "FR":
+            (wheel["carrier"] as Node3D).transform = Transform3D(
+                Basis.from_euler(Vector3(0.0, deg_to_rad(float(turn[0])), deg_to_rad(float(turn[1])))),
+                Vector3(float(offset[0]), float(offset[1]), float(offset[2])))
+
+# The crash state's share of the engine's drive (crash_gameplay.json), on
+# top of what the damage itself has taken (power_factor).
+var damage_drive := 1.0
 
 func _commit_group(by_material: Dictionary, pivot: Vector3) -> ArrayMesh:
     var out := ArrayMesh.new()
@@ -296,12 +445,17 @@ func _wheel(corner: String, mount: Vector3) -> void:
     root.name = "Corner_" + corner
     add_child(root)
     root.position = Vector3(mount.x, WHEEL_RADIUS, mount.z)
+    # A bent suspension sits between the steering and the spin (crash
+    # states), so the wheel turns about its own bent axle.
+    var carrier := Node3D.new()
+    carrier.name = "Carrier"
+    root.add_child(carrier)
     var spin := Node3D.new()
     spin.name = "Spin"
-    root.add_child(spin)
+    carrier.add_child(spin)
     wheel_data.append({"corner": corner, "mount": mount, "front": front,
         "left": mount.x < 0.0, "spring": SPRING_FRONT if front else SPRING_REAR,
-        "root": root, "visual": spin, "compression": REST_COMPRESSION,
+        "root": root, "visual": spin, "carrier": carrier, "compression": REST_COMPRESSION,
         "grounded": false, "slide": 0.0, "mark_from": null,
         "surface": "sealed", "mu": MU["sealed"], "rolling": ROLLING["sealed"],
         "bare": 0.0, "surface_at": Vector3.INF})
@@ -319,7 +473,7 @@ func _physics_process(delta: float) -> void:
     # Steering: lock falls away with speed, as speed-sensitive steering and
     # a sensible driver both do; Ackermann on the two fronts.
     var lock := MAX_STEER / (1.0 + pow(absf(velocity_forward) / STEER_FADE_MPS, 2.0))
-    steer_angle = -steer_request * lock
+    steer_angle = -steer_request * lock * damage_steer
     var inner := 0.0
     var outer := 0.0
     if absf(steer_angle) > 0.0005:
@@ -423,7 +577,7 @@ func _physics_process(delta: float) -> void:
             # Never more than stops this corner in one tick: brakes hold,
             # they do not push backwards.
             long_force -= signf(v_long) * minf(brake_force, absf(v_long) * corner_mass / delta)
-        long_force -= float(wheel["rolling"]) * normal_force * clampf(v_long / 0.4, -1.0, 1.0)
+        long_force -= float(wheel["rolling"]) * damage_rolling * normal_force * clampf(v_long / 0.4, -1.0, 1.0)
         # Lateral: slip angle against a load-sensitive cornering stiffness.
         var slip_angle := atan2(v_lat, maxf(absf(v_long), LOW_SPEED_SLIP))
         var load_factor := clampf(normal_force / nominal, 0.0, 1.8)
@@ -552,7 +706,10 @@ func _torque_at(rpm: float) -> float:
         t = minf(PEAK_TORQUE_NM, PEAK_POWER_W / (rpm * TAU / 60.0))
     if rpm > 5600.0:
         t *= clampf(1.0 - (rpm - 5600.0) / 900.0, 0.0, 1.0)
-    return t * power_factor
+    if damage_speed_cap_kmh < INF:
+        # Governed: torque fades over the last 4 km/h to the ceiling.
+        t *= clampf((damage_speed_cap_kmh - absf(speed_kmh)) / 4.0, 0.0, 1.0)
+    return t * power_factor * damage_drive
 
 func _drivetrain(delta: float, mps: float) -> float:
     var ratio: float = (REVERSE_RATIO if gear < 0 else float(GEARS[gear - 1])) * FINAL_DRIVE

@@ -124,6 +124,20 @@ func _commit(peak: float) -> void:
 			stage += 1
 	knocked.emit(amount, _event_at)
 
+# Struck by another vehicle. `delta_v` is the change of speed the blow
+# gives THIS vehicle (the world works it out from the closing speed and both
+# masses), and steel on steel from STRIKE_FROM_MPS up does harm - lower than
+# the jolt threshold, which has to let a vehicle bounce over its own ground.
+# It joins any jolt of the same moment as one knock, never two.
+const STRIKE_FROM_MPS := 0.6
+func struck(delta_v: float, at: Vector3) -> void:
+	if delta_v <= STRIKE_FROM_MPS:
+		return
+	if _event_peak == 0.0:
+		_event_at = at
+	_event_peak = maxf(_event_peak, threshold_mps + (delta_v - STRIKE_FROM_MPS))
+	_quiet_ticks = 0
+
 # A knock straight from a test or a scripted event, through the same books.
 func take(amount: float) -> void:
 	_commit(threshold_mps + amount / maxf(percent_per_mps, 0.001))
@@ -141,13 +155,14 @@ func _show(_delta: float) -> void:
 	var frame: Node3D = smoke_frame if smoke_frame != null and is_instance_valid(smoke_frame) else body
 	_smoke.global_position = frame.global_transform * engine_local
 	var level := clampf((damage - SMOKE_FROM) / (100.0 - SMOKE_FROM), 0.0, 1.0)
-	_smoke.amount_ratio = 0.15 + 0.85 * level
+	_smoke.amount_ratio = 0.15 + 0.6 * level
 	_smoke.emitting = level > 0.0
 	# Pale grey wisps to thick black.
-	var shade := lerpf(0.78, 0.10, level)
-	_smoke.process.color = Color(shade, shade, shade * 1.02, 1.0)
-	_smoke.process.scale_min = lerpf(0.35, 0.9, level)
-	_smoke.process.scale_max = lerpf(0.7, 1.9, level)
+	# Thin enough to see the machine through, even at its worst.
+	var shade := lerpf(0.78, 0.22, level)
+	_smoke.process.color = Color(shade, shade, shade * 1.02, lerpf(0.45, 0.6, level))
+	_smoke.process.scale_min = lerpf(0.35, 0.6, level)
+	_smoke.process.scale_max = lerpf(0.7, 1.25, level)
 
 func smoking() -> bool:
 	return _smoke != null and _smoke.emitting

@@ -128,6 +128,57 @@ storm pond 0.35 m, yard dry, ford crosses. Its storm runs the weather by
 `step()` only, never `apply()`, so `river_stage` stays −INF there. The gate
 tests the creek's own storm, not the river's backwater.
 
+## Update 2026-12-17 (12) — XC90 and KX080 crash models, vehicle-on-vehicle damage, car paint
+
+**Car paint.** The XC90 handover's colours were picked as screen colours
+but written into glTF's linear slot, so the importer brightened them twice.
+- `car._finish` restores each material once, as it loads.
+- The paint was also re-set to a deeper Denim Blue with little metal; in
+  full sun it had read pale grey.
+
+**XC90 Crash R3** (`assets/vehicles/xc90/crash/`, with its README).
+- D1–D3 follow the car's damage stage (25/55/85%). The crash model's body
+  is merged as the healthy one is, with shared materials. The car keeps its
+  own wheels; a `Carrier` node between steer and spin poses the bent right
+  front.
+- `crash_gameplay.json` drives the handling: drive torque, speed cap (as a
+  governor), steering authority and rolling resistance.
+- The pack's D3 is fully immobilised. That would strand a player who can
+  only repair by driving into a shed, so D3 keeps a limp-home crawl: 12%
+  drive, 10 km/h, a third of the steering.
+
+**KX080-3 Impact Damage** (`assets/engineered/damage/kx080_3_damage_0N.glb`).
+- `excavator_damage_art.gd` swaps same-named meshes on every part the rig
+  still draws from the model. Parts the rig rebuilt (engine cover,
+  counterweight crease, valve cover, exhaust) and its own track belts and
+  rams are left alone.
+- The variants' `.import` files are committed with
+  `embedded_image_handling=0`. Otherwise each variant extracts the model's
+  442 textures again. Surfaces keep the part's own material, matched by
+  name ("<paint> | impact N baked" maps to "<paint>"), so the pack's baked
+  scrape images are not used; the dents are.
+- Each variant loads when first needed (~30 ms headless). Background loading
+  is not used: off-thread mesh creation broke the headless renderer.
+- Travel is capped by state: D2 60%, D3 25%.
+
+**Driven into, not just crashing.** `sandbox_world._vehicle_contacts`
+watches contacts between the vehicles' bodies (contact monitoring is on for
+car, tractor and every excavator body).
+- On a new touch, each side is scored by the change in speed a dead blow at
+  the closing speed would give it: the closing speed × the other's share of
+  the two masses, from 0.6 m/s (`machine_damage.struck`).
+- The excavator is the hammer: its boom, arm, bucket and blade never take
+  damage from hitting a vehicle. Its house and tracks only do when the other
+  vehicle was moving faster than they were.
+
+**Smoke** is lighter and translucent at its worst.
+
+**Test.** `damage_smoke` now also checks:
+- a parked tractor rammed by the car at 3 m/s: tractor 24.6%, car 3.6%;
+- the car dropped on the bucket: car 41%, excavator 0%;
+- the car going through D1–D3 and back;
+- the KX080 at D3 (89 parts dented) and back.
+
 ## Update 2026-12-17 (11) — car sound, impact damage, shed service
 
 **Car sound.** `assets/audio/car/make_car_sounds.py` (stdlib only) writes

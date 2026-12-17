@@ -87,6 +87,18 @@ var site_menu_jobs := false
 const CAR = preload("res://landworks/scripts/car.gd")
 const DAMAGE = preload("res://landworks/scripts/machine_damage.gd")
 const TRACTOR_DAMAGE_ART = preload("res://landworks/scripts/tractor_damage_art.gd")
+const EXCAVATOR_DAMAGE_ART = preload("res://landworks/scripts/excavator_damage_art.gd")
+# The KX080 pack's suggested handling by state: D2 slower travel, D3 no
+# normal travel (kept to a crawl, so it can still be got to a shed).
+const EXCAVATOR_STATE_TRAVEL := [1.0, 1.0, 0.6, 0.25]
+var excavator_damage_art: Node
+# Vehicle against vehicle: every body of each main vehicle, by damage index,
+# and each vehicle's whole mass; the pairs touching last tick; every body's
+# velocity last tick (the speed it struck at, before the blow changed it).
+var _vehicle_of := {}
+var _vehicle_mass: Array = [0.0, 0.0, 0.0]
+var _touching := {}
+var _velocity_before := {}
 # Impact damage on each main vehicle (machine_damage.gd), by active_machine
 # index: 0 tractor, 1 excavator, 2 car. Serviced in any shed bay.
 var damages: Array = []
@@ -1847,6 +1859,26 @@ func _build_damage() -> void:
         damages.append(car_damage)
     for d in damages:
         d.knocked.connect(_on_knocked.bind(d))
+    var bodies_by_vehicle: Array = [[tractor], [], [car] if car != null else []]
+    var pending: Array[Node] = [digger]
+    while not pending.is_empty():
+        var node: Node = pending.pop_back()
+        pending.append_array(node.get_children())
+        if node is RigidBody3D:
+            bodies_by_vehicle[1].append(node)
+    for k in damages.size():
+        for body in bodies_by_vehicle[k]:
+            var rb := body as RigidBody3D
+            rb.contact_monitor = true
+            rb.max_contacts_reported = maxi(rb.max_contacts_reported, 6)
+            _vehicle_of[rb] = k
+            _vehicle_mass[k] += rb.mass
+    if EXCAVATOR_DAMAGE_ART.available():
+        excavator_damage_art = EXCAVATOR_DAMAGE_ART.new()
+        excavator_damage_art.name = "ExcavatorDamageArt"
+        excavator_damage_art.excavator = digger
+        excavator_damage_art.rig = rig_visuals
+        add_child(excavator_damage_art)
     if TRACTOR_DAMAGE_ART.available():
         tractor_damage_art = TRACTOR_DAMAGE_ART.new()
         tractor_damage_art.name = "TractorDamageArt"
@@ -1864,6 +1896,7 @@ func _on_knocked(amount: float, at: Vector3, d: Node) -> void:
 func _update_damage(delta: float) -> void:
     if damages.is_empty():
         return
+    _vehicle_contacts()
     var bodies: Array = [tractor, digger.undercarriage, car]
     for k in damages.size():
         var d = damages[k]
@@ -1876,9 +1909,13 @@ func _update_damage(delta: float) -> void:
             if mower != null and bool(mower.get("pto_on")) and not bool(tractor.pto_available):
                 hook_status = mower.toggle_pto()
         elif k == 1:
-            digger.power_factor = d.power_factor()
+            digger.power_factor = minf(d.power_factor(), EXCAVATOR_STATE_TRAVEL[int(d.stage)])
+            if excavator_damage_art != null:
+                excavator_damage_art.set_state(int(d.stage))
         else:
             car.power_factor = d.power_factor()
+            if car.has_method("set_damage_state"):
+                car.set_damage_state(int(d.stage))
         var bay := _bay_at(body.global_position)
         if bay != "" and body.linear_velocity.length() < 0.5 and d.damage > 0.0:
             if d.service_progress == 0.0:
@@ -1893,6 +1930,54 @@ func _update_damage(delta: float) -> void:
                 hook_status = service_message
         else:
             d.service_progress = 0.0
+
+# A new touch between two vehicles damages them by the change of speed a
+# dead (plastic) blow at their closing speed would give each: the closing
+# speed times the other's share of the two masses. So the excavator's bucket
+# coming down on the car at 3 m/s gives the car ~2.4 m/s, and a parked
+# vehicle that is driven into is damaged as well as the one that hit it.
+# The excavator is the hammer here, not the nail: its boom, arm, bucket and
+# blade are built to hit things and take nothing from it, and its house and
+# tracks only when something is driven into them faster than they moved.
+func _vehicle_contacts() -> void:
+    var now := {}
+    for body in _vehicle_of:
+        var rb := body as RigidBody3D
+        if not is_instance_valid(rb):
+            continue
+        var mine: int = _vehicle_of[rb]
+        for other in rb.get_colliding_bodies():
+            if not _vehicle_of.has(other) or int(_vehicle_of[other]) == mine:
+                continue
+            var key := [rb.get_instance_id(), other.get_instance_id()]
+            key.sort()
+            if now.has(key):
+                continue
+            now[key] = true
+            if _touching.has(key):
+                continue
+            var theirs: int = _vehicle_of[other]
+            var v_mine: Vector3 = _velocity_before.get(rb, rb.linear_velocity)
+            var v_theirs: Vector3 = _velocity_before.get(other, (other as RigidBody3D).linear_velocity)
+            var closing := (v_mine - v_theirs).length()
+            var m_mine: float = _vehicle_mass[mine]
+            var m_theirs: float = _vehicle_mass[theirs]
+            var at: Vector3 = (rb.global_position + (other as Node3D).global_position) * 0.5
+            if _hurts(rb, v_mine, v_theirs):
+                damages[mine].struck(closing * m_theirs / maxf(m_mine + m_theirs, 1.0), at)
+            if _hurts(other, v_theirs, v_mine):
+                damages[theirs].struck(closing * m_mine / maxf(m_mine + m_theirs, 1.0), at)
+    _touching = now
+    for body in _vehicle_of:
+        if is_instance_valid(body):
+            _velocity_before[body] = (body as RigidBody3D).linear_velocity
+
+func _hurts(body: Node, v_self: Vector3, v_other: Vector3) -> bool:
+    if int(_vehicle_of[body]) != 1:
+        return true
+    if body != digger.undercarriage and body != digger.upper:
+        return false
+    return v_other.length() > v_self.length()
 
 # The shed whose bays a point is in, by label, or "".
 func _bay_at(at: Vector3) -> String:

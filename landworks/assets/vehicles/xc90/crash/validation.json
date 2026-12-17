@@ -1,0 +1,59 @@
+[
+  {
+    "state": 1,
+    "file": "XC90_CRASH_D1_R3.glb",
+    "triangles": 35931,
+    "r2_triangles": 34977,
+    "bytes": 974176,
+    "shattered_panes": [
+      "Front_R"
+    ],
+    "laminated_windscreen": "retained, fractured",
+    "airbags": [
+      "driver",
+      "passenger"
+    ]
+  },
+  {
+    "state": 2,
+    "file": "XC90_CRASH_D2_R3.glb",
+    "triangles": 35883,
+    "r2_triangles": 34027,
+    "bytes": 1010804,
+    "shattered_panes": [
+      "Front_L",
+      "Front_R",
+      "RearDoor_R"
+    ],
+    "laminated_windscreen": "retained, fractured",
+    "airbags": [
+      "driver",
+      "passenger",
+      "right curtain"
+    ]
+  },
+  {
+    "state": 3,
+    "file": "XC90_CRASH_D3_R3.glb",
+    "triangles": 37233,
+    "r2_triangles": 34867,
+    "bytes": 1112768,
+    "shattered_panes": [
+      "Front_L",
+      "Front_R",
+      "RearDoor_L",
+      "Quarter_L",
+      "RearDoor_R",
+      "Quarter_R",
+      "Tailgate",
+      "PanoramicRoof"
+    ],
+    "laminated_windscreen": "retained, fractured",
+    "airbags": [
+      "driver",
+      "passenger",
+      "right curtain",
+      "left curtain"
+    ]
+  }
+]
