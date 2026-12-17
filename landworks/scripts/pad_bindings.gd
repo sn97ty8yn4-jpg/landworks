@@ -81,7 +81,7 @@ const ACTIONS := [
 	{"id": "swap_machine", "label": "Change machine", "kind": BIND_BUTTON},
 	{"id": "reset_machines", "label": "Reset the machines to their start", "kind": BIND_BUTTON},
 	{"id": "dump_spoil", "label": "Empty the bucket (menu: back)", "kind": BIND_BUTTON},
-	{"id": "auger_run", "label": "Auger on / off", "kind": BIND_BUTTON},
+	{"id": "auger_run", "label": "Auger on / off, mower blades (tractor), handbrake (car)", "kind": BIND_BUTTON},
 	{"id": "view", "label": "Cab or follow view", "kind": BIND_BUTTON},
 	{"id": "look_reset", "label": "Centre the cab view", "kind": BIND_BUTTON},
 	{"id": "site_menu", "label": "Site menu: jobs, weather, blocks, save, help", "kind": BIND_BUTTON},

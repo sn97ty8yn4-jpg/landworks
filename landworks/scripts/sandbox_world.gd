@@ -84,6 +84,11 @@ var tractor_seat := false
 const TRACTOR_EYE_LOCAL := Vector3(0.0, 1.50 - 0.5083, 0.66)
 # The site menu's job list is up instead of the menu itself.
 var site_menu_jobs := false
+const CAR = preload("res://landworks/scripts/car.gd")
+# Where the XC90 is parked: on the access track south of the yard, nose
+# south, with the track's length in front of it.
+const CAR_PARK := Vector3(2.0, 0.0, 24.0)
+var car: RigidBody3D
 # The three-point linkage's lower-link ball ends, at lift zero, in the
 # tractor's frame: just behind and below the drawbar, between the rear tyres.
 const THREE_POINT_LOCAL := Vector3(0, -0.40, 1.12)
@@ -346,6 +351,7 @@ func _ready() -> void:
     _build_painted_world()
     _build_machines()
     _build_earthworks()
+    _build_car()
     _build_rear_blade()
     _build_loose_objects()
     _build_block_bay()
@@ -512,6 +518,17 @@ func _build_machines() -> void:
     tractor.pad_bindings = pad
     print(rig_visuals.report())
 
+# The Volvo XC90 (car.gd). Built once the ground exists, so it is parked on
+# it and its tyres can read it.
+func _build_car() -> void:
+    car = CAR.new()
+    car.name = "XC90"
+    car.earth = earth
+    car.pad_bindings = pad
+    var ground_y: float = earth.surface_height(CAR_PARK) if earth.has_position(CAR_PARK) else 0.0
+    car.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(CAR_PARK.x, ground_y + 0.05, CAR_PARK.z))
+    add_child(car)
+
 func _build_earthworks() -> void:
     earth = EARTH.new()
     earth.material_mechanics = true
@@ -654,6 +671,8 @@ func _far_sleep() -> void:
         machines.append(digger.undercarriage.global_position)
     if is_instance_valid(tractor):
         machines.append(tractor.global_position)
+    if is_instance_valid(car):
+        machines.append(car.global_position)
     var count := 0
     for item in props:
         if not is_instance_valid(item) or item == digger.attached_load:
@@ -1164,6 +1183,8 @@ func _build_water() -> void:
     earth.water = water
     water.add_body(digger.undercarriage, 0.55, 1.6)
     water.add_body(tractor, 0.20, 1.0)
+    if car != null:
+        water.add_body(car, 0.25, 1.2)
     water.add_body(trailer, 0.35, 1.0)
     if rear_blade != null:
         water.add_body(rear_blade, 0.15, 0.8)
@@ -1196,6 +1217,8 @@ func _build_animals() -> void:
     animals.water = water
     animals.countryside = countryside
     animals.watch = [digger.undercarriage, tractor, trailer]
+    if car != null:
+        animals.watch.append(car)
     if tipper != null:
         animals.watch.append(tipper)
     animals.weather = weather
@@ -1894,11 +1917,12 @@ func _build_ui() -> void:
     instructions.text = "LANDWORKS  •  CONTROLS"
     instructions.text += "\nTab - change machine     Z/C - orbit camera"
     instructions.text += "\nTractor: W/S travel, A/D steer"
+    instructions.text += "\nXC90: W go, S brake (hold at a stop for reverse), A/D steer, Space handbrake"
     instructions.text += "\nExcavator, ISO pattern (F6 swaps to SAE):"
     instructions.text += "\n   W/X arm      8/2 or I/K boom      keypad/row 4/6 or P/; bucket"
     instructions.text += "\n   A/D slew      keypad 7/9 boom offset      S stop tracks"
     instructions.text += "\n   arrows: left/right track (Shift reverses), up/down blade"
-    instructions.text += "\n   O/L arm works in either pattern; Tab returns to the tractor"
+    instructions.text += "\n   O/L arm works in either pattern; Tab goes on to the car"
     instructions.text += "\nG - arm the lifting chain near a load; press G again to drop it"
     instructions.text += "\nJ — put out another site block      U — clear the block bay"
     instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
@@ -1934,7 +1958,7 @@ func _build_ui() -> void:
             ["Tractor steering", "steer"],
             ["Strap and hitch", "couple"],
             ["Empty the bucket", "dump_spoil"],
-            ["Auger on / off", "auger_run"],
+            ["Auger / mower blades / car handbrake", "auger_run"],
             ["Cab or follow view", "view"],
             ["Centre the cab view", "look_reset"],
             ["Site menu (jobs, weather, blocks, save)", "site_menu"],
@@ -1964,16 +1988,18 @@ func _select_machine(which: int) -> void:
     # Switch to the left-front quarter when operating the excavator: it
     # shows its boom silhouette, side cab glazing and seated driver,
     # instead of an almost opaque rear counterweight.
-    orbit_yaw = 0.72 if which == 0 else -0.94
+    orbit_yaw = 0.72 if which == 0 else (0.30 if which == 2 else -0.94)
     # Snap the followed heading to the machine being taken over, so switching
     # machines does not swing the camera round from wherever the other one was.
-    var taken: Node3D = tractor if which == 0 else digger.upper
+    var taken: Node3D = tractor if which == 0 else (car if which == 2 else digger.upper)
     var facing := Vector2(taken.global_transform.basis.z.x,
         taken.global_transform.basis.z.z)
     if facing.length() > 0.05:
         camera_heading = atan2(facing.x, facing.y)
     tractor.controlled = which == 0 and not smoke
     digger.operated = which == 1 and not smoke
+    if car != null:
+        car.controlled = which == 2 and not smoke
     camera_zoom = 1.0
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2907,7 +2933,8 @@ func _process(delta: float) -> void:
         # asked only for the key.
         var toggle := Input.is_key_pressed(KEY_TAB) or pad.pressed("swap_machine")
         if toggle and not toggle_down:
-            _select_machine(1 - active_machine)
+            # Tractor, excavator, car, and round again.
+            _select_machine((active_machine + 1) % (3 if car != null else 2))
         toggle_down = toggle
         # M swaps the bucket and the auger on the excavator.
         var swap := Input.is_key_pressed(KEY_M) or auger_swap_request
@@ -3006,11 +3033,13 @@ func _process(delta: float) -> void:
             if clear_said != "":
                 hook_status = clear_said
         block_clear_down = clear_pressed
-        if active_machine == 0:
+        if active_machine != 1:
             orbit_yaw -= CI.axis(joy, JOY_AXIS_RIGHT_X) * delta * 1.4
         orbit_yaw += (float(Input.is_key_pressed(KEY_C)) -
             float(Input.is_key_pressed(KEY_Z))) * delta * 1.2
     var target: Node3D = tractor if active_machine == 0 else digger.undercarriage
+    if active_machine == 2:
+        target = car
     # Follow the machine's own heading, smoothed, and ignore it while the body
     # is pitched far enough that its flattened forward is unreliable.
     # The view follows the BOOM's axis on the excavator, which is the house's
@@ -3018,6 +3047,8 @@ func _process(delta: float) -> void:
     # looking at, while the tracks may be pointing anywhere. The camera still
     # sits over the undercarriage, so the machine does not swing about frame.
     var facing_body: Node3D = tractor if active_machine == 0 else digger.upper
+    if active_machine == 2:
+        facing_body = car
     var flat := Vector2(facing_body.global_transform.basis.z.x,
         facing_body.global_transform.basis.z.z)
     if flat.length() > 0.05:
@@ -3025,6 +3056,8 @@ func _process(delta: float) -> void:
             clampf(delta * 3.0, 0.0, 1.0))
     var offset: Vector3 = (Vector3(0,0.65,-0.20) if active_machine == 0
         else Vector3(0,1.30,-1.45))
+    if active_machine == 2:
+        offset = Vector3(0, 1.05, -0.60)
     if inspection_view and active_machine == 1:
         offset.z -= 0.75
     # The look-at point rides in the machine's frame, so it stays ahead of the
@@ -3038,6 +3071,9 @@ func _process(delta: float) -> void:
     inspection_down = inspect_pressed
     var dist := (4.9 if active_machine == 0 else 7.9)*camera_zoom
     var height := (1.65 if active_machine == 0 else 2.6)*camera_zoom
+    if active_machine == 2:
+        dist = 7.2 * camera_zoom
+        height = 2.1 * camera_zoom
     if inspection_view:
         height = 0.65*camera_zoom
         camera.fov = 46.0
@@ -3074,7 +3110,13 @@ func _process(delta: float) -> void:
     _update_fill_gauges()
     var speed: float = tractor.linear_velocity.length() * 3.6
     var ground_label: String = str(_current_surface(target.global_position.x)["name"])
-    if active_machine == 0:
+    if active_machine == 2:
+        status.text = "VOLVO XC90  •  ROAD CAR\n"
+        status.text += "Speed %.0f km/h   |   %s %.0f rpm   |   %s\n" % [
+            absf(car.speed_kmh), ("R" if car.gear < 0 else "D%d" % car.gear),
+            car.engine_rpm, car.surface_name]
+        status.text += "W go  |  S brake / reverse  |  Space handbrake  |  Tab switch  |  F1 controls"
+    elif active_machine == 0:
         status.text = "KUBOTA B7100 HST  •  FARM WORKS\n"
         status.text += "Speed %.1f km/h   |   HST %.1f kW   |   %s\n" % [
             speed, tractor.last_hst_power_kw,ground_label]
@@ -3206,7 +3248,7 @@ func _towed() -> Node:
 
 func _resettable_bodies() -> Array[RigidBody3D]:
     var bodies: Array[RigidBody3D] = []
-    for body in [tractor, trailer, trailer.tray, trailer.tailgate, rear_blade,
+    for body in [tractor, car, trailer, trailer.tray, trailer.tailgate, rear_blade,
             tipper, tipper.tray if tipper != null else null,
             digger.undercarriage,
             digger.upper, digger.king_post, digger.boom, digger.stick,
@@ -3268,6 +3310,8 @@ func reset_machines() -> String:
         body.linear_velocity = Vector3.ZERO
         body.angular_velocity = Vector3.ZERO
         body.force_update_transform()
+    if car != null:
+        car.reset_state()
     digger.target_angles = start_targets.duplicate()
     digger.forget_motion_history()
     digger.slew_target_rad = 0.0

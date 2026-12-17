@@ -52,6 +52,7 @@ $cases = [ordered]@{
     boom_plant_smoke = 'BOOM_PLANT PASS'
     full_bucket_smoke = 'FULL_BUCKET PASS'
     mowing_smoke = 'MOWING_PASS'
+    car_smoke = 'CAR PASS'
 }
 # Most checks are well inside a minute. Two drive several seconds of real
 # physics over and over and legitimately need longer, so they are named here
