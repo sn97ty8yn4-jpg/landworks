@@ -1,0 +1,84 @@
+{
+  "model": "2018 Volvo XC90 SPA T8 Inscription, V3C adaptive GAME mesh",
+  "units": "metres",
+  "axes": "glTF +X vehicle right, +Y up, -Z vehicle front; ground at Y=0",
+  "wheelbase_m": 2.984,
+  "body_length_target_m": 4.95,
+  "body_width_target_m": 1.923,
+  "height_target_m": 1.776,
+  "wheel_radius_m": 0.378,
+  "paint": "Denim Blue Metallic 723 approximate display colour",
+  "interior": "Amber leather / charcoal with walnut, right-hand drive",
+  "component_pivots": {
+    "Mirror_L": [
+      -0.89,
+      1.14,
+      -0.83
+    ],
+    "Mirror_R": [
+      0.89,
+      1.14,
+      -0.83
+    ],
+    "Steering_wheel": [
+      0.43,
+      1.09,
+      -0.48
+    ],
+    "Wheel_FL": [
+      -0.833,
+      0.378,
+      -1.54
+    ],
+    "Brake_FL": [
+      -0.833,
+      0.378,
+      -1.54
+    ],
+    "Wheel_FR": [
+      0.833,
+      0.378,
+      -1.54
+    ],
+    "Brake_FR": [
+      0.833,
+      0.378,
+      -1.54
+    ],
+    "Wheel_RL": [
+      -0.833,
+      0.378,
+      1.444
+    ],
+    "Brake_RL": [
+      -0.833,
+      0.378,
+      1.444
+    ],
+    "Wheel_RR": [
+      0.833,
+      0.378,
+      1.444
+    ],
+    "Brake_RR": [
+      0.833,
+      0.378,
+      1.444
+    ]
+  },
+  "triangles": 69633,
+  "vertices": 45991,
+  "mesh_count": 164,
+  "bounds": [
+    [
+      -1.115,
+      0.00033909479867344494,
+      -2.5315496066694316
+    ],
+    [
+      1.115,
+      1.7759999998765,
+      2.538
+    ]
+  ]
+}

@@ -8,6 +8,22 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-17 (10) — Volvo XC90, a third drivable vehicle
+
+- `landworks/scripts/car.gd`: a rigid body on four ray-cast tyres, the same pattern as `tractor.gd`. It has a 184 kW / 350 Nm torque curve, a torque converter, an 8-speed auto, a 180 km/h governor, slip-angle tyres sharing one friction ellipse, ABS, a Space handbrake that locks the rears, bump/rebound damping, anti-roll bars and a bump stop. Continuous CD is on.
+- Grip comes from the earthworks soil under each tyre (`_surface_kind`, `_grass_cover`, `track_grip_factor`). Any non-soil static ground counts as "sealed" (mu 0.97).
+- Skid marks are a MultiMesh strip, capped at 1400, fading over 45 s. Dust comes off the rear tyres on bare ground. Ruts on bare topsoil/clay go through `earth.deform_track_sweep`.
+- `sandbox_world.gd`: Tab now cycles tractor → excavator → car (`active_machine == 2`). The car also has its own camera, HUD, F8 reset, `animals.watch`, water and far-sleep entries. It is parked at `CAR_PARK` on the access track.
+- Model: `landworks/assets/vehicles/xc90/XC90_V3C_GAME.glb` (69.6k tris) from the user's handover zip. It is merged at load into one mesh per material, plus wheels and brakes. **There is no licence or attribution file in the zip.** Its README says the mesh was generated procedurally with no external mesh. The car is silent: it has no audio hooked up yet.
+- Test: `car_smoke` (registered). Results: 0–100 km/h in 7.69 s, 100–0 km/h in 42.4 m, a 0.96 g turn with 3.2° roll that stays upright, and a 0.67 s jump that lands upright. Also passing: reset, machine_controls, countryside, cattle, livestock, rigged_model, machine_visual.
+- Seen in the running game (windowed probe):
+  - The model reads correctly, wheels and brake lights included.
+  - A handbrake turn lays continuous marks and raises dust on the yard dirt.
+  - A 0.75 m kicker at 50 km/h gives 0.55 s in the air, and it lands upright.
+  - It stops against paddock fences. Hitting a site block at speed can roll it onto its side; F8 resets it.
+- Skid-mark strips are pulled 0.10 m towards the eye in view space. The drawn ground sits above the collision ground between grid points, so strips laid on the contact were disappearing in patches.
+- `frame_profile` (windowed): 10.2 fps with the car, 10.3 without it. The car adds about 67 draw calls and 70k triangles. The low absolute figure is because two other Godot processes were running at the same time.
+
 ## Update 2026-12-17 (9) — grass decals on bare ground, landscape test, dig note
 
 - **Grass decals.** The pack's `sparse_kikuyu` (a creeping runner) and
