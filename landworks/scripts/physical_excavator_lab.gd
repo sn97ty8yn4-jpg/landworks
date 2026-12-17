@@ -32,6 +32,9 @@ var stick_length := STICK_LENGTH
 var bucket_tip := BUCKET_TIP
 var bucket_length := BUCKET_LENGTH
 var bucket_width := BUCKET_WIDTH
+# Where the bucket pin is in the bucket body's frame: the origin, unless a
+# quick hitch carries the tool further out (sandbox_excavator).
+var bucket_hinge_local := Vector3.ZERO
 
 var undercarriage: RigidBody3D
 var boom: RigidBody3D

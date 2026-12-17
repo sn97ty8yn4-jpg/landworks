@@ -33,6 +33,8 @@ const WATER = preload("res://landworks/scripts/water.gd")
 const MODELS = preload("res://landworks/scripts/model_library.gd")
 const WORK_DIR := "res://landworks/assets/working/"
 const AUGER = preload("res://landworks/scripts/auger_tool.gd")
+const GRAB = preload("res://landworks/scripts/grab_tool.gd")
+const QUICK_HITCH = preload("res://landworks/scripts/quick_hitch.gd")
 var auger: Node3D
 var auger_key_down := false
 # The auger's motor: one button turns it on, the same button off. It used to
@@ -61,6 +63,21 @@ var site_menu_label: Label
 var site_menu_at := 0
 var pad_inspect_request := false
 var auger_swap_request := false
+# The rotating grab (grab_tool.gd), third of the arm's tools.
+var grab: Node3D
+# The quick hitch on the dipper, there for every tool.
+var quick_hitch: Node3D
+# What the grab is squeezing at the moment, and where its head was when it
+# took hold of a standing piece of the old shed.
+var _grab_hold := {}
+# Squeezed in the grab, a car or tractor takes this much damage a second at
+# the full clamp.
+const GRAB_CRUSH_PCT_S := 6.0
+# A standing piece gripped and pulled takes this much break impulse a second
+# (N*s) once the head has been drawn GRAB_PULL_M from where it took hold: the
+# clamp's 30 kN, through the tines' friction.
+const GRAB_PULL_NS := 30000.0
+const GRAB_PULL_M := 0.04
 var _pad_was := {}
 const WEATHER = preload("res://landworks/scripts/weather.gd")
 const ANIMALS = preload("res://landworks/scripts/animals.gd")
@@ -414,6 +431,8 @@ func _ready() -> void:
     _build_countryside()
     _build_water()
     _build_damage()
+    quick_hitch = QUICK_HITCH.new()
+    quick_hitch.fit(digger)
     if AUGER.available():
         auger = AUGER.new()
         auger.name = "Auger"
@@ -421,6 +440,13 @@ func _ready() -> void:
         auger.earth = earth
         add_child(auger)
         _build_auger_stand()
+    if GRAB.available():
+        grab = GRAB.new()
+        grab.name = "Grab"
+        grab.digger = digger
+        grab.earth = earth
+        grab.hitch = quick_hitch
+        add_child(grab)
     _build_animals()
     _build_demolition()
     _build_mowing()
@@ -1753,6 +1779,20 @@ func _update_pack_voices(delta: float) -> void:
         if _snd.has("auger_on") and bool(_snd["auger_on"]) != bool(auger.mounted):
             dv.fire("quick_hitch_lock", 0.9)
         _snd["auger_on"] = bool(auger.mounted)
+    # The grab: its jaws on the bucket circuit's whine (the lever's own
+    # layers, above), the rotator's motor on the aux circuit, the relief valve
+    # blowing off while the clamp is held hard, and steel meeting what it
+    # bites on.
+    if grab != null:
+        if grab.mounted:
+            dv.set_layer("hydraulic_aux_auger_loop", clampf(float(grab.rotate_rate) / float(grab.ROTATE_RADS), 0.0, 1.0))
+            if float(grab.squeeze) > 0.85 and absf(float(digger.grab_cmd)) > 0.1:
+                dv.set_layer("hydraulic_relief_loop", 1.0)
+            if grab.bit:
+                dv.fire("bucket_rock_hit", 0.7, grab.throat())
+        if _snd.has("grab_on") and bool(_snd["grab_on"]) != bool(grab.mounted):
+            dv.fire("quick_hitch_lock", 0.9)
+        _snd["grab_on"] = bool(grab.mounted)
     dv.step(delta)
 
     # --- tractor ---
@@ -2126,6 +2166,95 @@ func _shed_blow(rb: RigidBody3D, mine: int, piece: Node, v_mine: Vector3, at: Ve
     else:
         demolition.free_piece(piece)
 
+# --- the excavator's tools ---
+
+func tool_name() -> String:
+    if grab != null and grab.mounted:
+        return "grab"
+    if auger != null and auger.mounted:
+        return "auger"
+    return "bucket"
+
+func _next_tool() -> String:
+    var order: Array[String] = ["bucket"]
+    if auger != null:
+        order.append("auger")
+    if grab != null:
+        order.append("grab")
+    return order[(order.find(tool_name()) + 1) % order.size()]
+
+# M: bucket, auger, grab, and round again. Returns what to tell the player.
+func cycle_tool() -> String:
+    var next := _next_tool()
+    # The hitch's latch runs back to let the tool go and out to lock the next.
+    if quick_hitch != null:
+        quick_hitch.cycle_latch()
+    if auger != null and auger.mounted:
+        auger.mount(false)
+        auger_running = false
+    if grab != null and grab.mounted:
+        _unregister_grab()
+        grab.mount(false)
+        # The bucket picks its soil handling up again from where it is.
+        previous_bucket_lip_valid = false
+        digger.target_angles["bucket"] = digger._joint_angle("bucket")
+    match next:
+        "auger":
+            auger.mount(true)
+            return "Auger on - %s or Space starts and stops it" % pad.human_for("auger_run")
+        "grab":
+            if digger.strap != null:
+                digger.strap.release()
+            grab.mount(true)
+            _register_grab()
+            return "Grab on, folded - dump to bring it down; bucket lever tilts it; hold Shift or %s for the jaws (curl closes); %s / %s or [ ] turn it" % [
+                pad.human_for("auger_run"), pad.human_for("offset_left"), pad.human_for("offset_right")]
+    return "Bucket back on"
+
+# The grab's bodies count as the excavator's in the damage contacts, like the
+# bucket: what they hit is struck, and they are never hurt themselves.
+func _register_grab() -> void:
+    for body in grab.bodies():
+        _vehicle_of[body] = 1
+
+func _unregister_grab() -> void:
+    for body in grab.bodies():
+        _vehicle_of.erase(body)
+        _velocity_before.erase(body)
+
+func _update_grab(delta: float) -> void:
+    grab.step(delta, digger.grab_cmd, digger.grab_rotate_cmd)
+    if grab.bit and not smoke:
+        var pad_id: int = PAD.pad_id()
+        if pad_id >= 0:
+            Input.start_joy_vibration(pad_id, 0.35, 0.7, 0.18)
+    if grab.squeeze <= 0.3:
+        _grab_hold.clear()
+        return
+    # A car or tractor in the jaws is crushed, as hard as it is squeezed.
+    var crushed := {}
+    for body in grab.touching():
+        if _vehicle_of.has(body) and int(_vehicle_of[body]) != 1:
+            crushed[int(_vehicle_of[body])] = true
+    for k in crushed:
+        damages[k].soak(GRAB_CRUSH_PCT_S * grab.squeeze * delta, "crushed in the grab")
+    # A standing piece of the old shed, held and pulled, comes away once the
+    # pull has done the work its joints take to break.
+    if demolition == null:
+        return
+    var holding := {}
+    for body in grab.gripped():
+        if not (body as Node).has_meta("shed_owner"):
+            continue
+        var id := str(body.get_meta("shed_piece_id", ""))
+        if id == "" or demolition.down.has(id):
+            continue
+        holding[body] = _grab_hold.get(body, grab.head.global_position)
+        var strain := clampf(grab.head.global_position.distance_to(holding[body]) / GRAB_PULL_M, 0.0, 1.0)
+        if strain > 0.0:
+            demolition.hit(body, GRAB_PULL_NS * strain * grab.squeeze * delta)
+    _grab_hold = holding
+
 func _hurts(body: Node, v_self: Vector3, v_other: Vector3) -> bool:
     if int(_vehicle_of[body]) != 1:
         return true
@@ -2323,7 +2452,10 @@ func _demolition_hud() -> String:
     var body: Node3D = [tractor, digger.undercarriage, car][active_machine]
     if body == null or Vector2(body.global_position.x - DEMOLITION_AT.x, body.global_position.z - DEMOLITION_AT.y).length() > 60.0:
         return ""
-    return "\n" + demolition.hud_text()
+    var hint := ""
+    if active_machine == 1 and grab != null and not grab.mounted and not demolition.completed:
+        hint = "  (M until the grab is on: it pulls the shed apart and stacks it)"
+    return "\n" + demolition.hud_text() + hint
 
 func _damage_hud() -> String:
     if damages.is_empty() or active_machine >= damages.size():
@@ -2494,6 +2626,10 @@ func _build_ui() -> void:
     instructions.text += "\n   arrows: left/right track (Shift reverses), up/down blade"
     instructions.text += "\n   O/L arm works in either pattern; Tab goes on to the car"
     instructions.text += "\nG - arm the lifting chain near a load; press G again to drop it"
+    instructions.text += "\nM - change tool: bucket, auger, grab. With the grab on:"
+    instructions.text += "\n   bucket lever tilts it; Shift+4/6 (pad: hold X with the bucket stick)"
+    instructions.text += "\n   close and open the jaws, which hold where left"
+    instructions.text += "\n   keypad 7/9 or [ ] (pad: D-pad left/right) turn the grab round"
     instructions.text += "\nJ — put out another site block      U — clear the block bay"
     instructions.text += "\n   blocks interlock when set down roughly square; lifting one"
     instructions.text += "\n   out breaks its interlock, and a wall pushed over comes apart"
@@ -2728,7 +2864,8 @@ func _physics_process(delta: float) -> void:
     _update_rear_blade(delta)
     _update_mowing(delta)
     PROBE.enter("  strap search")
-    digger.update_strap(props)
+    if grab == null or not grab.mounted:
+        digger.update_strap(props)
     # The chain has a piece of the old shed: it is taken - out of the
     # structure if it was standing, or woken where it lay.
     var on_chain: RigidBody3D = digger.attached_load
@@ -2822,6 +2959,8 @@ func _physics_process(delta: float) -> void:
     _update_earthworks(delta)
     if auger != null and auger.mounted:
         auger.step(delta, 1.0 if auger_running else 0.0)
+    if grab != null and grab.mounted:
+        _update_grab(delta)
     if water != null:
         water.watch_point("bucket", digger.bucket.to_global(_cutting_edge_local()))
         if rear_blade != null:
@@ -2868,6 +3007,12 @@ func _physics_process(delta: float) -> void:
 
 func _update_earthworks(delta: float) -> void:
     _update_damage(delta)
+    # With the grab on, the bucket is its carrier: no shell, no soil.
+    if grab != null and grab.mounted:
+        if earth.material_mechanics:
+            _update_blade_push()
+            _update_tray_discharge(delta)
+        return
     if earth.material_mechanics:
         _update_material_mechanics(delta)
         _update_blade_push()
@@ -3512,14 +3657,11 @@ func _process(delta: float) -> void:
             # Tractor, excavator, car, and round again.
             _select_machine((active_machine + 1) % (3 if car != null else 2))
         toggle_down = toggle
-        # M swaps the bucket and the auger on the excavator.
+        # M cycles the excavator's tools: bucket, auger, grab.
         var swap := Input.is_key_pressed(KEY_M) or auger_swap_request
         auger_swap_request = false
-        if swap and not auger_key_down and auger != null:
-            auger.mount(not auger.mounted)
-            auger_running = false
-            site_status = ("Auger on - %s or Space starts and stops it" % pad.human_for("auger_run")
-                if auger.mounted else "Bucket back on")
+        if swap and not auger_key_down:
+            site_status = cycle_tool()
         # The same button runs the mower deck's PTO on the tractor.
         var pto := active_machine == 0 and _deck_on() and bool(tractor.pto_available) and (
             Input.is_key_pressed(KEY_SPACE) or pad.pressed("auger_run"))
@@ -3573,7 +3715,8 @@ func _process(delta: float) -> void:
         var hook_pressed := active_machine == 1 and (
             Input.is_key_pressed(KEY_G) or couple_pad)
         if hook_pressed and not hook_down:
-            hook_status = digger.toggle_hook(props)
+            hook_status = (digger.toggle_hook(props) if grab == null or not grab.mounted
+                else "The chain is off while the grab is on (M changes tool)")
         hook_down = hook_pressed
         var drop_pressed := Input.is_key_pressed(KEY_H) or (
             active_machine == 0 and couple_pad)
@@ -3715,9 +3858,8 @@ func _process(delta: float) -> void:
             "ready %.2fm" % digger.strap.capture_radius)
         if digger.strap.is_coupled():
             chain_text = "%.0f kg (G drop)" % digger.strap.partner.mass
-        status.text += "Bucket %.0f L  |  Dug %.0f L  |  Chain %s  |  %sF1" % [
-            soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0,chain_text,
-            ("" if auger == null else ("M bucket  |  " if auger.mounted else "M auger  |  "))]
+        status.text += "Bucket %.0f L  |  Dug %.0f L  |  Chain %s  |  M %s  |  F1" % [
+            soil_bucket_m3*1000.0,maximum_excavated_m3*1000.0,chain_text, _next_tool()]
         status.text += "\nV: cab/follow  |  Soil %.0f kg" % earth.bucket_inventory.mass()
         if block_yard != null:
             status.text += "  |  Blocks %s" % block_yard.status()
@@ -3892,6 +4034,12 @@ func reset_machines() -> String:
     if car != null:
         car.reset_state()
     digger.target_angles = start_targets.duplicate()
+    # The grab is rebuilt on the arm where the arm now is.
+    if grab != null and grab.mounted:
+        _unregister_grab()
+        grab.mount(false)
+        grab.mount(true)
+        _register_grab()
     digger.forget_motion_history()
     digger.slew_target_rad = 0.0
     trailer.tip_target = start_tip

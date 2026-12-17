@@ -55,18 +55,20 @@ $cases = [ordered]@{
     car_smoke = 'CAR PASS'
     damage_smoke = 'DAMAGE PASS'
     demolition_smoke = 'DEMOLITION PASS'
+    grab_smoke = 'GRAB PASS'
 }
 # Most checks are well inside a minute. Two drive several seconds of real
 # physics over and over and legitimately need longer, so they are named here
 # rather than the limit being lifted for everything. The block kit runs a
 # bench and then boots the whole sandbox on top of it. The demolition check
-# lets a collapse and a timber stack settle, about 70 s of physics.
+# lets a collapse and a timber stack settle, about 70 s of physics. The grab
+# check fits the grab, works it through a dozen moves and lets each settle.
 $longCases = @('machine_controls_smoke', 'block_kit_smoke',
     'trailer_block_unload_smoke', 'track_runaway_smoke', 'trailer_rest_smoke',
     'trailer_load_smoke', 'chain_limit_smoke', 'site_memory_smoke',
     'rigged_model_smoke', 'sunken_recovery_smoke',
     'trailer_soil_visible_smoke', 'boom_plant_smoke', 'full_bucket_smoke',
-    'demolition_smoke')
+    'demolition_smoke', 'grab_smoke')
 function Invoke-CheckedGodot([string]$Name, [string[]]$EngineArguments, [string]$Expected) {
     $log = Join-Path $outputDirectory ($Name + '.log')
     $arguments = @('--headless', '--path', ('"' + $PSScriptRoot + '"'),

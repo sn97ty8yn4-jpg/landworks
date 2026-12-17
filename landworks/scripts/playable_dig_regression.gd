@@ -36,7 +36,7 @@ func exercise(codes: Array, frames: int, label: String) -> void:
         await physics_frame
         var e = world.digger
         maximum_shell_penetration=maxf(maximum_shell_penetration,shell_penetration())
-        var gap: float = e.stick.to_global(Vector3(0,0,-e.stick_length)).distance_to(e.bucket.global_position)
+        var gap: float = e.stick.to_global(Vector3(0,0,-e.stick_length)).distance_to(e.bucket_pin_world())
         maximum_gap = maxf(maximum_gap,gap)
         maximum_speed = maxf(maximum_speed,e.bucket.linear_velocity.length())
     for code in codes: key(code,false)

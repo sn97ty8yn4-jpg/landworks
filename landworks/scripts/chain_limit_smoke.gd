@@ -45,6 +45,13 @@ func _run() -> void:
 		digger.hook_point())
 	check(block != null, "Could not make a block to hang on the chain")
 	world.props.append(block)
+	# Hung from the eye by its coupler, not made with its middle on the eye:
+	# the eye is on the bucket's heel, and a block made there sits inside
+	# the bucket and is thrown out of it, which snatched the chain 94 mm
+	# before the boom had moved (once the quick hitch carried the bucket
+	# further out). What this measures is the swing.
+	var coupler: Vector3 = block.to_global(block.get_meta("coupler_point", Vector3.ZERO))
+	block.global_position += digger.hook_point() + Vector3.DOWN * 0.05 - coupler
 	block.linear_velocity = Vector3.ZERO
 	strap.armed = true
 	digger.update_strap(world.props)

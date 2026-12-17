@@ -8,6 +8,10 @@ const TRAM_MPS := 1.25
 const TRAM_MAX_MPS := 1.39
 const BUCKET_LIFT_EYE := Vector3(0.0, 0.22, -0.30)
 
+const QUICK_HITCH = preload("res://landworks/scripts/quick_hitch.gd")
+# The hitch's top link pin, where the bucket ram's rod ends, in the bucket
+# body's frame.
+var bucket_link_local := Vector3.ZERO
 var operated := false
 # Whether the slew lever was held last tick; see the release in _physics_process.
 var _slew_was_held := false
@@ -40,6 +44,13 @@ var arrows_look := false
 # service then spins it rather than curling the bucket.
 var auger_mode := false
 var auger_cmd := 0.0
+# The rotating grab on the bucket knuckle (grab_tool.gd). The bucket lever
+# still tilts it. Held with Shift, or with the pad's auger button, the bucket
+# controls work its jaws instead (grab_cmd, +1 closes); the boom-offset
+# controls turn it (grab_rotate_cmd) and the boom offset stays where it is.
+var grab_mode := false
+var grab_cmd := 0.0
+var grab_rotate_cmd := 0.0
 # What impact damage leaves of the travel drive (machine_damage.gd), 0.35..1.
 var power_factor := 1.0
 # The dozer blade's cutting edge in the blade body's frame.
@@ -104,8 +115,11 @@ func _fit_v17n_geometry() -> void:
     blade_edge_local = Vector3(0.0, -0.22, -1.344)
     # Built at the lab's 0.24 rad the shorter boom put the bucket shell
     # 8 cm into the ground before anything moved, and 0.24 m in once it
-    # settled. At 0.30 it is built 10 cm clear of the track base.
-    boom_rest = 0.30
+    # settled. At 0.30 it is built 10 cm clear of the track base. The quick
+    # hitch then put every tool a hitch's depth further out, and at 0.30 the
+    # bucket shell sat 0.24 m into the ground before anything moved; 0.40
+    # clears it again.
+    boom_rest = 0.40
     boom_mass = 430.0
     stick_mass = 370.0
     bucket_mass = 300.0
@@ -303,6 +317,10 @@ func _ready() -> void:
     # The playable machine carries the modelled king post and dozer blade.
     fit_blade_and_offset = true
     _fit_v17n_geometry()
+    # The quick hitch (quick_hitch.gd) on the dipper: every tool hangs from
+    # it, so the tool's own pins are a hitch's depth out from the arm's.
+    bucket_hinge_local = QUICK_HITCH.hinge_local()
+    bucket_link_local = QUICK_HITCH.link_local()
     _build_machine()
     _exclude_self_contact()
     # The playable machine has the full hydraulic supply available to its
@@ -529,6 +547,16 @@ func _physics_process(delta: float) -> void:
         blade_cmd = clampf(
             float(Input.is_key_pressed(KEY_T)) - float(Input.is_key_pressed(KEY_Y))
             + pad_value("blade_up") - pad_value("blade_down"), -1.0, 1.0)
+        # The grab: the jaws on the bucket controls while the aux button is
+        # held (Shift, or the pad's auger button), and the offset controls on
+        # its rotator.
+        if grab_mode:
+            var jaws_held := Input.is_key_pressed(KEY_SHIFT) or pad_value("auger_run") > 0.5
+            grab_cmd = bucket_cmd if jaws_held else 0.0
+            if jaws_held:
+                bucket_cmd = 0.0
+            grab_rotate_cmd = offset_cmd
+            offset_cmd = 0.0
         # Arrows drive the machine unless the operator is seated in the cab,
         # where they still steer the head.
         if not arrows_look:
@@ -634,5 +662,5 @@ func _physics_process(delta: float) -> void:
     var left_speed := clampf((travel - turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS) * power_factor
     var right_speed := clampf((travel + turn) * TRAM_MPS, -TRAM_MAX_MPS, TRAM_MAX_MPS) * power_factor
     _drive_tracks(left_speed, right_speed)
-    cab_commands = {"boom":boom_cmd,"stick":stick_cmd,"bucket":bucket_cmd,
+    cab_commands = {"boom":boom_cmd,"stick":stick_cmd,"bucket":clampf(bucket_cmd + grab_cmd, -1.0, 1.0),
         "slew":slew_cmd,"left_track":left_speed/TRAM_MAX_MPS,"right_track":right_speed/TRAM_MAX_MPS}

@@ -16,6 +16,7 @@
 # spoil. Nothing is made or lost: the hole's volume is the ring's.
 extends Node3D
 
+const QUICK_HITCH = preload("res://landworks/scripts/quick_hitch.gd")
 const MODELS = preload("res://landworks/scripts/model_library.gd")
 const DIR := "res://landworks/assets/auger/"
 const LENGTH_M := 2.045
@@ -125,7 +126,7 @@ func mount(on: bool) -> void:
 		_hidden.clear()
 		for node in digger.bucket.find_children("*", "GeometryInstance3D", true, false):
 			var g := node as GeometryInstance3D
-			if g.visible:
+			if g.visible and not g.has_meta("quick_hitch"):
 				g.visible = false
 				_hidden.append(g)
 		digger.target_angles["bucket"] = float(digger.BUCKET_BAND.x)
@@ -137,7 +138,12 @@ func mount(on: bool) -> void:
 		rpm = 0.0
 		_drop_all()
 
+# Where it hangs from: the quick hitch's lower pins when the machine has one,
+# else the bucket pin on the end of the arm.
 func pin() -> Vector3:
+	var hinge: Variant = digger.get("bucket_hinge_local")
+	if hinge is Vector3 and (hinge as Vector3).length_squared() > 0.0:
+		return digger.bucket.to_global((QUICK_HITCH.EAR_DIPPER + QUICK_HITCH.EAR_LINK) * 0.5)
 	return digger.stick.to_global(Vector3(0, 0, -float(digger.stick_length)))
 
 func tip() -> Vector3:

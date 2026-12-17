@@ -1105,6 +1105,11 @@ func attach_excavator(machine: Node3D) -> void:
 	_hide_all_meshes(bucket)
 	BUCKET_FIT.fit(BUCKET_PACK, excavator.bucket, excavator.bucket_tip,
 		excavator.bucket_width)
+	# With a quick hitch on the dipper, the ram's rod and the guide links end
+	# at the hitch's top link pin, a hitch's depth in from the tool's own.
+	var link_local: Variant = excavator.get("bucket_link_local")
+	if hlink != null and link_local is Vector3 and (link_local as Vector3).length_squared() > 0.0:
+		hlink.global_position = excavator.bucket.to_global(link_local)
 	# Hose runs up the boom and arm. Added BEFORE the finish pass so the
 	# rubber weathers with everything else rather than staying showroom
 	# black on a machine that is otherwise filthy.

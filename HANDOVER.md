@@ -8,6 +8,54 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-17 (15) — a rotating demolition grab for the excavator
+
+From the Durham_Rotating_Grab_V2 pack: only its GLB and metadata are used
+(`landworks/assets/grab/`); the pack's scripts and scene were not run or
+copied. `grab_tool.gd` builds it; `grab_smoke` ("GRAB PASS") checks it.
+
+- **M** cycles the arm's tools: bucket → auger → grab → bucket.
+- **Quick hitch (`quick_hitch.gd`).** The dipper now carries a pin-grabber
+  coupler: black shaped cheeks pinned at the top to the dipper and the
+  knuckle link, a front hook and a green sliding latch underneath. Every tool
+  hangs from it by its own two pins (the bucket model's ear bosses), so the
+  bucket body is built a hitch's depth (0.22 m) further out and hinged at
+  `bucket_hinge_local` (excavator_work_lab builds it there; zero for the lab
+  rigs). Use `bucket_pin_world()`, not `bucket.global_position`, for the
+  pin. The ram rod and guide links aim at the hitch's link pin; the auger
+  hangs from the hitch's lower pins; the latch runs back and out on M. The
+  hitch is art only (no collision, no mass). With the tool further out the
+  bucket was built 0.24 m into the ground, so the excavator's boom rest went
+  0.30 → 0.40. chain_limit_smoke now hangs its block from the eye by its
+  coupler instead of making it inside the bucket heel (that ejection, not
+  the swing, was the 94 mm); its 80 mm gate is unchanged (71 mm now). Full
+  suite: 51/51.
+- **Pinned into the hitch.** The bucket lever tilts the grab through the
+  same arc a bucket has. It goes on folded (full curl) and collides with
+  nothing until it is clear of the ground, so it can't be made inside the
+  soil collider when fitted on a low arm.
+- **Built at 1/1.3 of the pack's size** (`SIZE`): the pack's grab was 30%
+  too big for the KX080. Art, collision, pivots, throat and the clamp's lever
+  arm all scale; the mass stays 430 kg.
+- **Jaws on the aux circuit:** hold Shift with 4/6, or the pad's auger button
+  (X) with the bucket stick. Curl closes, dump opens; they stop where they
+  are let go, or keep their pressure if they are clamping something.
+- **Rotator:** D-pad left/right, [ ] or keypad 7/9, continuous. The boom
+  offset is idle while the grab is on.
+- **Grip is friction only**, the jaws capped at 30 kN: no welding the load
+  on. It carries a 135 kg post in the closed tines and holds an 800 kg block
+  by squeeze (the test checks the clamp is still on) with ~50 mm slip.
+- **Shed:** pulling on a standing piece the jaws hold strains it
+  (`demolition.hit`) until it comes away.
+- **Vehicles:** it lifts loose bodies, car and tractor included (not
+  animals). Squeezing a vehicle damages it; the grab and the excavator are
+  never hurt.
+- **430 kg** in all, replacing the 300 kg bucket (150 carrier + 120 head + 2×80
+  jaws). Bucket soil handling and the strap search are off while it is on.
+- **Sound and feel:** aux loop while rotating, relief when the jaws are held
+  hard, a hit on the bite, the hitch clunk on and off; pad rumble on the bite.
+  No HUD line beyond the tool name, and the shed job's hint.
+
 ## Update 2026-12-17 (11) — mowing job: V2L B7100, 60-inch belly deck, long grass
 
 **New tractor model.** The supplied B7100 V2L lightweight pack replaces the

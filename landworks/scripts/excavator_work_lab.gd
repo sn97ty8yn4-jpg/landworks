@@ -474,6 +474,11 @@ func _build_machine() -> void:
     bucket = _make_box("Bucket_%dkg" % int(bucket_mass), bucket_mass, bucket_pin,
         boom_rest + arm_rest + bucket_rest,
         bucket_length, 0.44, bucket_width, Color("#42494a"))
+    # A quick hitch between the arm and the tool puts the tool further out:
+    # the bucket body (the tool, hitch and all) is built so that its pin -
+    # bucket_hinge_local in its own frame - sits on the arm's end, and the
+    # hinge goes there. Zero for the lab rigs, which have no hitch.
+    bucket.global_position = bucket_pin - bucket.global_basis * bucket_hinge_local
     _make_hinge("boom", boom_parent, boom, boom_pin, Vector3.RIGHT,
         BOOM_BAND.x, BOOM_BAND.y, _motor_impulse(BOOM_TORQUE_LIMIT_NM))
     _make_hinge("stick", boom, stick, stick_pin, Vector3.RIGHT,
@@ -891,6 +896,11 @@ func _drive_tracks(target_left: float, target_right: float) -> void:
             else:
                 last_track_right_force_n += combined.x
 
+# The bucket pin in the world: the bucket body's origin, unless a quick hitch
+# puts the tool further out than the pin.
+func bucket_pin_world() -> Vector3:
+    return bucket.to_global(bucket_hinge_local)
+
 func _desired_joint_velocity(id: String) -> float:
     var h: Dictionary = hinges[id]
     var a: RigidBody3D = h["a"]
@@ -998,7 +1008,7 @@ func _drive_hydraulics(_delta: float) -> void:
         "boom": _gravity_moment_nm(boom.global_position, [boom, stick, bucket]) + payload_nm,
         "stick": _gravity_moment_nm(stick.global_position, [stick, bucket])
             + suspended_kg * 9.81 * 1.1,
-        "bucket": _gravity_moment_nm(bucket.global_position, [bucket])
+        "bucket": _gravity_moment_nm(bucket_pin_world(), [bucket])
             + suspended_kg * 9.81 * 0.3
     }
     # A boom cylinder pushes the boom DOWN on its rod side, whose annulus is

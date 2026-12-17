@@ -40,7 +40,8 @@ func _run() -> void:
 	check(digger.auger_mode and auger.visible, "The auger did not go on")
 	var bucket_shown := 0
 	for node in digger.bucket.find_children("*", "GeometryInstance3D", true, false):
-		if (node as GeometryInstance3D).visible:
+		# The quick hitch stays on the dipper for every tool.
+		if (node as GeometryInstance3D).visible and not node.has_meta("quick_hitch"):
 			bucket_shown += 1
 	check(bucket_shown == 0, "The bucket still shows with the auger on: %d pieces" % bucket_shown)
 

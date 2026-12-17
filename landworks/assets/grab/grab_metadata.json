@@ -1,0 +1,486 @@
+{
+  "asset": "DP rotating demolition/sorting grab V2 \u2014 surface art",
+  "units": "metres, kg, radians",
+  "axes": {
+    "up": "+Y",
+    "opening": "X",
+    "hinges": "Z",
+    "rotation": "Y"
+  },
+  "mount_datum": [
+    0,
+    0,
+    0
+  ],
+  "mount_pin_diameter_m": 0.078,
+  "mount_pin_centres_m": 0.38,
+  "mount_ear_inner_gap_m": 0.364,
+  "estimated_mass_kg": 430,
+  "jaw_opening_angle_deg": 53,
+  "jaw_pivots": {
+    "Jaw_3Tine": [
+      0.3,
+      -0.3,
+      0
+    ],
+    "Jaw_2Tine": [
+      -0.3,
+      -0.3,
+      0
+    ]
+  },
+  "rotator_origin": [
+    0,
+    -0.37,
+    0
+  ],
+  "cylinders": {
+    "Jaw_3Tine": {
+      "base": [
+        0.33,
+        -0.03,
+        0.0
+      ],
+      "lug": [
+        0.2,
+        -0.28,
+        0
+      ],
+      "barrel": "Cylinder_Jaw_3Tine_Barrel",
+      "rod": "Cylinder_Jaw_3Tine_Rod",
+      "barrel_length": 0.3,
+      "rod_length": 0.32
+    },
+    "Jaw_2Tine": {
+      "base": [
+        -0.33,
+        -0.03,
+        0.0
+      ],
+      "lug": [
+        -0.2,
+        -0.28,
+        0
+      ],
+      "barrel": "Cylinder_Jaw_2Tine_Barrel",
+      "rod": "Cylinder_Jaw_2Tine_Rod",
+      "barrel_length": 0.3,
+      "rod_length": 0.32
+    }
+  },
+  "jaw_collision_segments": [
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.025,
+        -0.015,
+        -0.31
+      ],
+      "b": [
+        0.25,
+        -0.15,
+        -0.31
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.25,
+        -0.15,
+        -0.31
+      ],
+      "b": [
+        0.315,
+        -0.38,
+        -0.31
+      ],
+      "width": 0.16,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.315,
+        -0.38,
+        -0.31
+      ],
+      "b": [
+        0.24,
+        -0.59,
+        -0.31
+      ],
+      "width": 0.15,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.24,
+        -0.59,
+        -0.31
+      ],
+      "b": [
+        -0.045,
+        -0.8,
+        -0.31
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        -0.045,
+        -0.8,
+        -0.31
+      ],
+      "b": [
+        -0.34,
+        -0.835,
+        -0.31
+      ],
+      "width": 0.082,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.025,
+        -0.015,
+        0
+      ],
+      "b": [
+        0.25,
+        -0.15,
+        0
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.25,
+        -0.15,
+        0
+      ],
+      "b": [
+        0.315,
+        -0.38,
+        0
+      ],
+      "width": 0.16,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.315,
+        -0.38,
+        0
+      ],
+      "b": [
+        0.24,
+        -0.59,
+        0
+      ],
+      "width": 0.15,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.24,
+        -0.59,
+        0
+      ],
+      "b": [
+        -0.045,
+        -0.8,
+        0
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        -0.045,
+        -0.8,
+        0
+      ],
+      "b": [
+        -0.34,
+        -0.835,
+        0
+      ],
+      "width": 0.082,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.025,
+        -0.015,
+        0.31
+      ],
+      "b": [
+        0.25,
+        -0.15,
+        0.31
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.25,
+        -0.15,
+        0.31
+      ],
+      "b": [
+        0.315,
+        -0.38,
+        0.31
+      ],
+      "width": 0.16,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.315,
+        -0.38,
+        0.31
+      ],
+      "b": [
+        0.24,
+        -0.59,
+        0.31
+      ],
+      "width": 0.15,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        0.24,
+        -0.59,
+        0.31
+      ],
+      "b": [
+        -0.045,
+        -0.8,
+        0.31
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_3Tine",
+      "a": [
+        -0.045,
+        -0.8,
+        0.31
+      ],
+      "b": [
+        -0.34,
+        -0.835,
+        0.31
+      ],
+      "width": 0.082,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.025,
+        -0.015,
+        -0.155
+      ],
+      "b": [
+        -0.25,
+        -0.15,
+        -0.155
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.25,
+        -0.15,
+        -0.155
+      ],
+      "b": [
+        -0.315,
+        -0.38,
+        -0.155
+      ],
+      "width": 0.16,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.315,
+        -0.38,
+        -0.155
+      ],
+      "b": [
+        -0.24,
+        -0.59,
+        -0.155
+      ],
+      "width": 0.15,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.24,
+        -0.59,
+        -0.155
+      ],
+      "b": [
+        0.045,
+        -0.8,
+        -0.155
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        0.045,
+        -0.8,
+        -0.155
+      ],
+      "b": [
+        0.34,
+        -0.835,
+        -0.155
+      ],
+      "width": 0.082,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.025,
+        -0.015,
+        0.155
+      ],
+      "b": [
+        -0.25,
+        -0.15,
+        0.155
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.25,
+        -0.15,
+        0.155
+      ],
+      "b": [
+        -0.315,
+        -0.38,
+        0.155
+      ],
+      "width": 0.16,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.315,
+        -0.38,
+        0.155
+      ],
+      "b": [
+        -0.24,
+        -0.59,
+        0.155
+      ],
+      "width": 0.15,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        -0.24,
+        -0.59,
+        0.155
+      ],
+      "b": [
+        0.045,
+        -0.8,
+        0.155
+      ],
+      "width": 0.13,
+      "depth": 0.108
+    },
+    {
+      "jaw": "Jaw_2Tine",
+      "a": [
+        0.045,
+        -0.8,
+        0.155
+      ],
+      "b": [
+        0.34,
+        -0.835,
+        0.155
+      ],
+      "width": 0.082,
+      "depth": 0.108
+    }
+  ],
+  "carrier_collision_boxes": [
+    {
+      "center": [
+        0,
+        -0.29,
+        0
+      ],
+      "size": [
+        0.57,
+        0.19,
+        0.52
+      ]
+    },
+    {
+      "center": [
+        0,
+        -0.205,
+        0
+      ],
+      "size": [
+        0.76,
+        0.075,
+        0.73
+      ]
+    }
+  ],
+  "nominal_clamp_force_N": 30000,
+  "notes": "Generic 8 t class design, not OEM-certified dimensions or force. Five separate intermeshing tines. Closed rest position. Collision segments are local to jaw pivots; cylinder coordinates local to Rotator except lug which is jaw-local.",
+  "triangle_count": 4652,
+  "mesh_count": 93,
+  "tip_span_open_m": 1.542,
+  "cylinder_pin_to_pin_closed_m": 0.576,
+  "cylinder_pin_to_pin_open_m": 0.42,
+  "visual_revision": {
+    "atlas_resolution": 2048,
+    "chart_count": 397,
+    "wear_tip_max_displacement_m": 0.0021322015672922134
+  }
+}
