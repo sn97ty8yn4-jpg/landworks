@@ -1,0 +1,121 @@
+[
+  {
+    "id": "lean_to",
+    "title": "Weathered machinery lean-to",
+    "description": "Open-front two-bay shelter, missing roof and rear iron; recoverable timber frame.",
+    "parts": 50,
+    "stock_parts": 50,
+    "timber": 30,
+    "triangles": 7642,
+    "dimensions_m": [
+      6.48,
+      3.83,
+      4.83
+    ],
+    "mass_kg": 2620.2,
+    "largest_cascade": 33,
+    "glb_bytes": 1046640
+  },
+  {
+    "id": "stockyard",
+    "title": "Old hardwood cattle yard",
+    "description": "Six-metre square rail yard, partially open gate and one missing rail.",
+    "parts": 37,
+    "stock_parts": 36,
+    "timber": 28,
+    "triangles": 552,
+    "dimensions_m": [
+      6.48,
+      1.75,
+      7.57
+    ],
+    "mass_kg": 1618.6,
+    "largest_cascade": 7,
+    "glb_bytes": 855188
+  },
+  {
+    "id": "windbreak",
+    "title": "Corrugated iron stock windbreak",
+    "description": "Freestanding stock shelter screen with rear raking timber braces and damaged iron.",
+    "parts": 25,
+    "stock_parts": 25,
+    "timber": 12,
+    "triangles": 3786,
+    "dimensions_m": [
+      6.48,
+      3.45,
+      1.97
+    ],
+    "mass_kg": 1357.5,
+    "largest_cascade": 15,
+    "glb_bytes": 912240
+  },
+  {
+    "id": "timber_bridge",
+    "title": "Heavy hardwood farm bridge",
+    "description": "Eight-metre timber crossing, discrete bank pads and individual removable decking. Place across a prepared channel.",
+    "parts": 36,
+    "stock_parts": 36,
+    "timber": 30,
+    "triangles": 432,
+    "dimensions_m": [
+      8.0,
+      0.7,
+      3.0
+    ],
+    "mass_kg": 5510.8,
+    "largest_cascade": 1,
+    "glb_bytes": 845624
+  },
+  {
+    "id": "loading_ramp",
+    "title": "Timber cattle loading ramp",
+    "description": "Short livestock loading ramp built from cut rails and eave beams. Raised end is for a truck deck or bank.",
+    "parts": 35,
+    "stock_parts": 35,
+    "timber": 31,
+    "triangles": 420,
+    "dimensions_m": [
+      3.37,
+      2.41,
+      1.88
+    ],
+    "mass_kg": 1255.7,
+    "largest_cascade": 25,
+    "glb_bytes": 846860
+  },
+  {
+    "id": "farm_gate",
+    "title": "Salvageable galvanised farm gate",
+    "description": "One loose rigid body; gate hinge metadata included for later installation.",
+    "parts": 1,
+    "stock_parts": 0,
+    "timber": 0,
+    "triangles": 120,
+    "dimensions_m": [
+      2.87,
+      0.11,
+      1.16
+    ],
+    "mass_kg": 38,
+    "largest_cascade": 0,
+    "glb_bytes": 790292
+  },
+  {
+    "id": "water_trough",
+    "title": "Old galvanised stock trough",
+    "description": "Open-top movable trough; water simulation is not included.",
+    "parts": 1,
+    "stock_parts": 0,
+    "timber": 0,
+    "triangles": 108,
+    "dimensions_m": [
+      2.5,
+      0.59,
+      0.82
+    ],
+    "mass_kg": 55,
+    "largest_cascade": 0,
+    "glb_bytes": 789456
+  }
+]

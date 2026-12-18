@@ -59,6 +59,8 @@ const JAW_RATE_RADS := 0.55
 # How far the lever runs the jaws' target past where a blocked jaw stands.
 # That gap is what keeps the clamp pressure on once the lever is let go.
 const LEAD_RAD := 0.25
+# How hard the jaws damp a load rocking them both one way (see _physics).
+const SWING_DAMP := 1.5
 # The rotator: about 9 rpm, 4 kN.m.
 const ROTATE_RADS := 0.95
 const ROTATE_TORQUE_NM := 4000.0
@@ -112,6 +114,7 @@ var _hanger_art: Node3D
 var _cylinders: Array[Dictionary] = []
 var _was_touching := [false, false]
 var _pressing := [0.0, 0.0]
+var _last_opening := [INF, INF]
 var _lever_held := false
 var _jaw_material: PhysicsMaterial
 
@@ -456,6 +459,18 @@ func step(delta: float, close: float, turn: float) -> void:
 	squeeze = 0.0
 	jaw_rate = 0.0
 	var held := absf(close) > 0.01
+	# How fast each jaw opens (negative: closes), from its angle tick to
+	# tick; and how fast the gap between them opens. A load clamped between
+	# the jaws can swing them both one way together - one opens as the other
+	# closes, the gap the same - and that swing is not the clamp letting go.
+	var rates: Array = []
+	var gap_w: float = 0.0
+	for i in jaws.size():
+		var now_i := opening(i)
+		var rate: float = 0.0 if _last_opening[i] == INF else (now_i - float(_last_opening[i])) / maxf(delta, 0.0001)
+		_last_opening[i] = now_i
+		rates.append(rate)
+		gap_w += rate
 	for i in jaws.size():
 		var now := opening(i)
 		# Let go, free jaws stop where they are - the valve closes. Pressing
@@ -477,13 +492,22 @@ func step(delta: float, close: float, turn: float) -> void:
 		var rel_w: float = (jaws[i].angular_velocity - head.angular_velocity).dot(head.global_basis.z.normalized())
 		var open_w: float = JAW_SIDE[i] * rel_w
 		var want := clampf(5.0 * error - 0.4 * open_w, -JAW_RATE_RADS, JAW_RATE_RADS)
+		# Damp that swing: both jaws stalled on a load press at full torque,
+		# which leaves the pair free to rock together, undamped, a heavy
+		# load chattering between them. The jaw being carried along with the
+		# swing eases off by its share of it, so the other pushes it back.
+		# Only while they hold something: jaws moving free are left alone.
+		if clamping:
+			var swing: float = float(rates[i]) - gap_w * 0.5
+			want = clampf(want - SWING_DAMP * swing, -2.0 * JAW_RATE_RADS, 2.0 * JAW_RATE_RADS)
 		var joint := _jaw_joints[i]
 		joint.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, MOTOR_SIGN * JAW_SIDE[i] * want)
 		joint.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, JAW_TORQUE_NM / ticks)
 		jaw_rate = maxf(jaw_rate, absf(open_w))
-		# Pressing: asked to close past where it has stopped.
+		# Pressing: asked to close past where it has stopped - the gap not
+		# closing (or opening), whichever way the pair is rocking.
 		var pressing := clampf((now - jaw_target[i] - 0.03) / 0.12, 0.0, 1.0) \
-			* (1.0 - clampf(absf(open_w) / 0.2, 0.0, 1.0))
+			* (1.0 - clampf(absf(gap_w) * 0.5 / 0.2, 0.0, 1.0))
 		squeeze = maxf(squeeze, pressing)
 		_pressing[i] = pressing
 		var touching := not _others(jaws[i]).is_empty()

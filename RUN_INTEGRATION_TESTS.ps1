@@ -55,6 +55,8 @@ $cases = [ordered]@{
     car_smoke = 'CAR PASS'
     damage_smoke = 'DAMAGE PASS'
     demolition_smoke = 'DEMOLITION PASS'
+    structures_smoke = 'STRUCTURES PASS'
+    hud_smoke = 'HUD PASS'
     grab_smoke = 'GRAB PASS'
 }
 # Most checks are well inside a minute. Two drive several seconds of real
@@ -68,7 +70,7 @@ $longCases = @('machine_controls_smoke', 'block_kit_smoke',
     'trailer_load_smoke', 'chain_limit_smoke', 'site_memory_smoke',
     'rigged_model_smoke', 'sunken_recovery_smoke',
     'trailer_soil_visible_smoke', 'boom_plant_smoke', 'full_bucket_smoke',
-    'demolition_smoke', 'grab_smoke')
+    'demolition_smoke', 'grab_smoke', 'structures_smoke')
 function Invoke-CheckedGodot([string]$Name, [string[]]$EngineArguments, [string]$Expected) {
     $log = Join-Path $outputDirectory ($Name + '.log')
     $arguments = @('--headless', '--path', ('"' + $PSScriptRoot + '"'),

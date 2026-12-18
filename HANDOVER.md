@@ -8,6 +8,15 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-18 (17) — destructible sheds, the Rural Reuse pack, a bridge road, a short HUD and a minimap
+
+- **Sheds.** All four iron sheds (yard, machinery, river, far) are now the destructible timber shed (`demolition_shed.gd`, generalised: model/manifest paths, title, `job`, `with_bay`, `omit`, `deck_prefixes`...). Each still services vehicles while at least half its roof stands (`SERVICE_ROOF_SHARE`, `_bay_works`). Hay barns and houses are unchanged. The old demolition-job shed is separate as before.
+- **Reuse pack** (`landworks/assets/reuse/`): lean-to (-30,30), windbreak (5,62.5) and stockyard (-55,61) are small salvage jobs; the loading ramp (by the stockyard) and the timber bridge (across the creek at z -60) are destructible fixtures, not jobs. Built on gravel pads levelled to the soil (`_ground_at`). Standing pieces are NOT in `props` (the per-tick loops); they join on coming down. Fallen pieces of every structure go in the site save (`_shed_record()["structures"]`).
+- **Bridge road.** Gravel from the yard through a new gate in the x=48 fence to the west approach, and from the east approach through the edge gate to a new lane east. None on the boards. Trees and reeds are kept off the line. The gravel shader is now `cull_disabled` (the +x lanes were invisible before).
+- **Grab.** A clamped load could rock both jaws one way together, undamped, and the clamp reading flickered to zero. Now that swing is damped while clamping, and "pressing" is judged by the gap between the jaws (measured jaw angle rates).
+- **HUD.** Short by default: the machine and its one number, then only damage, a fire, deep water or a nearby salvage job. F12 shows the full readout. The job panel is one line. A round heading-up minimap with a compass ring, top right (`minimap.gd`): a top-down photograph of the site retaken every 60 s, with live markers for machines, working sheds, jobs and the bridge. The bucket, trailer and tipper fill gauges now float by their carrier while it holds soil and hide when it is empty.
+- Tests: new `structures_smoke`, `hud_smoke`; `countryside_smoke` counts timber sheds with the shed models. Suite 53/53.
+
 ## Update 2026-12-18 (16) — half damage, the V20 excavator, a 20-block yard
 
 - **Damage halved on every vehicle** (`sandbox_world.DAMAGE_RATE = 0.5`):

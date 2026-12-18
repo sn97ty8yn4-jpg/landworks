@@ -86,6 +86,27 @@ var keep_clear: Array = []
 # Shed bays a vehicle can be serviced in: [frame (bays open toward local -z,
 # no scale), half extents, label]. Only sheds inside the drivable country.
 var service_bays: Array = []
+# The farm's working sheds are destructible timber sheds (2026-12-18). The
+# site, its level pad and its service bay are made here; sandbox_world
+# stands the shed on the pad (demolition_shed.gd), because its pieces are
+# bodies the machines hit, the chain lifts and the site save keeps. Off,
+# the drawn iron sheds stand instead.
+var destructible_sheds := true
+var timber_sheds: Array = []
+const TIMBER_SHED_HALF := Vector2(6.4, 4.4)
+# Inside the posts, in the shed's own frame: open front toward local -z.
+const TIMBER_SHED_BAY := Vector3(5.6, 2.0, 3.6)
+# The timber bridge (sandbox_world builds it) crosses the creek on this
+# line, where the creek swings furthest west inside the world. A gravel road
+# runs to it on the same line: from the yard through a gate in its side
+# fence (x = 48), up to the bridge's west approach; from its east approach
+# to the world's edge, and out as a lane into the country. Not over the
+# bridge itself: its boards are the road there. Trees and reeds are kept
+# off the line.
+const BRIDGE_Z := -60.0
+const BRIDGE_ROAD_FROM_X := 40.0
+# The approaches' outer ends, from the creek's middle.
+const BRIDGE_REACH_M := 8.5
 var earth: Node3D
 var solid: Node3D
 var rng := RandomNumberGenerator.new()
@@ -581,6 +602,12 @@ func tank(parent: Node3D, at: Vector3, radius := 1.4, height := 2.3, stand := 0.
 # roof, an open bay with hay and drums in it, its tank at the back. Front
 # faces local -z.
 func iron_shed(x: float, z: float, yaw: float, size := 1.0, label := "FarmShed") -> Node3D:
+	if destructible_sheds:
+		var site := _site(label, x, z, yaw, TIMBER_SHED_HALF)
+		timber_sheds.append(site)
+		if in_drive(x, z):
+			service_bays.append([site.global_transform, TIMBER_SHED_BAY, label])
+		return site
 	var supplied := shed_precinct(x, z, yaw, size, label)
 	if supplied != null:
 		return supplied
@@ -1061,6 +1088,8 @@ func _creek() -> void:
 		var at := Vector2(EARTH.creek_centre_x(rz) + origin.x + side * off, rz + origin.z)
 		if in_grid(at.x, at.y) and rng.randf() < 0.4:
 			continue
+		if absf(at.y - BRIDGE_Z) < LANE_HALF_M + 2.0:
+			continue
 		_add_instance("reeds", at, rng.randf_range(0.6, 1.1))
 	var solid_left := 6
 	for _n in range(90):
@@ -1158,7 +1187,8 @@ func _fences() -> void:
 			# The yard's side: north of the world, along the yard (one
 			# gateway, on the yard's gate line), and south of the world.
 			_paddock_line(true, x, -far, lo.y, z_lines)
-			_paddock_line(true, x, lo.y, FENCE_Z_SOUTH[0], [], [YARD_GATE_Z])
+			_paddock_line(true, x, lo.y, FENCE_Z_SOUTH[0], [],
+				[YARD_GATE_Z, BRIDGE_Z] if x > 0.0 else [YARD_GATE_Z])
 			_paddock_line(true, x, hi.y, far, z_lines)
 		else:
 			_paddock_line(true, x, -far, far, z_lines)
@@ -1804,7 +1834,13 @@ func _plan_lanes() -> void:
 	var lo := grid_min()
 	var hi := grid_max()
 	var plans := [[Vector2(0.0, hi.y), Vector2(0, 1)], [Vector2(lo.x, 15.0), Vector2(-1, 0)],
-		[Vector2(hi.x, 15.0), Vector2(1, 0)], [Vector2(-20.0, lo.y), Vector2(0, -1)]]
+		[Vector2(hi.x, 15.0), Vector2(1, 0)], [Vector2(-20.0, lo.y), Vector2(0, -1)],
+		[Vector2(hi.x, BRIDGE_Z), Vector2(1, 0)]]
+	# The bridge road inside the world, kept clear like a lane.
+	var x := BRIDGE_ROAD_FROM_X
+	while x <= hi.x:
+		keep_clear.append([Vector2(x, BRIDGE_Z), LANE_HALF_M + 1.5, "lane"])
+		x += 3.0
 	for plan in plans:
 		var start: Vector2 = plan[0]
 		var dir: Vector2 = plan[1]
@@ -1869,6 +1905,39 @@ func _edge_fence() -> void:
 	for lane in lanes:
 		_lane(lane)
 	stats["lanes"] = lanes.size()
+
+# A drawn gravel road along z = `z` from x0 to x1, lane-wide and faded at
+# its edges like a lane, on the ground `height(x, z)` gives: inside the
+# world that is the soil, which stands above the country's own ground and
+# is what carries a machine there (sandbox_world draws the bridge road).
+func gravel_strip(x0: float, x1: float, z: float, height: Callable) -> void:
+	if x1 <= x0:
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := maxi(int(ceil((x1 - x0) / 1.0)), 1)
+	for i in steps:
+		var xa := lerpf(x0, x1, float(i) / steps)
+		var xb := lerpf(x0, x1, float(i + 1) / steps)
+		for k in 4:
+			var sa := lerpf(-LANE_HALF_M - 1.0, LANE_HALF_M + 1.0, float(k) / 4.0)
+			var sb := lerpf(-LANE_HALF_M - 1.0, LANE_HALF_M + 1.0, float(k + 1) / 4.0)
+			var q: Array = [Vector3(xa, 0, z + sa), Vector3(xa, 0, z + sb), Vector3(xb, 0, z + sa), Vector3(xb, 0, z + sb)]
+			for idx in [0, 1, 2, 1, 3, 2]:
+				var v: Vector3 = q[idx]
+				v.y = float(height.call(v.x, v.z)) + 0.04
+				var fade := clampf((LANE_HALF_M + 0.6 - absf(v.z - z)) / 1.6, 0.0, 1.0)
+				# Faded out too over the last metre at each end.
+				fade *= clampf(minf(v.x - x0, x1 - v.x) / 1.0 + 0.2, 0.0, 1.0)
+				st.set_color(Color(1, 1, 1, fade))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+	var track := MeshInstance3D.new()
+	track.name = "BridgeRoad"
+	track.mesh = st.commit()
+	track.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	track.material_override = gravel_material()
+	add_child(track)
 
 func _lane(lane: Array) -> void:
 	var start: Vector2 = lane[0]
@@ -1968,7 +2037,7 @@ static func gravel_material() -> ShaderMaterial:
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode blend_mix, specular_disabled, depth_draw_opaque;
+render_mode blend_mix, specular_disabled, depth_draw_opaque, cull_disabled;
 uniform sampler2D ground_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float metres_per_sample = 2.0;

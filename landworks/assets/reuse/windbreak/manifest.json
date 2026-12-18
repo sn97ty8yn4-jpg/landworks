@@ -1,0 +1,1041 @@
+{
+  "version": 1,
+  "title": "Corrugated iron stock windbreak",
+  "units": "metres, kg, N*s",
+  "axes": "Y up",
+  "description": "Freestanding stock shelter screen with rear raking timber braces and damaged iron.",
+  "bounds_m": {
+    "min": [
+      -3.24,
+      0.0,
+      -0.2787128430889967
+    ],
+    "max": [
+      3.24,
+      3.45,
+      1.69
+    ]
+  },
+  "parts": [
+    {
+      "id": "foot_post_0",
+      "kind": "footing",
+      "center_m": [
+        -3.0,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "post_0",
+      "kind": "hardwood_post",
+      "center_m": [
+        -3.0,
+        1.8150000000000002,
+        0.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "foot_post_0"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ],
+      "source_shed_part": "post_0_F",
+      "source_stock_dimensions_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "brace_foot_0",
+      "kind": "footing",
+      "center_m": [
+        -3.0,
+        0.1,
+        1.45
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "raking_brace_0",
+      "kind": "hardwood_post",
+      "center_m": [
+        -3.0,
+        1.435,
+        0.725
+      ],
+      "collision_box_m": [
+        0.23,
+        2.829734969922095,
+        0.23
+      ],
+      "mass_kg": 116.76,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "post_0",
+        "brace_foot_0"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8489204909766285,
+          0
+        ],
+        [
+          0,
+          0.8489204909766285,
+          0
+        ]
+      ],
+      "source_shed_part": "post_0_F",
+      "source_stock_dimensions_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "cut_to_length": true
+    },
+    {
+      "id": "foot_post_1",
+      "kind": "footing",
+      "center_m": [
+        0.0,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "post_1",
+      "kind": "hardwood_post",
+      "center_m": [
+        0.0,
+        1.8150000000000002,
+        0.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "foot_post_1"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ],
+      "source_shed_part": "post_0_F",
+      "source_stock_dimensions_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "brace_foot_1",
+      "kind": "footing",
+      "center_m": [
+        0.0,
+        0.1,
+        1.45
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "raking_brace_1",
+      "kind": "hardwood_post",
+      "center_m": [
+        0.0,
+        1.435,
+        0.725
+      ],
+      "collision_box_m": [
+        0.23,
+        2.829734969922095,
+        0.23
+      ],
+      "mass_kg": 116.76,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "post_1",
+        "brace_foot_1"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8489204909766285,
+          0
+        ],
+        [
+          0,
+          0.8489204909766285,
+          0
+        ]
+      ],
+      "source_shed_part": "post_0_F",
+      "source_stock_dimensions_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "cut_to_length": true
+    },
+    {
+      "id": "foot_post_2",
+      "kind": "footing",
+      "center_m": [
+        3.0,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "post_2",
+      "kind": "hardwood_post",
+      "center_m": [
+        3.0,
+        1.8150000000000002,
+        0.0
+      ],
+      "collision_box_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "mass_kg": 134.93,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "foot_post_2"
+      ],
+      "minimum_supports": 1,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.981,
+          0
+        ],
+        [
+          0,
+          0.981,
+          0
+        ]
+      ],
+      "source_shed_part": "post_0_F",
+      "source_stock_dimensions_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "brace_foot_2",
+      "kind": "footing",
+      "center_m": [
+        3.0,
+        0.1,
+        1.45
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "raking_brace_2",
+      "kind": "hardwood_post",
+      "center_m": [
+        3.0,
+        1.435,
+        0.725
+      ],
+      "collision_box_m": [
+        0.23,
+        2.829734969922095,
+        0.23
+      ],
+      "mass_kg": 116.76,
+      "break_impulse_ns": 2200.0,
+      "supports": [
+        "post_2",
+        "brace_foot_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_post",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8489204909766285,
+          0
+        ],
+        [
+          0,
+          0.8489204909766285,
+          0
+        ]
+      ],
+      "source_shed_part": "post_0_F",
+      "source_stock_dimensions_m": [
+        0.23,
+        3.27,
+        0.23
+      ],
+      "cut_to_length": true
+    },
+    {
+      "id": "rail_0_0",
+      "kind": "wall_rail",
+      "center_m": [
+        -1.5,
+        0.55,
+        0.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0",
+        "post_1"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_rail_0_F_0",
+      "source_stock_dimensions_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "rail_0_1",
+      "kind": "wall_rail",
+      "center_m": [
+        -1.5,
+        1.65,
+        0.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0",
+        "post_1"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_rail_0_F_0",
+      "source_stock_dimensions_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "rail_0_2",
+      "kind": "wall_rail",
+      "center_m": [
+        -1.5,
+        2.78,
+        0.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_0",
+        "post_1"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_rail_0_F_0",
+      "source_stock_dimensions_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_0_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        -2.625,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.29500000000000004
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_0_0",
+        "rail_0_1",
+        "rail_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_1",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.29500000000000004
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_0_1",
+      "kind": "wall_sheet",
+      "center_m": [
+        -1.875,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_0_0",
+        "rail_0_1",
+        "rail_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_0",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_0_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        -1.125,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_0_0",
+        "rail_0_1",
+        "rail_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_0",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_0_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        -0.375,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_0_0",
+        "rail_0_1",
+        "rail_0_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_0",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "rail_1_0",
+      "kind": "wall_rail",
+      "center_m": [
+        1.5,
+        0.55,
+        0.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_1",
+        "post_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_rail_0_F_0",
+      "source_stock_dimensions_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "rail_1_1",
+      "kind": "wall_rail",
+      "center_m": [
+        1.5,
+        1.65,
+        0.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_1",
+        "post_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_rail_0_F_0",
+      "source_stock_dimensions_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "rail_1_2",
+      "kind": "wall_rail",
+      "center_m": [
+        1.5,
+        2.78,
+        0.0
+      ],
+      "collision_box_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "mass_kg": 31.12,
+      "break_impulse_ns": 620.0,
+      "supports": [
+        "post_1",
+        "post_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "fence_rail",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_rail_0_F_0",
+      "source_stock_dimensions_m": [
+        0.095,
+        3.0,
+        0.14
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_1_0",
+      "kind": "wall_sheet",
+      "center_m": [
+        0.375,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_1_0",
+        "rail_1_1",
+        "rail_1_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_0",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_1_2",
+      "kind": "wall_sheet",
+      "center_m": [
+        1.875,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_1_0",
+        "rail_1_1",
+        "rail_1_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_0",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "iron_1_3",
+      "kind": "wall_sheet",
+      "center_m": [
+        2.625,
+        1.76,
+        -0.14
+      ],
+      "collision_box_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "mass_kg": 12.24,
+      "break_impulse_ns": 95.0,
+      "supports": [
+        "rail_1_0",
+        "rail_1_1",
+        "rail_1_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "wall_0_F_0",
+      "source_stock_dimensions_m": [
+        0.79,
+        2.98,
+        0.075
+      ],
+      "cut_to_length": false
+    }
+  ],
+  "graph_checks": {
+    "initial_released": [],
+    "single_release_counts": {
+      "post_0": 9,
+      "raking_brace_0": 1,
+      "post_1": 15,
+      "raking_brace_1": 1,
+      "post_2": 8,
+      "raking_brace_2": 1,
+      "rail_0_0": 1,
+      "rail_0_1": 1,
+      "rail_0_2": 1,
+      "iron_0_0": 1,
+      "iron_0_1": 1,
+      "iron_0_2": 1,
+      "iron_0_3": 1,
+      "rail_1_0": 1,
+      "rail_1_1": 1,
+      "rail_1_2": 1,
+      "iron_1_0": 1,
+      "iron_1_2": 1,
+      "iron_1_3": 1
+    }
+  }
+}

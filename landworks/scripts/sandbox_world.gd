@@ -21,6 +21,7 @@ const PROBE = preload("res://landworks/scripts/frame_probe.gd")
 const PAD = preload("res://landworks/scripts/pad_bindings.gd")
 const PAD_SETUP = preload("res://landworks/scripts/pad_setup_screen.gd")
 const FILL_GAUGES = preload("res://landworks/scripts/fill_gauges.gd")
+const MINIMAP = preload("res://landworks/scripts/minimap.gd")
 const BUILD = preload("res://landworks/scripts/build_info.gd")
 const GRADING = preload("res://landworks/scripts/grading_jobs.gd")
 const DUST = preload("res://landworks/scripts/dust_fx.gd")
@@ -46,8 +47,18 @@ var auger_run_key_down := false
 # found. M takes it onto the arm (the stand is left empty) and back.
 const AUGER_STAND := Vector3(10.0, 0.0, 3.0)
 var auger_parked: Node3D
-# The soil gauges (fill_gauges.gd), top right.
+# The soil gauges (fill_gauges.gd): one for each carrier, floating by it on
+# screen while it holds soil and gone when it is empty.
 var fill_gauges: Control
+var floating_gauges: Dictionary = {}
+# The round map, top right (minimap.gd).
+var minimap: Control
+# The HUD says little by default (2026-12-18, "greatly reduce the amount of
+# text"): the machine, its one number that matters, and only what needs
+# acting on. F12 shows everything it used to say.
+var hud_details := false
+var hud_panel: ColorRect
+var job_panel: ColorRect
 # The pad's site menu (R-click): what the keyboard has on F-keys and letters
 # that is done now and then. Up/down on the D-pad picks, A does it, B or
 # R-click again closes it. While it is up the machines read nothing from the
@@ -280,6 +291,9 @@ var water: Node3D
 var weather: Node3D
 var animals: Node3D
 var demolition: Node3D
+# Every destructible structure: the old shed (the demolition job), the
+# farm's timber sheds and the Rural Reuse pack's structures.
+var structures: Array = []
 var sun_light: DirectionalLight3D
 var world_env: Environment
 var build_label: Label
@@ -452,6 +466,7 @@ func _ready() -> void:
         add_child(grab)
     _build_animals()
     _build_demolition()
+    _build_structures()
     _build_mowing()
     _select_machine(0 if smoke else 1)
     tractor_start = tractor.global_position
@@ -921,7 +936,51 @@ func _update_fill_gauges() -> void:
         list.append(["Tipper", float(tipper.load_m3) / maxf(float(tipper.CAPACITY_M3), 0.01),
             active_machine == 0 and _towed() == tipper])
     fill_gauges.set_gauges(list)
-    fill_gauges.position = Vector2(get_viewport().get_visible_rect().size.x - fill_gauges.size.x - 14.0, 104.0)
+    # Kept for anything that reads it, but not drawn: each gauge floats by
+    # its own carrier instead.
+    fill_gauges.visible = false
+    var cam := get_viewport().get_camera_3d()
+    var screen := get_viewport().get_visible_rect().size
+    for g in list:
+        var label: String = g[0]
+        var gauge: Control = floating_gauges.get(label)
+        if gauge == null:
+            gauge = FILL_GAUGES.new()
+            gauge.name = "Floating" + label
+            gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+            fill_gauges.get_parent().add_child(gauge)
+            floating_gauges[label] = gauge
+        var anchor := _fill_anchor(label)
+        var show: bool = float(g[1]) > 0.005 and cam != null and anchor != Vector3.INF \
+            and not cam.is_position_behind(anchor) and cam.global_position.distance_to(anchor) < 60.0
+        if show:
+            gauge.set_gauges([g])
+            var at := cam.unproject_position(anchor)
+            show = Rect2(Vector2.ZERO, screen).grow(-20.0).has_point(at)
+            gauge.position = at - Vector2(gauge.size.x * 0.5, gauge.size.y)
+        gauge.visible = show
+
+# Where a carrier's floating gauge hangs: a little over the soil in it.
+func _fill_anchor(label: String) -> Vector3:
+    match label:
+        "Bucket":
+            if digger != null and is_instance_valid(digger.bucket):
+                return digger.bucket.global_position + Vector3.UP * 1.1
+        "Trailer":
+            if is_instance_valid(trailer) and is_instance_valid(trailer.tray):
+                return trailer.tray.global_position + Vector3.UP * 1.6
+        "Tipper":
+            if tipper != null and is_instance_valid(tipper.tray):
+                return tipper.tray.global_position + Vector3.UP * 1.6
+    return Vector3.INF
+
+# The body of the machine in hand, and of all three, for the map.
+func machine_body() -> Node3D:
+    var bodies := machine_bodies()
+    return bodies[active_machine] if active_machine < bodies.size() else null
+
+func machine_bodies() -> Array:
+    return [tractor, digger.undercarriage if digger != null else null, car]
 
 func _build_auger_stand() -> void:
     var at := Vector3(AUGER_STAND.x, earth.surface_height(AUGER_STAND), AUGER_STAND.z)
@@ -1994,18 +2053,286 @@ func _build_demolition() -> void:
     add_child(demolition)
     demolition.global_position = Vector3(DEMOLITION_AT.x, low, DEMOLITION_AT.y)
     demolition.build(Callable(countryside, "ground"))
-    for id in demolition.bodies:
-        var body = demolition.bodies[id]
-        if body is RigidBody3D:
-            props.append(body)
-    demolition.machines = _vehicle_of.keys()
+    _register_structure(demolition)
     if not smoke:
         var saved: Dictionary = MEMORY.load_shed()
         if not saved.is_empty():
             demolition.restore(saved)
 
+# The old shed's record, as it always was, and beside it under "structures"
+# every other structure that has lost or been hurt in a piece.
 func _shed_record() -> Dictionary:
-    return demolition.record() if demolition != null else {}
+    var out: Dictionary = demolition.record() if demolition != null else {}
+    var others := {}
+    for owner in structures:
+        if owner == demolition or not is_instance_valid(owner):
+            continue
+        var r: Dictionary = owner.record()
+        if not (r["down"] as Dictionary).is_empty() or not (r["damage"] as Dictionary).is_empty():
+            others[str(owner.name)] = r
+    if not others.is_empty():
+        out["structures"] = others
+    return out
+
+# --- the farm's timber sheds and the Rural Reuse structures ---
+#
+# Every working shed on the farm is the derelict timber shed, stood on the
+# level pad countryside made for it (2026-12-18, asked for: "use the
+# destructible shed as the service centre"). Its front - the long side,
+# local -z - is opened right up, the iron and rails across it left out, so
+# all four bays can be driven into; the loose timber the pack leaves on the
+# floor is left out too. It services vehicles while half its roof stands.
+#
+# Then the Rural Reuse pack (assets/reuse), from its manifests: a lean-to by
+# the yard shed, a windbreak and a stockyard with its loading ramp in the
+# south paddock, and a bridge over the creek where it swings furthest west.
+# The lean-to, windbreak and stockyard are each a small salvage job with
+# their own bay; the ramp and bridge are destructible but not jobs.
+const REUSE_DIR := "res://landworks/assets/reuse/"
+const SERVICE_ROOF_SHARE := 0.5
+const BRIDGE_Z: float = COUNTRYSIDE.BRIDGE_Z
+const STOCKYARD_AT := Vector2(-55.0, 61.0)
+const STOCKYARD_YAW := -PI * 0.5
+# id, x, z, yaw, salvage bay offset (structure frame), bay size, bearers, goal
+const REUSE_JOBS := [
+    ["lean_to", -30.0, 30.0, 0.0, Vector3(0.0, 0.0, 7.5), Vector3(6.0, 3.0, 4.0), [-2.0, 0.0, 2.0], 15],
+    ["windbreak", 5.0, 62.5, 0.0, Vector3(0.0, 0.0, -5.0), Vector3(6.0, 3.0, 4.0), [-2.0, 0.0, 2.0], 6],
+    ["stockyard", STOCKYARD_AT.x, STOCKYARD_AT.y, STOCKYARD_YAW, Vector3(0.0, 0.0, 8.0), Vector3(6.0, 3.0, 4.0), [-2.0, 0.0, 2.0], 14],
+]
+
+func _build_structures() -> void:
+    if countryside == null or not ResourceLoader.exists(DEMOLITION.MODEL):
+        return
+    var front := _shed_front_ids()
+    for site in countryside.timber_sheds:
+        var shed = DEMOLITION.new()
+        shed.name = "TimberShed_" + str(site.name)
+        shed.title = _shed_name(str(site.name)).to_upper()
+        shed.with_bay = false
+        shed.job = false
+        shed.loose_start = false
+        shed.omit = front
+        add_child(shed)
+        # On the pad: its top is 60 mm over the site's origin.
+        shed.global_transform = (site as Node3D).global_transform * Transform3D(Basis(), Vector3(0.0, 0.06, 0.0))
+        shed.build(Callable(countryside, "ground"))
+        _register_structure(shed)
+        for bay in countryside.service_bays:
+            if str(bay[2]) == str(site.name) and bay.size() == 3:
+                bay.append(shed)
+    for spec in REUSE_JOBS:
+        var owner = _reuse(str(spec[0]), Vector2(spec[1], spec[2]), float(spec[3]))
+        if owner == null:
+            continue
+        owner.job = true
+        owner.stack_goal = int(spec[7])
+    _build_loading_ramp()
+    _build_bridge()
+    if not smoke:
+        var saved: Dictionary = MEMORY.load_shed().get("structures", {})
+        for owner in structures:
+            if owner != demolition and saved.has(str(owner.name)):
+                owner.restore(saved[str(owner.name)])
+    for owner in structures:
+        for id in owner.down:
+            _piece_down(owner, id)
+
+# The front of the derelict shed (its long side at local z -4): the wall
+# iron and rails across it, and the loose timber on its floor.
+func _shed_front_ids() -> Array:
+    var out: Array = []
+    var file := FileAccess.open(DEMOLITION.MANIFEST, FileAccess.READ)
+    if file == null:
+        return out
+    var data = JSON.parse_string(file.get_as_text())
+    if not (data is Dictionary):
+        return out
+    for part in data.get("parts", []):
+        var kind := str(part["kind"])
+        if bool(part["initially_loose"]) or (kind in ["wall_sheet", "wall_rail"] and float(part["center_m"][2]) < -3.5):
+            out.append(str(part["id"]))
+    return out
+
+# One of the pack's structures, stood on the ground at (x, z): its footings'
+# feet on the highest ground under any of them. `bay` false for no job.
+func _reuse(id: String, at: Vector2, yaw: float, with_bay := true, decks: Array = [], y := NAN) -> Node3D:
+    var model := REUSE_DIR + id + "/" + id + ".glb"
+    if not ResourceLoader.exists(model):
+        return null
+    var owner = DEMOLITION.new()
+    owner.name = "Reuse_" + id
+    owner.model_path = model
+    owner.manifest_path = REUSE_DIR + id + "/manifest.json"
+    owner.title = id.replace("_", " ").to_upper()
+    owner.with_bay = with_bay
+    owner.job = with_bay
+    owner.loose_start = false
+    owner.deck_prefixes = decks
+    for spec in REUSE_JOBS:
+        if spec[0] == id:
+            owner.bay_offset = spec[4]
+            owner.bay_size = spec[5]
+            owner.bearers = spec[6]
+    var basis := Basis(Vector3.UP, yaw)
+    var box := _footprint(owner.manifest_path)
+    var low := INF
+    var high := -INF
+    for u in range(5):
+        for v in range(5):
+            var p: Vector3 = basis * Vector3(lerpf(box.position.x, box.end.x, u / 4.0), 0.0,
+                lerpf(box.position.y, box.end.y, v / 4.0))
+            var g := _ground_at(at.x + p.x, at.y + p.z)
+            low = minf(low, g)
+            high = maxf(high, g)
+    add_child(owner)
+    if is_nan(y):
+        # A levelled gravel pad, its top 60 mm over the highest ground under
+        # the footings and battered down to the lowest: footings all bear,
+        # none hangs over a dip.
+        var pad := Node3D.new()
+        pad.name = "Pad"
+        owner.add_child(pad)
+        var middle: Vector3 = basis * Vector3(box.get_center().x, 0.0, box.get_center().y)
+        pad.global_transform = Transform3D(basis, Vector3(at.x + middle.x, high, at.y + middle.z))
+        countryside._slab(pad, box.size * 0.5 + Vector2(0.4, 0.4), high - low + 0.3, Color("#8d826f"))
+        high += 0.06
+    else:
+        high = y
+    owner.global_transform = Transform3D(basis, Vector3(at.x, high, at.y))
+    owner.build(Callable(self, "_ground_at"))
+    _register_structure(owner)
+    # The stock walk round it, not through it.
+    countryside.keep_clear.append([at, 5.5])
+    return owner
+
+# A standing piece is not a loose load: the tick's loops over `props`
+# (sleep, ground drag, the speeds before contact, the chain's search) cost
+# 5 ms a tick with all 1150 pieces of ten structures in them. A piece joins
+# them when it comes down; the chain sees standing pieces only of the
+# structures within its reach (_strap_candidates).
+# The ground as it is: the dug soil inside the yard, the landform outside.
+func _ground_at(x: float, z: float) -> float:
+    var p := Vector3(x, 0.0, z)
+    if earth != null and earth.has_position(p):
+        return float(earth.surface_height_mesh(p))
+    return countryside.ground(x, z)
+
+# The footings' spread, x by z in the structure's frame, half a metre round.
+func _footprint(manifest: String) -> Rect2:
+    var box := Rect2()
+    var file := FileAccess.open(manifest, FileAccess.READ)
+    var data = JSON.parse_string(file.get_as_text()) if file != null else null
+    if data is Dictionary:
+        var first := true
+        for part in data.get("parts", []):
+            if str(part["kind"]) != "footing":
+                continue
+            var c := Vector2(float(part["center_m"][0]), float(part["center_m"][2]))
+            if first:
+                box = Rect2(c, Vector2.ZERO)
+                first = false
+            box = box.expand(c)
+    return box.grow(0.5)
+
+func _register_structure(owner: Node3D) -> void:
+    owner.machines = _vehicle_of.keys()
+    owner.piece_down.connect(func(id: String) -> void: _piece_down(owner, id))
+    structures.append(owner)
+
+func _piece_down(owner: Node3D, id: String) -> void:
+    var body = owner.bodies.get(id)
+    if body is RigidBody3D and not body in props:
+        props.append(body)
+
+const STRAP_REACH_M := 20.0
+func _strap_candidates() -> Array:
+    var near: Array = []
+    var hook: Vector3 = digger.hook_point()
+    for owner in structures:
+        if not is_instance_valid(owner) or owner.global_position.distance_to(hook) > STRAP_REACH_M:
+            continue
+        for id in owner.bodies:
+            if not owner.down.has(id) and owner.bodies[id] is RigidBody3D:
+                near.append(owner.bodies[id])
+    if near.is_empty():
+        return props
+    return props + near
+
+# The ramp stands at the stockyard's gate, low end against it, its raised
+# end out to where a truck would back up.
+func _build_loading_ramp() -> void:
+    var yard_basis := Basis(Vector3.UP, STOCKYARD_YAW)
+    var gate_out: Vector3 = yard_basis * Vector3(-1.63, 0.0, -3.65 - 0.45 - 1.69)
+    _reuse("loading_ramp", STOCKYARD_AT + Vector2(gate_out.x, gate_out.z),
+        STOCKYARD_YAW + PI * 0.5, false, ["deck_", "stringer_"])
+
+# The bridge spans the creek square across it (the creek runs along z
+# here), its footings on the two banks; earth approaches lead up from the
+# floodplain to its deck at each end.
+func _build_bridge() -> void:
+    var cx: float = EARTH.creek_centre_x(BRIDGE_Z - countryside.origin.z) + countryside.origin.x
+    var ground := 0.0
+    for side in [-1.0, 1.0]:
+        ground += _ground_at(cx + side * 3.72, BRIDGE_Z)
+    ground *= 0.5
+    var bridge := _reuse("timber_bridge", Vector2(cx, BRIDGE_Z), 0.0, false, ["deck_", "stringer_"], ground)
+    if bridge == null:
+        return
+    for side in [-1.0, 1.0]:
+        _bridge_approach(bridge, side)
+    countryside.keep_clear.append([Vector2(cx, BRIDGE_Z), 9.0])
+    # The gravel road to each approach's foot; none on the boards. It is
+    # drawn on the soil as the world starts: dug out later, it stays put.
+    var height := Callable(self, "_ground_at")
+    countryside.gravel_strip(COUNTRYSIDE.BRIDGE_ROAD_FROM_X, cx - APPROACH_OUTER + 0.3, BRIDGE_Z, height)
+    countryside.gravel_strip(cx + APPROACH_OUTER - 0.3, countryside.grid_max().x + 1.0, BRIDGE_Z, height)
+
+# The deck planks' tops (the pack's bounds), and the approach butting up to
+# the end planks (their outer faces at 3.88 m) over the stringers' ends: a
+# 4 cm step and a 17 cm gap there jolted a car crossing at walking pace.
+const BRIDGE_DECK_TOP := 0.70
+const APPROACH_INNER := 3.89
+const APPROACH_OUTER := 8.5
+const APPROACH_HALF_WIDTH := 1.6
+func _bridge_approach(bridge: Node3D, side: float) -> void:
+    var root := bridge.global_position
+    var inner_g: float = _ground_at(root.x + side * APPROACH_INNER, root.z) - root.y
+    var outer_g: float = _ground_at(root.x + side * APPROACH_OUTER, root.z) - root.y
+    var foot := minf(inner_g, outer_g) - 0.4
+    var top_in := BRIDGE_DECK_TOP
+    var top_out := maxf(outer_g + 0.03, 0.0)
+    var points: Array[Vector3] = []
+    for y_pair in [[top_in, top_out], [foot, foot]]:
+        for z in [-APPROACH_HALF_WIDTH, APPROACH_HALF_WIDTH]:
+            points.append(Vector3(side * APPROACH_INNER, y_pair[0], z))
+            points.append(Vector3(side * APPROACH_OUTER, y_pair[1], z))
+    var body := StaticBody3D.new()
+    body.name = "BridgeApproach_%s" % ("E" if side > 0.0 else "W")
+    body.collision_layer = 1
+    body.collision_mask = 0
+    var hull := ConvexPolygonShape3D.new()
+    hull.points = PackedVector3Array(points)
+    var shape := CollisionShape3D.new()
+    shape.shape = hull
+    body.add_child(shape)
+    # Drawn as the hull itself: a wedge of packed gravel.
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # points: 0 in-top-z0 1 out-top-z0 2 in-top-z1 3 out-top-z1, 4..7 the same at the foot.
+    for quad in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6]]:
+        for tri in [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]:
+            for k in tri:
+                st.add_vertex(points[k])
+    st.generate_normals()
+    var mesh := MeshInstance3D.new()
+    mesh.mesh = st.commit()
+    var gravel := StandardMaterial3D.new()
+    gravel.albedo_color = Color("#8d826f")
+    gravel.roughness = 0.95
+    gravel.cull_mode = BaseMaterial3D.CULL_DISABLED
+    mesh.material_override = gravel
+    body.add_child(mesh)
+    bridge.add_child(body)
 
 # Each vehicle's damage, for the site save.
 func _damage_record() -> Array:
@@ -2130,7 +2457,7 @@ func _vehicle_contacts() -> void:
                     damages[mine].struck(closing * m_theirs / maxf(m_mine + m_theirs, 1.0), at)
                 if _hurts(other, v_theirs, v_mine):
                     damages[theirs].struck(closing * m_mine / maxf(m_mine + m_theirs, 1.0), at)
-            elif (other as Node).has_meta("shed_owner") and demolition != null \
+            elif (other as Node).has_meta("shed_owner") and is_instance_valid(other.get_meta("shed_owner")) \
                     and (not (other is RigidBody3D) or (other as RigidBody3D).freeze):
                 _shed_blow(rb, mine, other, v_mine, at)
             elif other is RigidBody3D and props.has(other):
@@ -2163,19 +2490,23 @@ func _vehicle_contacts() -> void:
 # or tractor carries on through with most of its speed); one lying still is
 # just woken to move.
 func _shed_blow(rb: RigidBody3D, mine: int, piece: Node, v_mine: Vector3, at: Vector3) -> void:
-    if not demolition.down.has(str(piece.get_meta("shed_piece_id", ""))):
+    var owner = piece.get_meta("shed_owner")
+    if not owner.down.has(str(piece.get_meta("shed_piece_id", ""))):
         var speed := v_mine.length()
-        if speed < demolition.BLOW_FROM_MPS:
+        # A bridge or ramp deck is driven on: only coming down onto it hits.
+        if piece.has_meta("deck"):
+            speed = maxf(-v_mine.y, 0.0)
+        if speed < owner.BLOW_FROM_MPS:
             return
         var kg: float = _vehicle_mass[mine]
         if mine == 1 and rb != digger.undercarriage and rb != digger.upper:
             kg = EXCAVATOR_TOOL_KG
-        if demolition.hit(piece, speed * kg) and mine != 1:
+        if owner.hit(piece, speed * kg) and mine != 1:
             rb.linear_velocity = v_mine * 0.75
             if _hurts(rb, v_mine, Vector3.ZERO):
                 damages[mine].struck(speed * FENCE_BLOW_SHARE, at)
     else:
-        demolition.free_piece(piece)
+        owner.free_piece(piece)
 
 # --- the excavator's tools ---
 
@@ -2251,19 +2582,20 @@ func _update_grab(delta: float) -> void:
         damages[k].soak(GRAB_CRUSH_PCT_S * DAMAGE_RATE * grab.squeeze * delta, "crushed in the grab")
     # A standing piece of the old shed, held and pulled, comes away once the
     # pull has done the work its joints take to break.
-    if demolition == null:
+    if structures.is_empty():
         return
     var holding := {}
     for body in grab.gripped():
         if not (body as Node).has_meta("shed_owner"):
             continue
+        var owner = body.get_meta("shed_owner")
         var id := str(body.get_meta("shed_piece_id", ""))
-        if id == "" or demolition.down.has(id):
+        if id == "" or not is_instance_valid(owner) or owner.down.has(id):
             continue
         holding[body] = _grab_hold.get(body, grab.head.global_position)
         var strain := clampf(grab.head.global_position.distance_to(holding[body]) / GRAB_PULL_M, 0.0, 1.0)
         if strain > 0.0:
-            demolition.hit(body, GRAB_PULL_NS * strain * grab.squeeze * delta)
+            owner.hit(body, GRAB_PULL_NS * strain * grab.squeeze * delta)
     _grab_hold = holding
 
 func _hurts(body: Node, v_self: Vector3, v_other: Vector3) -> bool:
@@ -2292,11 +2624,18 @@ func _bay_at(at: Vector3) -> String:
     if countryside == null:
         return ""
     for bay in countryside.service_bays:
+        if not _bay_works(bay):
+            continue
         var local: Vector3 = (bay[0] as Transform3D).affine_inverse() * at
         var half: Vector3 = bay[1]
         if absf(local.x) <= half.x and absf(local.z) <= half.z and local.y > -1.0 and local.y < 3.5:
             return _shed_name(str(bay[2]))
     return ""
+
+# A timber shed services while half its roof stands.
+func _bay_works(bay: Array) -> bool:
+    return bay.size() < 4 or not is_instance_valid(bay[3]) \
+        or float(bay[3].roof_share()) >= SERVICE_ROOF_SHARE
 
 static func _shed_name(label: String) -> String:
     return label.capitalize().replace("Farm Shed", "yard shed").to_lower()
@@ -2308,6 +2647,8 @@ func nearest_shed(from: Vector3) -> Array:
     var best: Array = []
     var best_d := INF
     for bay in countryside.service_bays:
+        if not _bay_works(bay):
+            continue
         var at: Vector3 = (bay[0] as Transform3D).origin
         var d := Vector2(at.x - from.x, at.z - from.z).length()
         if d < best_d:
@@ -2457,16 +2798,29 @@ func damage_score() -> Dictionary:
         out["services"] += int(d.services)
     return out
 
+# The nearest salvage job within 60 m: the old shed, or one of the pack's.
 func _demolition_hud() -> String:
-    if demolition == null or active_machine > 2:
+    if structures.is_empty() or active_machine > 2:
         return ""
     var body: Node3D = [tractor, digger.undercarriage, car][active_machine]
-    if body == null or Vector2(body.global_position.x - DEMOLITION_AT.x, body.global_position.z - DEMOLITION_AT.y).length() > 60.0:
+    if body == null:
+        return ""
+    var near = null
+    var best := 60.0
+    for owner in structures:
+        if not is_instance_valid(owner) or not owner.job:
+            continue
+        var at: Vector3 = owner.global_position
+        var d := Vector2(body.global_position.x - at.x, body.global_position.z - at.z).length()
+        if d < best:
+            best = d
+            near = owner
+    if near == null:
         return ""
     var hint := ""
-    if active_machine == 1 and grab != null and not grab.mounted and not demolition.completed:
-        hint = "  (M until the grab is on: it pulls the shed apart and stacks it)"
-    return "\n" + demolition.hud_text() + hint
+    if active_machine == 1 and grab != null and not grab.mounted and not near.completed:
+        hint = "  (M until the grab is on: it pulls %s apart and stacks it)" % ("the shed" if near == demolition else "it")
+    return "\n" + near.hud_text() + hint
 
 func _damage_hud() -> String:
     if damages.is_empty() or active_machine >= damages.size():
@@ -2497,6 +2851,7 @@ func _build_ui() -> void:
     canvas.name = "GameHUD"
     add_child(canvas)
     var bg := ColorRect.new()
+    hud_panel = bg
     bg.name = "CompactGlassHUD"
     bg.color = Color(0.045,0.085,0.084,0.76)
     bg.size = Vector2(565,111)
@@ -2511,6 +2866,15 @@ func _build_ui() -> void:
     fill_gauges = FILL_GAUGES.new()
     fill_gauges.name = "FillGauges"
     canvas.add_child(fill_gauges)
+    minimap = MINIMAP.new()
+    minimap.name = "Minimap"
+    canvas.add_child(minimap)
+    minimap.setup(self)
+    minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    minimap.offset_left = -minimap.size.x - 10.0
+    minimap.offset_right = -10.0
+    minimap.offset_top = 80.0
+    minimap.offset_bottom = 80.0 + minimap.size.y
     site_menu_panel = ColorRect.new()
     site_menu_panel.name = "SiteMenu"
     site_menu_panel.color = Color(0.045,0.085,0.084,0.88)
@@ -2525,6 +2889,7 @@ func _build_ui() -> void:
     site_menu_panel.add_child(site_menu_label)
     # The job panel: bottom-left, out of the way of the machine.
     var job_bg := ColorRect.new()
+    job_panel = job_bg
     job_bg.name = "GradingJobPanel"
     job_bg.color = Color(0.045,0.085,0.084,0.70)
     job_bg.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -2648,6 +3013,7 @@ func _build_ui() -> void:
     instructions.text += "\n   The rollover tipper by the shed hitches the same way; N/B roll its bin"
     instructions.text += "\nM — swap the bucket for the post-hole auger (on its stand east of the excavator); Space starts and stops it"
     instructions.text += "\nF5 - save the site now      Esc - save and quit"
+    instructions.text += "\nF12 - the full readout (the HUD is kept short); the map, top right, turns with the view"
     instructions.text += "\nF8 — reset all machines to start (the ground stays as dug)"
     instructions.text += "\nH — drop the hitch; reverse the ball under the ring to re-couple"
     instructions.text += "\nV — cab/follow   Arrows / right-drag — look   Home — centre"
@@ -2731,6 +3097,7 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.keycode == KEY_F3 and grading != null: _next_job()
         if event.keycode == KEY_F4 and grading != null: grading.toggle_overlay()
         if event.keycode == KEY_F11 and weather != null: weather.cycle()
+        if event.keycode == KEY_F12: hud_details = not hud_details
     if cab.seated:
         if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
             cab.look(-event.relative.x*0.12,-event.relative.y*0.12)
@@ -2876,12 +3243,12 @@ func _physics_process(delta: float) -> void:
     _update_mowing(delta)
     PROBE.enter("  strap search")
     if grab == null or not grab.mounted:
-        digger.update_strap(props)
+        digger.update_strap(_strap_candidates())
     # The chain has a piece of the old shed: it is taken - out of the
     # structure if it was standing, or woken where it lay.
     var on_chain: RigidBody3D = digger.attached_load
-    if demolition != null and on_chain != null and on_chain.has_meta("shed_owner") and on_chain.freeze:
-        demolition.free_piece(on_chain)
+    if on_chain != null and on_chain.has_meta("shed_owner") and on_chain.freeze:
+        on_chain.get_meta("shed_owner").free_piece(on_chain)
     PROBE.leave("  strap search")
     # Placement and interlock run after the solver has stepped, so what the
     # yard reads is where the blocks actually ended up this tick. It is handed
@@ -3726,7 +4093,7 @@ func _process(delta: float) -> void:
         var hook_pressed := active_machine == 1 and (
             Input.is_key_pressed(KEY_G) or couple_pad)
         if hook_pressed and not hook_down:
-            hook_status = (digger.toggle_hook(props) if grab == null or not grab.mounted
+            hook_status = (digger.toggle_hook(_strap_candidates()) if grab == null or not grab.mounted
                 else "The chain is off while the grab is on (M changes tool)")
         hook_down = hook_pressed
         var drop_pressed := Input.is_key_pressed(KEY_H) or (
@@ -3891,6 +4258,111 @@ func _process(delta: float) -> void:
         job_label.text = grading.hud_text()
     if active_machine == 0 and mower != null:
         status.text += "\n%s  |  Space PTO  |  [ ] height  |  H drop" % mower.status()
+    if not hud_details:
+        status.text = _compact_hud(speed)
+        if job_label != null:
+            job_label.text = _compact_job(job_label.text)
+    _fit_hud_panels()
+    if minimap != null:
+        minimap.refresh(get_process_delta_time())
+
+# The few words the HUD shows by default: the machine and its one number,
+# then only what wants doing - damage, a fire, a coupling ready, deep water,
+# a salvage job close by. Everything else is on F12 (and F1 for controls).
+func _compact_hud(speed: float) -> String:
+    var head := ""
+    if active_machine == 2:
+        head = "XC90   %.0f km/h  %s" % [absf(car.speed_kmh), ("R" if car.gear < 0 else "D%d" % car.gear)]
+    elif active_machine == 0:
+        head = "B7100   %.1f km/h" % speed
+        if hitch_coupler != null and hitch_coupler.is_coupled():
+            head += "   towing"
+        elif hitch_coupler != null and hitch_coupler.in_zone():
+            head += "   hold still to couple"
+    else:
+        head = "KX080   bucket %.0f L" % (soil_bucket_m3 * 1000.0)
+        if grab != null and grab.mounted:
+            head = "KX080   grab"
+        elif auger != null and auger.mounted:
+            head = "KX080   auger %s" % ("on" if absf(auger.rpm) > 1.0 else "off")
+        if digger.strap.is_coupled():
+            head += "   chain %.0f kg" % digger.strap.partner.mass
+    head += "      F1 keys  F12 info"
+    var notes: Array = []
+    if not damages.is_empty() and active_machine < damages.size():
+        var d = damages[active_machine]
+        if d.burning():
+            notes.append("ENGINE ON FIRE")
+        elif d.hazard == "flooding":
+            notes.append("ENGINE FLOODING")
+        if d.service_progress > 0.0:
+            notes.append("servicing %d%%" % roundi(d.service_progress * 100.0))
+        elif d.damage >= 1.0:
+            var line := "damage %d%%" % roundi(d.damage)
+            var shed := nearest_shed(machine_body().global_position)
+            if not shed.is_empty():
+                var to: Vector3 = shed[0] - machine_body().global_position
+                var points := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+                line += ", shed %d m %s" % [roundi(Vector2(to.x, to.z).length()),
+                    points[int(round(fposmod(atan2(to.x, -to.z), TAU) / (TAU / 8.0))) % 8]]
+            notes.append(line)
+    var job = _near_job()
+    if job != null:
+        notes.append("%s %d/%d stacked" % [str(job.title).capitalize(), job.salvaged, job.stack_goal]
+            if not job.completed else "%s done" % str(job.title).capitalize())
+    if water != null:
+        var wading: float = water.depth_at(machine_body().global_position)
+        if wading > 0.3:
+            notes.append("in water %.1f m" % wading)
+    if notes.is_empty():
+        return head
+    return head + "\n" + "   ·   ".join(notes)
+
+# A salvage job within 40 m of the machine in hand, or null.
+func _near_job():
+    var body := machine_body()
+    if body == null:
+        return null
+    var near = null
+    var best := 40.0
+    for owner in structures:
+        if not is_instance_valid(owner) or not owner.job:
+            continue
+        var d := Vector2(body.global_position.x - owner.global_position.x,
+            body.global_position.z - owner.global_position.z).length()
+        if d < best:
+            best = d
+            near = owner
+    return near
+
+# The job panel, short: its name and how it is going. The brief and the
+# keys are on F12.
+static func _compact_job(text: String) -> String:
+    var lines := text.split("\n")
+    if lines.is_empty() or str(lines[0]).strip_edges() == "":
+        return text
+    var out: String = str(lines[0]).split("  -  ")[0].strip_edges()
+    for k in range(1, lines.size()):
+        var line := str(lines[k])
+        if line.begins_with("F3") or not "%" in line:
+            continue
+        # The first figures only: what is left, not every number.
+        var parts := line.split("   ")
+        out += "   " + "   ".join(parts.slice(0, mini(parts.size(), 2)))
+        break
+    return out
+
+# Each panel sized to what is written on it.
+func _fit_hud_panels() -> void:
+    if hud_panel != null and status != null:
+        var want := status.get_combined_minimum_size()
+        hud_panel.size = Vector2(maxf(want.x + 24.0, 240.0), want.y + 18.0)
+    if job_panel != null and job_label != null:
+        job_panel.visible = job_label.text.strip_edges() != ""
+        var lines := job_label.text.count("\n") + 1
+        job_panel.offset_top = -24.0 - 24.0 * lines
+        job_label.offset_top = job_panel.offset_top + 6.0
+        job_panel.offset_right = 14.0 + maxf(job_label.get_combined_minimum_size().x + 24.0, 200.0)
 
 func _update_blade_push() -> void:
     # The dozer blade cuts below grade and pushes the spoil ahead of itself.

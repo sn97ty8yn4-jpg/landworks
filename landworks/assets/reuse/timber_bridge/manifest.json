@@ -1,0 +1,1583 @@
+{
+  "version": 1,
+  "title": "Heavy hardwood farm bridge",
+  "units": "metres, kg, N*s",
+  "axes": "Y up",
+  "description": "Eight-metre timber crossing, discrete bank pads and individual removable decking. Place across a prepared channel.",
+  "bounds_m": {
+    "min": [
+      -4.0,
+      0.0,
+      -1.5
+    ],
+    "max": [
+      4.0,
+      0.7,
+      1.5
+    ]
+  },
+  "parts": [
+    {
+      "id": "west_foot_0",
+      "kind": "footing",
+      "center_m": [
+        -3.72,
+        0.1,
+        -1.14
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "east_foot_0",
+      "kind": "footing",
+      "center_m": [
+        3.72,
+        0.1,
+        -1.14
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "stringer_0",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.0,
+        0.35,
+        -1.14
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "west_foot_0",
+        "east_foot_0"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ],
+      "source_shed_part": "cross_tie_0",
+      "source_stock_dimensions_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "west_foot_1",
+      "kind": "footing",
+      "center_m": [
+        -3.72,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "east_foot_1",
+      "kind": "footing",
+      "center_m": [
+        3.72,
+        0.1,
+        0.0
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "stringer_1",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.0,
+        0.35,
+        0.0
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "west_foot_1",
+        "east_foot_1"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ],
+      "source_shed_part": "cross_tie_0",
+      "source_stock_dimensions_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "west_foot_2",
+      "kind": "footing",
+      "center_m": [
+        -3.72,
+        0.1,
+        1.14
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "east_foot_2",
+      "kind": "footing",
+      "center_m": [
+        3.72,
+        0.1,
+        1.14
+      ],
+      "collision_box_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "mass_kg": 55,
+      "break_impulse_ns": 999999.0,
+      "supports": [],
+      "minimum_supports": 0,
+      "fixed": true,
+      "initially_loose": false,
+      "salvage_type": null,
+      "grip_points_local_m": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "source_shed_part": "footing_0_F",
+      "source_stock_dimensions_m": [
+        0.48,
+        0.2,
+        0.48
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "stringer_2",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.0,
+        0.35,
+        1.14
+      ],
+      "collision_box_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "mass_kg": 505.44,
+      "break_impulse_ns": 2100.0,
+      "supports": [
+        "west_foot_2",
+        "east_foot_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -2.4,
+          0
+        ],
+        [
+          0,
+          2.4,
+          0
+        ]
+      ],
+      "source_shed_part": "cross_tie_0",
+      "source_stock_dimensions_m": [
+        0.27,
+        8.0,
+        0.3
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_0",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -3.78,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_1",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -3.4899999999999998,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_2",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -3.1999999999999997,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_3",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -2.91,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_4",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -2.62,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_5",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -2.33,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_6",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -2.04,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_7",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -1.75,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_8",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -1.46,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_9",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -1.17,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_10",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -0.8799999999999999,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_11",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -0.5899999999999999,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_12",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -0.30000000000000027,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_13",
+      "kind": "hardwood_beam",
+      "center_m": [
+        -0.010000000000000231,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_14",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.2799999999999998,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_15",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.5699999999999998,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_16",
+      "kind": "hardwood_beam",
+      "center_m": [
+        0.8599999999999999,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_17",
+      "kind": "hardwood_beam",
+      "center_m": [
+        1.15,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_18",
+      "kind": "hardwood_beam",
+      "center_m": [
+        1.44,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_19",
+      "kind": "hardwood_beam",
+      "center_m": [
+        1.73,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_20",
+      "kind": "hardwood_beam",
+      "center_m": [
+        2.02,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_21",
+      "kind": "hardwood_beam",
+      "center_m": [
+        2.31,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_22",
+      "kind": "hardwood_beam",
+      "center_m": [
+        2.6,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_23",
+      "kind": "hardwood_beam",
+      "center_m": [
+        2.89,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_24",
+      "kind": "hardwood_beam",
+      "center_m": [
+        3.1799999999999993,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_25",
+      "kind": "hardwood_beam",
+      "center_m": [
+        3.4699999999999993,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    },
+    {
+      "id": "deck_26",
+      "kind": "hardwood_beam",
+      "center_m": [
+        3.7599999999999993,
+        0.6,
+        0.0
+      ],
+      "collision_box_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "mass_kg": 135.72,
+      "break_impulse_ns": 1600.0,
+      "supports": [
+        "stringer_0",
+        "stringer_1",
+        "stringer_2"
+      ],
+      "minimum_supports": 2,
+      "fixed": false,
+      "initially_loose": false,
+      "salvage_type": "heavy_beam",
+      "grip_points_local_m": [
+        [
+          0,
+          -0.8999999999999999,
+          0
+        ],
+        [
+          0,
+          0.8999999999999999,
+          0
+        ]
+      ],
+      "source_shed_part": "eave_beam_0_F",
+      "source_stock_dimensions_m": [
+        0.2,
+        3.0,
+        0.29
+      ],
+      "cut_to_length": false
+    }
+  ],
+  "graph_checks": {
+    "initial_released": [],
+    "single_release_counts": {
+      "stringer_0": 1,
+      "stringer_1": 1,
+      "stringer_2": 1,
+      "deck_0": 1,
+      "deck_1": 1,
+      "deck_2": 1,
+      "deck_3": 1,
+      "deck_4": 1,
+      "deck_5": 1,
+      "deck_6": 1,
+      "deck_7": 1,
+      "deck_8": 1,
+      "deck_9": 1,
+      "deck_10": 1,
+      "deck_11": 1,
+      "deck_12": 1,
+      "deck_13": 1,
+      "deck_14": 1,
+      "deck_15": 1,
+      "deck_16": 1,
+      "deck_17": 1,
+      "deck_18": 1,
+      "deck_19": 1,
+      "deck_20": 1,
+      "deck_21": 1,
+      "deck_22": 1,
+      "deck_23": 1,
+      "deck_24": 1,
+      "deck_25": 1,
+      "deck_26": 1
+    }
+  }
+}

@@ -99,7 +99,10 @@ func _run() -> void:
 	check(float(stats["fence_m"]) >= 3000.0, "Too little fence: %d m" % int(stats["fence_m"]))
 	# The drawn granite outcrops were removed with the other drawn props.
 	check(int(stats["rocks"]) == 0, "Drawn boulders are back: %d" % stats["rocks"])
-	check(int(stats.get("model_sheds", 0)) >= 7, "The supplied shed is not standing in for the drawn ones: %d" % int(stats.get("model_sheds", 0)))
+	# The iron sheds became the destructible timber shed (2026-12-18), which
+	# the sandbox raises on each site the country keeps for one.
+	var sheds: int = int(stats.get("model_sheds", 0)) + country.timber_sheds.size()
+	check(sheds >= 7, "The supplied sheds are not standing in for the drawn ones: %d" % sheds)
 	check(float(stats["solid_fence_m"]) > 150.0, "Too little solid fence inside the world: %.0f m" % stats["solid_fence_m"])
 	check(int(stats["solid_trees"]) >= 3, "No solid trees in the paddocks")
 	check(world.get_node_or_null("Countryside/FarmShed") != null, "The farm shed is missing")
