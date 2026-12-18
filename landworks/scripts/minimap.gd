@@ -208,6 +208,9 @@ func _marks(here: Vector3) -> Array:
 				out.append([_to_dial(at), JOB, "job", 0.0])
 			elif str(o.name).ends_with("bridge"):
 				out.append([_to_dial(at), Color("#c8a46a"), "bridge", 0.0])
+	if "gum" in world and world.gum != null and not world.gum.completed:
+		var g: Vector3 = world.gum.global_position
+		out.append([_to_dial(Vector2(g.x, g.z) - h), JOB, "job", 0.0])
 	var active: Node3D = world.machine_body() if world.has_method("machine_body") else null
 	for body in world.machine_bodies() if world.has_method("machine_bodies") else []:
 		if body == null or body == active or not is_instance_valid(body):

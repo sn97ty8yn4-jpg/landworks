@@ -22,6 +22,9 @@ const PAD = preload("res://landworks/scripts/pad_bindings.gd")
 const PAD_SETUP = preload("res://landworks/scripts/pad_setup_screen.gd")
 const FILL_GAUGES = preload("res://landworks/scripts/fill_gauges.gd")
 const MINIMAP = preload("res://landworks/scripts/minimap.gd")
+const GUM = preload("res://landworks/scripts/gum_tree.gd")
+# The paddock gum job (gum_tree.gd), in the open dirt east of the excavator.
+const GUM_AT := Vector2(30.0, -2.0)
 const BUILD = preload("res://landworks/scripts/build_info.gd")
 const GRADING = preload("res://landworks/scripts/grading_jobs.gd")
 const DUST = preload("res://landworks/scripts/dust_fx.gd")
@@ -57,6 +60,7 @@ var minimap: Control
 # text"): the machine, its one number that matters, and only what needs
 # acting on. F12 shows everything it used to say.
 var hud_details := false
+var gum: Node3D
 var hud_panel: ColorRect
 var job_panel: ColorRect
 # The pad's site menu (R-click): what the keyboard has on F-keys and letters
@@ -2072,6 +2076,8 @@ func _shed_record() -> Dictionary:
             others[str(owner.name)] = r
     if not others.is_empty():
         out["structures"] = others
+    if gum != null and (gum.uprooted or not gum.severed.is_empty()):
+        out["gum"] = gum.record()
     return out
 
 # --- the farm's timber sheds and the Rural Reuse structures ---
@@ -2136,6 +2142,74 @@ func _build_structures() -> void:
     for owner in structures:
         for id in owner.down:
             _piece_down(owner, id)
+    _build_gum(smoke)
+
+# Dig its roots out, push it over, break the trunk up: gum_tree.gd.
+func _build_gum(smoke: bool) -> void:
+    if not ResourceLoader.exists(GUM.MODEL):
+        return
+    gum = GUM.new()
+    gum.name = "PaddockGum"
+    add_child(gum)
+    gum.global_position = Vector3(GUM_AT.x, _ground_at(GUM_AT.x, GUM_AT.y), GUM_AT.y)
+    gum.build(Callable(self, "_ground_at"), earth)
+    gum.felled.connect(_gum_loose)
+    gum.part_detached.connect(func(_id): _gum_loose())
+    if not smoke:
+        gum.restore(MEMORY.load_shed().get("gum", {}))
+    _gum_loose()
+
+# Pieces of the tree that move join the loose loads the tick looks after;
+# the standing tree (frozen) stays out of them.
+func _gum_loose() -> void:
+    for body in gum.bodies:
+        if is_instance_valid(body) and not body.freeze and not body in props:
+            props.append(body)
+
+# What machines put into the tree this tick, read from their contacts.
+func _gum_contacts(delta: float) -> void:
+    if gum == null:
+        return
+    var touching: Array = _vehicle_of.keys()
+    if grab != null and grab.mounted:
+        for b in grab.bodies():
+            if not b in touching:
+                touching.append(b)
+    # Where the excavator touches the tree this tick: one point per tree body.
+    var worked := {}
+    for rb in touching:
+        if not is_instance_valid(rb) or not (rb as RigidBody3D).contact_monitor:
+            continue
+        var state := PhysicsServer3D.body_get_direct_state((rb as RigidBody3D).get_rid())
+        if state == null:
+            continue
+        for i in state.get_contact_count():
+            var other = state.get_contact_collider_object(i)
+            if other is RigidBody3D and (other as Node).has_meta("tree_owner"):
+                var at := state.get_contact_collider_position(i)
+                gum.contact(other, -state.get_contact_impulse(i), at)
+                if int(_vehicle_of.get(rb, 1)) == 1 and not worked.has(other):
+                    worked[other] = at
+    if not worked.is_empty():
+        var effort := _excavator_effort_n()
+        var from: Vector3 = digger.undercarriage.global_position
+        for body in worked:
+            var at: Vector3 = worked[body]
+            gum.work(body, at, at - from, effort * delta)
+    gum.refresh(delta)
+
+# How hard the excavator is pushing on what it touches, N: the hydraulics'
+# share of a full press (pressure over what moving freely takes, up to the
+# relief), worth the stick's force at the bucket, and the tracks' own drive.
+const GUM_FREE_MPA := 14.0
+const GUM_RELIEF_MPA := 29.0
+const GUM_PRESS_N := 20000.0
+func _excavator_effort_n() -> float:
+    var mpa := float(digger.hydraulic_state.get("pressure_mpa", 0.0))
+    var press := clampf((mpa - GUM_FREE_MPA) / (GUM_RELIEF_MPA - GUM_FREE_MPA), 0.0, 1.0)
+    var tracks := absf(float(digger.last_track_left_force_n)) + absf(float(digger.last_track_right_force_n))
+    return press * GUM_PRESS_N + tracks
+    _gum_loose()
 
 # The front of the derelict shed (its long side at local z -4): the wall
 # iron and rails across it, and the loose timber on its floor.
@@ -3385,6 +3459,7 @@ func _physics_process(delta: float) -> void:
 
 func _update_earthworks(delta: float) -> void:
     _update_damage(delta)
+    _gum_contacts(delta)
     # With the grab on, the bucket is its carrier: no shell, no soil.
     if grab != null and grab.mounted:
         if earth.material_mechanics:
@@ -4247,6 +4322,8 @@ func _process(delta: float) -> void:
         status.text += "\n" + auger.status()
     status.text += _damage_hud()
     status.text += _demolition_hud()
+    if gum != null and machine_body() != null and machine_body().global_position.distance_to(gum.global_position) < 60.0:
+        status.text += "\n" + gum.hud_text()
     if weather != null:
         status.text += "\nWeather %s  |  F11" % weather.describe()
         var wading: float = water.depth_at(target.global_position) if water != null else 0.0
@@ -4306,6 +4383,8 @@ func _compact_hud(speed: float) -> String:
                 line += ", shed %d m %s" % [roundi(Vector2(to.x, to.z).length()),
                     points[int(round(fposmod(atan2(to.x, -to.z), TAU) / (TAU / 8.0))) % 8]]
             notes.append(line)
+    if gum != null and machine_body().global_position.distance_to(gum.global_position) < 40.0:
+        notes.append(gum.short_text())
     var job = _near_job()
     if job != null:
         notes.append("%s %d/%d stacked" % [str(job.title).capitalize(), job.salvaged, job.stack_goal]

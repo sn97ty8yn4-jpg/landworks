@@ -8,6 +8,13 @@ Godot 4.6.3, Jolt at 120 Hz, GL Compatibility renderer. The bundled engine
 is `runtime/Godot_v4.6.3-stable_win64_console.exe` and is not in this zip
 or the repository.
 
+## Update 2026-12-18 (18) — the paddock gum: dig it out, push it over, cut it up
+
+- **Where.** One 4.1 t gum (`assets/gum/`, the Durham Destructible Gum V1 pack's model and manifest; the pack's own scripts are not used) stands in the dug yard at (30, -2), `GUM_AT` in `sandbox_world.gd`. It is one frozen body until it goes over, out of the tick's loose-load loops. An orange job diamond on the minimap until it is done.
+- **Stages** (`gum_tree.gd`). *Dig*: each root and the plate has buried probe points from the manifest; one counts as exposed once the soil is 5 cm below it. The hold is the uncovered share of each root's and the plate's resistance (16000 + 3200 N·m, ×8). *Push*: the excavator's effort on the trunk (`_excavator_effort_n`: the hydraulic pressure's share of a full press past 14 MPa up to the 29 MPa relief, worth 20 kN, plus the tracks' drive) times the height it touches builds a leaky push (1.2 s); over the hold, it goes. Buried, a full press 3 m up holds at half the hold; half dug it still holds; dug about 1 m round it goes. *Over*: it falls in one piece, hinged on the trunk's base, the soil still over the roots heaved aside; the roots and plate pass through the soil while it goes (else Jolt wedges the far roots in the pit floor) and turn solid again once out of the ground. *Break up*: bucket or grab work at a joint wears it; the trunk's three joints parted (butt / middle / top / plate in four pieces) is the job done. Limbs and roots part the same way. Every loose piece is a prop.
+- **Save.** The site save keeps the pieces, their places, wear and cut roots (`gum` in the structures record).
+- **Test.** `gum_smoke` (in the long cases).
+
 ## Update 2026-12-18 (17) — destructible sheds, the Rural Reuse pack, a bridge road, a short HUD and a minimap
 
 - **Sheds.** All four iron sheds (yard, machinery, river, far) are now the destructible timber shed (`demolition_shed.gd`, generalised: model/manifest paths, title, `job`, `with_bay`, `omit`, `deck_prefixes`...). Each still services vehicles while at least half its roof stands (`SERVICE_ROOF_SHARE`, `_bay_works`). Hay barns and houses are unchanged. The old demolition-job shed is separate as before.
